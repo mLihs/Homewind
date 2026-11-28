@@ -71,6 +71,7 @@ class BrokerConfig:
     port: int = 1883
     serial: str = "NK6-EU-P0PROBE01"
     product: str = "438"
+    mdns_product: str = ""  # "" = same as product; TP09 advertises "438" but needs "438E"
     password: str = "probe"
     password_is_sticker: bool = True
     auth_fail: bool = False
@@ -111,7 +112,7 @@ class FakeDysonBroker:
             print("mDNS: zeroconf not installed (pip install zeroconf) — skip")
             return
         # Advertise like Dyson's instance name product_serial
-        name = f"{self.cfg.product}_{self.cfg.serial}._dyson_mqtt._tcp.local."
+        name = f"{self.cfg.mdns_product or self.cfg.product}_{self.cfg.serial}._dyson_mqtt._tcp.local."
         info = ServiceInfo(
             "_dyson_mqtt._tcp.local.",
             name,
@@ -260,6 +261,13 @@ class FakeDysonBroker:
             f"user={username!r} ka={keepalive} from {sess.addr}"
         )
 
+        if not flags & 0x02:
+            # Real TP09 refuses persistent sessions
+            sess.sock.sendall(bytes([0x20, 0x02, 0x00, 0x03]))
+            print("  CONNACK 3 (no clean session)")
+            sess.alive = False
+            return
+
         # Pool / replace same client id
         with self.lock:
             if client_id in self.sessions:
@@ -317,17 +325,23 @@ class FakeDysonBroker:
         body = payload[i:]
         text = body.decode("utf-8", "replace")
         stage = _parse_stage(text)
+        # Real fan acks any topic but only acts on <product>/<serial>/command
+        applied = topic == self.expected_topic_prefix() + "command"
         entry = {
             "t": time.time(),
             "client_id": sess.client_id,
             "topic": topic,
             "qos": qos,
             "stage": stage,
+            "applied": applied,
             "body": text[:200],
         }
         with self.lock:
             self.commands.append(entry)
-        print(f"  PUBLISH {topic} qos={qos} stage={stage} body={text[:120]!r}")
+        print(
+            f"  PUBLISH {topic} qos={qos} stage={stage} "
+            f"{'applied' if applied else 'IGNORED (wrong topic)'} body={text[:120]!r}"
+        )
         if qos == 1 and pkt_id is not None:
             sess.sock.sendall(struct.pack("!BBH", 0x40, 0x02, pkt_id))
             print(f"  PUBACK id={pkt_id}")
@@ -363,6 +377,11 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=1883)
     ap.add_argument("--serial", default="NK6-EU-P0PROBE01")
     ap.add_argument("--product", default="438")
+    ap.add_argument(
+        "--mdns-product",
+        default="",
+        help="product prefix advertised via mDNS (default: --product); TP09: 438 vs 438E",
+    )
     ap.add_argument("--password", default="probe", help="sticker password or raw MQTT password")
     ap.add_argument(
         "--raw-password",
@@ -379,6 +398,7 @@ def main() -> None:
         port=args.port,
         serial=args.serial,
         product=args.product,
+        mdns_product=args.mdns_product,
         password=args.password,
         password_is_sticker=not args.raw_password,
         auth_fail=args.auth_fail,
