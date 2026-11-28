@@ -103,6 +103,12 @@
 #error "HW_ENABLE_FAN_DYSON requires HW_ENABLE_FANS and HW_ENABLE_NVS"
 #endif
 
+// Test builds only (tools/build.sh --fake-hr): feeds a 5-min HR profile into
+// the fan control instead of a strap, for long simulated rides.
+#ifndef HW_DEBUG_FAKE_HR
+#define HW_DEBUG_FAKE_HR 0
+#endif
+
 // BLE trainer mirror (docs/AGENT_TRAINER_MIRROR.md). From 2.0 release builds
 // enable it in build_opt.h together with BBS_COMPILE_TRAINER (all translation
 // units). Depends on: HW_ENABLE_BLE, HW_ENABLE_NVS

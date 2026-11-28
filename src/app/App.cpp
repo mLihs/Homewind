@@ -1196,6 +1196,17 @@ void App::loopSubsystems() {
   }
 #endif
 
+#if HW_DEBUG_FAKE_HR
+  // 30 s below the range, ramp 80 -> 165 bpm over 150 s, down over 90 s, 30 s below.
+  static uint32_t s_fakeHrMs = 0;
+  if (g_fanHrAdapter && g_fanHrAdapter->ready() && millis() - s_fakeHrMs >= 1000) {
+    s_fakeHrMs = millis();
+    const uint32_t t = (s_fakeHrMs / 1000) % 300;
+    const uint16_t hr = t < 30 ? 70 : t < 180 ? 80 + (t - 30) * 85 / 150 : t < 270 ? 165 - (t - 180) * 85 / 90 : 70;
+    g_fanHrAdapter->onHeartRateSample(hr, s_fakeHrMs);
+  }
+#endif
+
   // FanHRAdapter loop (HR-driven fan control)
   if (g_fanHrAdapter && g_fanHrAdapter->ready()) {
     g_fanHrAdapter->loop(millis());
