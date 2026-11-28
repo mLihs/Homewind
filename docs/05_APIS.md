@@ -253,9 +253,9 @@ With the Dyson driver built in, `fan/add` depends on the fan type (`fan_type` in
 
 - `none`: `409` `fan_type_not_set` — set the type first (`fan/type`).
 - `xiaomi`: as above (`token=`).
-- `dyson`: `POST /api/v1/action/fan/add` with form fields `serial` (MQTT user, e.g. `K3G-EU-PNA4034A`, ≤ 23 chars), `ptype` (product type from the Dyson account, e.g. `438E`; the prefix in the mDNS name is not usable, ≤ 7 chars), `cred` (local MQTT credential, 88-char Base64, ≤ 89 chars) and `ip` (IPv4, required).
+- `dyson`: `POST /api/v1/action/fan/add` with form fields `serial` (MQTT user, e.g. `K3G-EU-PNA4034A`, ≤ 23 chars of `A-Z a-z 0-9 -`), `ptype` (product type from the Dyson account, e.g. `438E`; the prefix in the mDNS name is not usable, ≤ 7 letters/digits), `cred` (local MQTT credential, 88-char Base64, ≤ 89 printable ASCII chars without spaces) and `ip` (IPv4, required).
   - Send them in the form body, not the URL. The credential contains `+` and `/`: URL-encode it (`+` → `%2B`), e.g. with `URLSearchParams` or `curl --data-urlencode`.
-  - `200 OK` queued; `400` missing/invalid field or no free slot; `409` maintenance.
+  - `200 OK` queued; `400` missing/invalid field; `409` `fan_exists` (serial already added; credential and IP unchanged), `no_free_slot` or maintenance; `503` `busy` (previous add not applied yet, retry).
   - The credential is stored only in NVS (`fans_dys`) and in the driver; snapshot, `system/info` and logs never show it.
 
 ```bash
@@ -272,13 +272,13 @@ POST /api/v1/action/fan/type?type=<xiaomi|dyson>
 ```
 Only while the type is `none` (fresh device or after Fan Reset). Stores NVS `fan_type` and reboots; the driver starts with the next boot.
 
-**Response**: `202` `{"ok":true,"job":"restart"}`; `409` `{"ok":false,"error":"fan_type_already_set"}`; `400` unknown type.
+**Response**: `202` `{"ok":true,"job":"restart"}`; `409` `{"ok":false,"error":"fan_type_already_set"}`; `400` unknown type; `503` fan controller not started yet.
 
 #### Fan Reset (`HW_ENABLE_FAN_DYSON`)
 ```
 POST /api/v1/action/fan/reset
 ```
-Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay. Enters maintenance (reason `fan_reset`); after fans and BLE are stopped (Dyson sessions get an MQTT DISCONNECT) the loop erases `fan_type`, `fans_data` and `fans_dys`, then reboots with type `none`. If stopping fails, nothing is erased and `maintenance/status` shows `restart_required`. Fans are not switched off by the reset itself; the WebUI turns them off before calling it.
+Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay. Enters maintenance (reason `fan_reset`); after fans and BLE are stopped (Dyson sessions get an MQTT DISCONNECT) the loop erases `fans_data`, `fans_dys` and then `fan_type`, then reboots with type `none`. If stopping fails, nothing is erased and `maintenance/status` shows `restart_required`; if an erase fails, the device does not reboot and also shows `restart_required`. Fans are not switched off by the reset itself; the WebUI turns them off before calling it.
 
 **Response**: `202` `{"ok":true,"job":"fan_reset"}` (also when already admitted); `409` `{"ok":false,"error":"maintenance_active"}` if another maintenance runs.
 
@@ -555,7 +555,7 @@ largest_free_block=<bytes>
 ready=<0|1>
 device_id=<12-hex MAC>         (full eFuse MAC, lowercase)
 hostname=homewind-<8 hex>      (same as DHCP / mDNS name)
-fan_type=<none|xiaomi|dyson>   (HW_ENABLE_FAN_DYSON builds only)
+fan_type=<none|xiaomi|dyson|unknown>   (HW_ENABLE_FAN_DYSON builds only; unknown = fan controller not started yet)
 board=<V1|V1.1>                (Touch only)
 te_pulses=<n>                  (Touch only)
 truncated=1                    (if response was truncated)

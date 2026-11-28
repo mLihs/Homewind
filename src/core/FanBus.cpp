@@ -147,7 +147,7 @@ bool slot(uint8_t index, FanSlotView& out) {
   }
   DYSON(if (isDyson()) {
     DysonFanInfo info;
-    if (!DysonFan::info(index, info)) return false;
+    if (!DysonFan::info(index, info) || !info.used) return false;
     out.ip = info.ip;
     strncpy(out.model, info.product, sizeof(out.model) - 1);
     out.model[sizeof(out.model) - 1] = '\0';

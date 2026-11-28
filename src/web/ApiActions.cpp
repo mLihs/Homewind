@@ -1137,17 +1137,29 @@ void ApiActions::handleFanAddDyson(AsyncWebServerRequest* request) {
     sendError(request, 400, "Missing serial, ptype, cred or ip");
     return;
   }
-  const bool ok = g_fanController->addDysonFan(serial, ptype, cred, ip);
+  const FanController::DysonAddResult res = g_fanController->addDysonFan(serial, ptype, cred, ip);
   memset(cred, 0, sizeof(cred));
-  if (!ok) {
-    if (MaintenanceMode::admissionClosed()) {
-      sendError(request, 409, "Maintenance active");
+  switch (res) {
+    case FanController::DysonAddResult::Ok:
+      sendSuccess(request, "OK");
       return;
-    }
-    sendError(request, 400, "Invalid Dyson fan or no free slot");
+    case FanController::DysonAddResult::Invalid:
+      sendError(request, 400, "Invalid Dyson fan");
+      return;
+    case FanController::DysonAddResult::Exists:
+      sendError(request, 409, "fan_exists");
+      return;
+    case FanController::DysonAddResult::Full:
+      sendError(request, 409, "no_free_slot");
+      return;
+    case FanController::DysonAddResult::Busy:
+      break;
+  }
+  if (MaintenanceMode::admissionClosed()) {
+    sendError(request, 409, "Maintenance active");
     return;
   }
-  sendSuccess(request, "OK");
+  sendError(request, 503, "busy");
 }
 
 void ApiActions::handleFanType(AsyncWebServerRequest* request) {
@@ -1425,10 +1437,12 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
   }
 
 #if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
-  if (!truncated && g_fanController && g_fanController->ready()) {
-    const FanDriverType ft = g_fanController->fanType();
+  if (!truncated) {
+    const bool known = g_fanController && g_fanController->fanTypeResolved();
+    const FanDriverType ft = known ? g_fanController->fanType() : FanDriverType::None;
     if (!appendf(out, OUT_BUF_SIZE, used, "fan_type=%s\n",
-                 ft == FanDriverType::Dyson ? "dyson" : ft == FanDriverType::Xiaomi ? "xiaomi" : "none")) {
+                 !known ? "unknown"
+                 : ft == FanDriverType::Dyson ? "dyson" : ft == FanDriverType::Xiaomi ? "xiaomi" : "none")) {
       truncated = true;
     }
   }

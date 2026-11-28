@@ -91,6 +91,7 @@ public:
   bool ready() const { return initialized; }
   /** None until a type is chosen (only possible with HW_ENABLE_FAN_DYSON). */
   FanDriverType fanType() const { return _type; }
+  bool fanTypeResolved() const { return _typeResolved; }
 #if HW_ENABLE_FAN_DYSON
   /** Writes NVS fan_type once while the type is None; takes effect after a reboot. */
   bool setFanType(FanDriverType type);
@@ -104,9 +105,10 @@ public:
 
   bool addFan(const String& token);
 #if HW_ENABLE_FAN_DYSON
+  enum class DysonAddResult : uint8_t { Ok, Invalid, Exists, Full, Busy };
   /** Queues a Dyson fan; the credential goes to NVS and the library only. */
-  bool addDysonFan(const char* serial, const char* productType, const char* credential,
-                   const char* ip);
+  DysonAddResult addDysonFan(const char* serial, const char* productType, const char* credential,
+                             const char* ip);
 #endif
   bool removeFan(const String& token);
   bool removeFanFast(const String& token);
@@ -198,6 +200,7 @@ private:
   bool initialized;
   bool _maintenanceStopped;
   FanDriverType _type;
+  bool _typeResolved;
   std::atomic<bool> _typePending;
   uint8_t _postConnectSpeed;
   uint32_t _handshakeTtlS;

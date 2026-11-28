@@ -332,9 +332,13 @@ void loop() {
   if (after == hw::MaintState::ACKED && s_lc.reason() == hw::MaintReason::FAN_RESET &&
       !s_fanResetDone) {
     s_fanResetDone = true;
-    const bool erased = FanController::eraseFanStorage();
-    HW_DEBUG_PRINTF("[MaintenanceMode] Fan reset %s, rebooting\n", erased ? "erased" : "FAILED");
-    s_restartRequested = true;
+    if (FanController::eraseFanStorage()) {
+      HW_DEBUG_PRINTLN("[MaintenanceMode] Fan reset erased, rebooting");
+      s_restartRequested = true;
+    } else {
+      HW_ERROR_PRINTLN("[MaintenanceMode] Fan reset erase failed, restart required");
+      s_lc.setRestartRequired();
+    }
   }
 #endif
 

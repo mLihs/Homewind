@@ -6,7 +6,7 @@
  * (= MQTT user and fan identity), product type (topic prefix), the local MQTT
  * credential, IP and flags. The credential lives only here and in the
  * DysonFanAsync arena, never in FanConfig or any API/WebSocket output.
- * Shared by FanController and tests/dyson_fan_blob_test.cpp.
+ * Shared by FanController and tests/fan_type_decision_test.cpp.
  */
 
 #ifndef HOMEWIND_DYSON_FAN_BLOB_H

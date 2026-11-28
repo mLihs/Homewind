@@ -70,6 +70,12 @@
   // CSRF: custom header; same-origin WebUI only. External tools must send X-Homewind: 1
   window.HW_POST_HEADERS = { "X-Homewind": "1" };
 
+  // Fan id for API and DOM: Xiaomi = first 8 of the 32-hex token, Dyson = last 8 of the serial.
+  window.fanIdOf = function (token) {
+    const t = String(token || "");
+    return /^[0-9a-fA-F]{32}$/.test(t) ? t.substring(0, 8) : t.slice(-8);
+  };
+
   async function httpPost(path, params = {}) {
     const url = new URL(path, location.origin);
     Object.entries(params).forEach(([k, v]) => {
@@ -84,6 +90,23 @@
       if (text === "OK") return { ok: true };
       if (text === "BUSY" || text === "NOT_READY") return { ok: false, error: text };
       if (text.startsWith("ERR")) return { ok: false, error: text };
+      if (!resp.ok) return { ok: false, error: text || ("HTTP " + resp.status) };
+      return { ok: true, message: text };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) ? e.message : "Network error" };
+    }
+  }
+
+  // Secrets (Dyson credential) go in the form body, not the URL.
+  async function httpPostBody(path, params = {}) {
+    try {
+      const resp = await fetch(path, {
+        method: "POST",
+        headers: window.HW_POST_HEADERS,
+        body: new URLSearchParams(params),
+      });
+      const text = (await resp.text()).trim();
+      if (text === "OK") return { ok: true };
       if (!resp.ok) return { ok: false, error: text || ("HTTP " + resp.status) };
       return { ok: true, message: text };
     } catch (e) {
@@ -692,7 +715,7 @@
           // Read recovery (1 byte)
           const recovery = u8[off] | 0; off += 1;
 
-          list.push({ id: token.substring(0, 8), token, connected, controlActive, recovery });
+          list.push({ id: window.fanIdOf(token), token, connected, controlActive, recovery });
         }
         applyFansSnapshot(list);
         return;
@@ -913,6 +936,8 @@
       });
     },
     addFan: (token) => httpPost("/api/v1/action/fan/add", { token }),
+    addDysonFan: (serial, ptype, cred, ip) => httpPostBody("/api/v1/action/fan/add", { serial, ptype, cred, ip }),
+    setFanType: (type) => httpPost("/api/v1/action/fan/type", { type }),
     updateFan: (oldToken, newToken) => httpPost("/api/v1/action/fan/update", { oldToken, newToken }),
     removeFan: (id8) => {
       const token = resolveFanTokenById(id8) || id8;
@@ -2474,6 +2499,18 @@ window.startRebootMonitoring = function (options) {
   const MAX_FANS = 4;
   const TOKEN_LENGTH = 32;
   const TOKEN_REGEX = /^[0-9a-fA-F]{32}$/;
+  const DYSON_SERIAL_REGEX = /^[A-Za-z0-9-]{1,23}$/;
+  const DYSON_PTYPE_REGEX = /^[A-Za-z0-9]{1,7}$/;
+  const DYSON_CRED_REGEX = /^[!-~]{1,89}$/;
+  const IPV4_REGEX = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+  const FAN_MAKER_LABEL = { xiaomi: "Xiaomi", dyson: "Dyson" };
+
+  // null = firmware without the Dyson driver (Xiaomi only, no fan type); else "none" | "xiaomi" | "dyson"
+  let fanType = null;
+
+  function isXiaomiToken(token) {
+    return TOKEN_REGEX.test(String(token || ""));
+  }
 
   // Global token list
   window.fanTokens = [];
@@ -2841,7 +2878,7 @@ window.startRebootMonitoring = function (options) {
     
     card.innerHTML = `
       <div class="fan-art" role="button" tabindex="0" aria-label="Edit fan">
-        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${token.substring(0, 8)}"><path fill="#b5b5b5" d="${FAN_BLADES}"/></g><path stroke="#d8d8d8" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path stroke="#d8d8d8" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path fill="#fffdfd" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${token.substring(0, 8)})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path stroke="#e6e6e6" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path stroke="#e0e0e0" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${token.substring(0, 8)}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#EFEFEF"/><stop offset="1" stop-color="#BABABA"/></linearGradient></defs></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${window.fanIdOf(token)}"><path fill="#b5b5b5" d="${FAN_BLADES}"/></g><path stroke="#d8d8d8" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path stroke="#d8d8d8" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path fill="#fffdfd" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${window.fanIdOf(token)})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path stroke="#e6e6e6" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path stroke="#e0e0e0" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${window.fanIdOf(token)}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#EFEFEF"/><stop offset="1" stop-color="#BABABA"/></linearGradient></defs></svg>
       </div>
       <div class="fan-meta">
         <label class="${switchClass}">
@@ -2850,13 +2887,13 @@ window.startRebootMonitoring = function (options) {
         </label>
         <div>
           <div class="fan-name">${fanName}</div>
-          <div class="fan-token">Token: ${shortenToken(token)}</div>
+          <div class="fan-token">${isXiaomiToken(token) ? "Token: " + shortenToken(token) : "Serial: " + window.escapeHtml(token)}</div>
         </div>
       </div>
     `;
     
-    // Store fan ID for API v1 (first 8 chars of token)
-    card.setAttribute("data-fan-id", token.substring(0, 8));
+    // Store fan ID for API v1 (Xiaomi: first 8 of the token, Dyson: last 8 of the serial)
+    card.setAttribute("data-fan-id", window.fanIdOf(token));
 
     fanGrid.appendChild(card);
 
@@ -3094,6 +3131,10 @@ window.startRebootMonitoring = function (options) {
    */
   function openEditFanModal(cardEl) {
     const oldToken = cardEl.getAttribute("data-token") || "";
+    if (!isXiaomiToken(oldToken)) {
+      openDysonFanModal(oldToken);
+      return;
+    }
     const container = document.createElement("div");
 
     const label = document.createElement("div");
@@ -3329,6 +3370,198 @@ window.startRebootMonitoring = function (options) {
 
 
   /**
+   * Applies the fan type from system/info: button label and manufacturer line.
+   * @param {string|null} type - "none" | "xiaomi" | "dyson", or null (no Dyson driver in this firmware)
+   * @private
+   */
+  function setFanType(type) {
+    fanType = type;
+    const maker = FAN_MAKER_LABEL[type];
+    addFanButton.textContent = maker ? `Add ${maker} Fan` : "Add Fan";
+    const makerEl = document.querySelector("#fan-maker");
+    if (makerEl) {
+      makerEl.textContent = maker || "";
+      makerEl.hidden = !maker;
+    }
+  }
+
+  // Retries while the firmware is still starting (fan_type=unknown) or unreachable;
+  // firmware without the fan_type line keeps the Xiaomi-only UI.
+  function loadFanType() {
+    const retry = () => setTimeout(loadFanType, 3000);
+    fetch("/api/v1/system/info", { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.text();
+      })
+      .then((text) => {
+        const m = /^fan_type=(none|xiaomi|dyson|unknown)$/m.exec(text);
+        if (m && m[1] === "unknown") {
+          retry();
+          return;
+        }
+        setFanType(m ? m[1] : null);
+      })
+      .catch(retry);
+  }
+
+  /**
+   * Fan type not chosen yet: pick the manufacturer, store it, wait for the reboot.
+   * @private
+   */
+  function openFanTypeModal() {
+    const choose = (type) => {
+      AppModal.open({
+        title: "Restarting...",
+        icon: "--icon-spinner-svg-data",
+        content: `<div class="modal-content-centered"><p class="modal-text">Homewind restarts with ${FAN_MAKER_LABEL[type]} fans. The page will reload automatically.</p></div>`,
+        buttons: [],
+        actions: false,
+      });
+      window.ApiV1.setFanType(type).then((res) => {
+        if (!res.ok) {
+          window.showErrorModal({ message: "The fan manufacturer could not be set.", reason: res.error ? String(res.error) : undefined },
+                                { title: "Fan Manufacturer" });
+          return;
+        }
+        window.startRebootMonitoring({ endpoint: "/api/v1/system/info" });
+      });
+      return true;
+    };
+    AppModal.open({
+      title: "Fan Manufacturer",
+      subline: "One per Homewind",
+      content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts after the choice. To switch later, use Fan Reset in Reset All Settings.</p></div>`,
+      buttons: [
+        { type: "save", label: "Xiaomi", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: () => choose("xiaomi") },
+        { type: "save", label: "Dyson", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: () => choose("dyson") },
+        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
+      ],
+      onOpen: () => {
+        const footerEl = document.querySelector(".app-modal-footer");
+        if (footerEl) footerEl.classList.add("app-modal-footer-vertical");
+      },
+    });
+  }
+
+  /**
+   * Add Dyson Fan: serial, product type and local MQTT credential from the Dyson account, IP.
+   * @private
+   */
+  function openAddDysonFanModal() {
+    if (getFanCount() >= MAX_FANS) return;
+    const container = document.createElement("div");
+    container.innerHTML = `
+      <div class="hr-modal-label">Serial number</div>
+      <input type="text" name="serial" class="fan-token-input fan-token-input-full" placeholder="e.g. K3G-EU-ABC1234A" maxlength="23" autocomplete="off" spellcheck="false" />
+      <div class="hr-modal-label">Product type</div>
+      <input type="text" name="ptype" class="fan-token-input fan-token-input-full" placeholder="e.g. 438E" maxlength="7" autocomplete="off" spellcheck="false" />
+      <div class="hr-modal-label">MQTT password</div>
+      <input type="password" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="new-password" spellcheck="false" />
+      <div class="hr-modal-label">IP address</div>
+      <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
+      <div class="fan-modal-error" aria-live="polite"></div>
+    `;
+    const field = (n) => container.querySelector(`input[name="${n}"]`);
+    const errorEl = container.querySelector(".fan-modal-error");
+    let saveButton = null;
+
+    function showError(msg) {
+      errorEl.textContent = msg || "";
+      errorEl.classList.toggle("is-visible", !!msg);
+    }
+
+    function validate() {
+      const v = {
+        serial: field("serial").value.trim(),
+        ptype: field("ptype").value.trim(),
+        cred: field("cred").value.trim(),
+        ip: field("ip").value.trim(),
+      };
+      if (!v.serial || !v.ptype || !v.cred || !v.ip) return { valid: false, message: "" };
+      if (!DYSON_SERIAL_REGEX.test(v.serial)) return { valid: false, message: "Serial: letters, digits and dashes, up to 23 characters." };
+      if (!DYSON_PTYPE_REGEX.test(v.ptype)) return { valid: false, message: "Product type: letters and digits, up to 7 characters (e.g. 438E)." };
+      if (!DYSON_CRED_REGEX.test(v.cred)) return { valid: false, message: "Password: up to 89 characters, no spaces." };
+      if (!IPV4_REGEX.test(v.ip)) return { valid: false, message: "Enter an IPv4 address like 192.168.1.50." };
+      if (isTokenInUse(v.serial)) return { valid: false, message: "This fan is already added." };
+      if (getFanCount() >= MAX_FANS) return { valid: false, message: "Maximum number of fans reached." };
+      return { valid: true, value: v };
+    }
+
+    function updateSaveButtonState() {
+      if (!saveButton) return;
+      const ok = validate().valid;
+      saveButton.disabled = !ok;
+      saveButton.classList.toggle("btn-inactive", !ok);
+    }
+
+    container.addEventListener("input", debounce(() => {
+      showError(validate().message);
+      updateSaveButtonState();
+    }, TIMING.INPUT_DEBOUNCE_MS));
+
+    setTimeout(() => {
+      field("serial").focus();
+      const footer = document.querySelector(".app-modal-footer");
+      if (footer) {
+        saveButton = footer.querySelector('button.btn-cta, button:not(.btn-tertiary)');
+        updateSaveButtonState();
+      }
+    }, 0);
+
+    AppModal.open({
+      title: "Add Dyson Fan",
+      subline: "Values from the Dyson account (e.g. opendyson)",
+      content: container,
+      saveLabel: "Save",
+      cancelLabel: "Cancel",
+      showCancel: true,
+      onSave: () => {
+        const result = validate();
+        if (!result.valid) {
+          showError(result.message || "Please fill in all fields.");
+          return false;
+        }
+        const v = result.value;
+        saveButton.disabled = true;
+        window.ApiV1.addDysonFan(v.serial, v.ptype, v.cred, v.ip).then((apiResult) => {
+          saveButton.disabled = false;
+          if (!apiResult.ok) {
+            const messages = {
+              fan_exists: "This fan is already added.",
+              no_free_slot: "All fan slots are in use.",
+              busy: "Homewind is busy. Please try again.",
+            };
+            showError(messages[apiResult.error] || apiResult.error || "Failed to add fan");
+            return;
+          }
+          field("cred").value = "";
+          if (!isTokenInUse(v.serial)) createFanCard(v.serial, { participationState: "ERROR" });
+          AppModal.close();
+        });
+        return false;
+      },
+      onCancel: () => { field("cred").value = ""; },
+    });
+  }
+
+  /**
+   * Dyson fan details: the serial is the identity, so the only change is removal.
+   * @private
+   */
+  function openDysonFanModal(serial) {
+    AppModal.open({
+      title: "Edit Fan",
+      subline: "Dyson fan",
+      content: `<div class="modal-content-wrapper"><p class="modal-text">Serial: ${window.escapeHtml(serial)}</p><p class="modal-text-muted">To change the password or IP, delete the fan and add it again.</p></div>`,
+      buttons: [
+        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
+        { type: "delete", label: "Delete", className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { removeFanByToken(serial); } },
+      ],
+    });
+  }
+
+  /**
    * Adds a fan from token (public API).
    * Validates token, checks maximum fan count, and creates fan card if valid.
    * 
@@ -3338,7 +3571,10 @@ window.startRebootMonitoring = function (options) {
    * @returns {{success: boolean, error?: string}} Result object with success status and optional error message
    */
   function addFanFromToken(token, options = {}) {
-    const result = validateToken(token);
+    const trimmedToken = (token || "").trim();
+    const result = (!isXiaomiToken(trimmedToken) && DYSON_SERIAL_REGEX.test(trimmedToken))
+      ? { valid: true, value: trimmedToken }
+      : validateToken(token);
     if (!result.valid) {
       return { success: false, error: result.message };
     }
@@ -3409,7 +3645,7 @@ window.startRebootMonitoring = function (options) {
     };
 
     // Call API to remove fan (sets speed to 0, turns off, deletes from NVS)
-    const fanId = removedToken.substring(0, 8);
+    const fanId = window.fanIdOf(removedToken);
     // The card stays until the device confirms: else it reappears with the next FANS_SNAPSHOT
     const showRemoveError = (msg) => window.showErrorModal({ message: "The fan could not be removed.", reason: msg ? String(msg) : undefined }, { title: "Fan Not Removed" });
     window.ApiV1.removeFan(fanId)
@@ -3583,10 +3819,14 @@ window.startRebootMonitoring = function (options) {
    * @private
    */
   function initializeFanManager() {
+    loadFanType();
     // Add Fan button handler
     addFanButton.addEventListener("click", (evt) => {
       evt.preventDefault();
-      if (!addFanButton.disabled) openAddFanModal();
+      if (addFanButton.disabled) return;
+      if (fanType === "none") openFanTypeModal();
+      else if (fanType === "dyson") openAddDysonFanModal();
+      else openAddFanModal();
     });
 
     // Fan card click handler (for editing) - only trigger on fan-art clicks
@@ -3608,7 +3848,7 @@ window.startRebootMonitoring = function (options) {
         const token = card.getAttribute("data-token");
         if (!token) return;
         
-        const fanId = token.substring(0, 8); // Use first 8 chars as ID
+        const fanId = window.fanIdOf(token);
         const controlState = evt.target.checked ? "ACTIVE" : "INACTIVE";
         
         // If system is recovering this fan, ignore user toggles (should already be disabled)
@@ -3689,7 +3929,7 @@ window.startRebootMonitoring = function (options) {
     const cards = fanGrid.querySelectorAll(".fan-card");
     for (const card of cards) {
       const cardToken = card.getAttribute("data-token");
-      if (cardToken && cardToken.substring(0, 8) === id) {
+      if (cardToken && window.fanIdOf(cardToken) === id) {
         // Update control state
         const controlState = fanData.controlState || "INACTIVE";
         setFanStatus(cardToken, controlState);
@@ -3827,7 +4067,7 @@ window.startRebootMonitoring = function (options) {
           hasActiveFans = true;
           anim.angle = (anim.angle + anim.speed * dt) % 360;
           
-          const fanId = token.substring(0, 8);
+          const fanId = window.fanIdOf(token);
           const blades = document.getElementById(`FanBlades-${fanId}`);
           if (blades) {
             blades.setAttribute("transform", `rotate(${anim.angle.toFixed(2)} ${centerX} ${centerY})`);
@@ -3901,6 +4141,7 @@ window.startRebootMonitoring = function (options) {
     setFanRecoveryState,
     rebuildTokenListFromDOM,
     updateFromApi,
+    getFanType: () => fanType,
   };
 
   // Backfill fans from WS state if snapshot arrived before fanManager existed
@@ -5793,6 +6034,7 @@ if (document.readyState === "loading") {
   const WIFI_RESET_API_ENDPOINT = "/api/v1/action/system/wifi_reset";
   const FACTORY_RESET_API_ENDPOINT = "/api/v1/action/system/factory_reset";
   const DEVICE_RESTART_API_ENDPOINT = "/api/v1/action/system/restart";
+  const FAN_RESET_API_ENDPOINT = "/api/v1/action/fan/reset";
   const MAINTENANCE_STATUS_API_ENDPOINT = "/api/v1/action/system/maintenance/status";
   let isRestarting = false;
 
@@ -5843,6 +6085,25 @@ if (document.readyState === "loading") {
             return true;
           },
         },
+        // Fan Reset only with the Dyson-capable firmware (system/info has fan_type)
+        ...((window.fanManager && window.fanManager.getFanType() !== null) ? [{
+          type: "delete",
+          label: "Fan Reset",
+          className: "btn btn-regular btn-danger",
+          closeOnClick: false,
+          onClick: () => {
+            AppModal.open({
+              title: "Fan Reset?",
+              icon: "--icon-error-svg-data",
+              content: `<div class="error-modal"><p class="modal-text-muted">All fans and the fan manufacturer are deleted. Homewind switches the fans off and restarts. Heart rate settings, fan mode, sensors and WiFi stay.</p></div>`,
+              buttons: [
+                { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
+                { type: "delete", label: "Fan Reset", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFanReset(); return true; } },
+              ],
+            });
+            return true;
+          },
+        }] : []),
         {
           type: "delete",
           label: "Factory Reset",
@@ -6149,6 +6410,57 @@ if (document.readyState === "loading") {
             buttonLabel: "Close"
           });
         }
+      });
+  }
+
+  /**
+   * Fan Reset: switch every fan off (fan/control INACTIVE also powers it off),
+   * then the maintenance job erases fans + fan type and reboots.
+   * @private
+   */
+  function performFanReset() {
+    AppModal.open({
+      title: "Fan Reset...",
+      icon: "--icon-spinner-svg-data",
+      content: `<div class="modal-content-centered"><p class="modal-text">Switching the fans off and deleting them...</p></div>`,
+      buttons: [],
+      actions: false,
+    });
+    const tokens = (window.fanManager && typeof window.fanManager.getTokens === "function") ? window.fanManager.getTokens() : [];
+    const offs = tokens.map((t) => window.ApiV1.setFanControlState(window.fanIdOf(t), "INACTIVE").catch(() => null));
+    Promise.all(offs)
+      .then(() => new Promise((resolve) => setTimeout(resolve, tokens.length ? 1500 : 0)))
+      .then(() => fetch(FAN_RESET_API_ENDPOINT, { method: "POST", headers: window.HW_POST_HEADERS }))
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        isRestarting = true;
+        const pollTimer = setInterval(() => {
+          if (!isRestarting) { clearInterval(pollTimer); return; }
+          fetch(MAINTENANCE_STATUS_API_ENDPOINT, { method: "GET", cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((s) => {
+              if (!isRestarting || !s || s.reason !== "fan_reset") return;
+              if (s.state === "failed" || s.restart_required) {
+                isRestarting = false;
+                clearInterval(pollTimer);
+                if (window.FirmwareUpdate && typeof window.FirmwareUpdate.showRestartRequired === "function") {
+                  window.FirmwareUpdate.showRestartRequired("The fan reset did not finish. Restart Homewind and check the fans.",
+                                                            "Fan Reset Failed");
+                }
+              }
+            })
+            .catch(() => {});   // device rebooting
+        }, 1000);
+        window.startRebootMonitoring({
+          isActive: () => isRestarting,
+          onSuccess: () => { isRestarting = false; window.location.reload(); },
+          onTimeout: () => { isRestarting = false; window.showRebootTakingLonger(); },
+        });
+      })
+      .catch((error) => {
+        isRestarting = false;
+        window.showErrorModal({ message: "The fan reset could not be started.", reason: error.message || "Please try again." },
+                              { title: "Fan Reset Failed", buttonLabel: "Close" });
       });
   }
 

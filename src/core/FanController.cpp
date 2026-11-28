@@ -39,6 +39,7 @@ FanController::FanController()
   : initialized(false)
   , _maintenanceStopped(false)
   , _type(FanDriverType::None)
+  , _typeResolved(false)
   , _typePending(false)
   , _postConnectSpeed(HW_FAN_POST_CONNECT_SPEED)
   , _handshakeTtlS(HW_FAN_HANDSHAKE_TTL_S)
@@ -114,6 +115,7 @@ bool FanController::begin() {
     _type = FanDriverType::None;
   }
 #endif
+  _typeResolved = true;
   if (_type == FanDriverType::None) {
     HW_DEBUG_PRINTLN("[Fans] No fan type chosen; fans stay idle");
     initialized = true;
@@ -222,24 +224,35 @@ bool FanController::addFan(const String& token) {
 }
 
 #if HW_ENABLE_FAN_DYSON
-static bool fieldFits(const char* s, size_t cap) {
-  return s && s[0] && strnlen(s, cap) < cap;
+// Serial and product type end up in the MQTT topic and the WebUI ids.
+static bool fieldFits(const char* s, size_t cap, bool (*allowed)(char)) {
+  if (!s || !s[0] || strnlen(s, cap) >= cap) return false;
+  for (; *s; ++s) {
+    if (!allowed(*s)) return false;
+  }
+  return true;
 }
+static bool isAlnum(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+static bool isSerialChar(char c) { return isAlnum(c) || c == '-'; }
+static bool isCredChar(char c) { return c > ' ' && c <= '~'; }
 
-bool FanController::addDysonFan(const char* serial, const char* productType,
-                                const char* credential, const char* ip) {
-  if (admissionClosed() || _type != FanDriverType::Dyson) return false;
-  if (!fieldFits(serial, hw::kDysonSerialMax) || !fieldFits(productType, hw::kDysonProductMax) ||
-      !fieldFits(credential, hw::kDysonCredMax)) {
-    return false;
+FanController::DysonAddResult FanController::addDysonFan(const char* serial, const char* productType,
+                                                         const char* credential, const char* ip) {
+  if (admissionClosed() || _type != FanDriverType::Dyson) return DysonAddResult::Busy;
+  if (!fieldFits(serial, hw::kDysonSerialMax, isSerialChar) ||
+      !fieldFits(productType, hw::kDysonProductMax, isAlnum) ||
+      !fieldFits(credential, hw::kDysonCredMax, isCredChar)) {
+    return DysonAddResult::Invalid;
   }
   IPAddress addr;
-  if (!ip || !addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0)) return false;
-  if (findFanIndex(String(serial)) >= 0) return true;
-  if (firstFreePlace() < 0) return false;
+  if (!ip || !addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0)) return DysonAddResult::Invalid;
+  if (findFanIndex(String(serial)) >= 0) return DysonAddResult::Exists;
+  if (firstFreePlace() < 0) return DysonAddResult::Full;
 
 #if defined(ARDUINO_ARCH_ESP32)
-  if (_reqMux && xSemaphoreTake(_reqMux, pdMS_TO_TICKS(10)) != pdTRUE) return false;
+  if (_reqMux && xSemaphoreTake(_reqMux, pdMS_TO_TICKS(10)) != pdTRUE) return DysonAddResult::Busy;
 #endif
   const bool busy = _dysonAdd.pending;
   if (!busy) {
@@ -252,8 +265,8 @@ bool FanController::addDysonFan(const char* serial, const char* productType,
 #if defined(ARDUINO_ARCH_ESP32)
   if (_reqMux) xSemaphoreGive(_reqMux);
 #endif
-  if (busy) return false;
-  if (enqueue(FanReqType::ADD_DYSON, 0, 0)) return true;
+  if (busy) return DysonAddResult::Busy;
+  if (enqueue(FanReqType::ADD_DYSON, 0, 0)) return DysonAddResult::Ok;
 
 #if defined(ARDUINO_ARCH_ESP32)
   if (_reqMux) xSemaphoreTake(_reqMux, portMAX_DELAY);
@@ -262,7 +275,7 @@ bool FanController::addDysonFan(const char* serial, const char* productType,
 #if defined(ARDUINO_ARCH_ESP32)
   if (_reqMux) xSemaphoreGive(_reqMux);
 #endif
-  return false;
+  return DysonAddResult::Busy;
 }
 #endif
 
@@ -393,7 +406,11 @@ void FanController::drainQueue() {
         _cleanupPending = true;
         _cleanupSpeedDone = false;
         _cleanupPowerDone = false;
-        FanBus::setSpeed(r.index, 1);
+        if (_type == FanDriverType::Dyson) {
+          _cleanupSpeedDone = true;  // a Dyson speed command also switches the fan on
+        } else {
+          FanBus::setSpeed(r.index, 1);
+        }
         FanBus::setPower(r.index, false);
         break;
       case FanReqType::ADD_SLOT: {
@@ -545,9 +562,13 @@ bool FanController::setFanType(FanDriverType type) {
 bool FanController::eraseFanStorage() {
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+  // fan_type last: a failed blob erase must not leave fans behind a fresh type choice.
   bool ok = true;
-  for (const char* key : {NVS_KEY_TYPE, NVS_KEY_DATA, NVS_KEY_DYSON}) {
-    if (prefs.isKey(key) && !prefs.remove(key)) ok = false;
+  for (const char* key : {NVS_KEY_DATA, NVS_KEY_DYSON, NVS_KEY_TYPE}) {
+    if (prefs.isKey(key) && !prefs.remove(key)) {
+      ok = false;
+      break;
+    }
   }
   prefs.end();
   return ok;

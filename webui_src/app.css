@@ -478,6 +478,17 @@
     gap: var(--spc-xl);
   }
 
+  .fan-maker {
+    display: none;
+    font-size: var(--font-size-title-small);
+    color: var(--text-subline);
+    margin-bottom: var(--spc-md);
+  }
+
+  .fan-maker:not([hidden]):has(+ .fan-grid > .fan-card) {
+    display: block;
+  }
+
   .fan-grid > *:only-child {
     grid-column: 1 / -1;
   }
