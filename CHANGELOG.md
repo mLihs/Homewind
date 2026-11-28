@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Dyson fans P2 step 2 (behind `HW_ENABLE_FAN_DYSON`, default 0):** `FanBus` drives DysonFanAsync next to Xiaomi; NVS `fan_type` (1 Xiaomi, 2 Dyson) picks the driver at boot; Dyson fans in the `fans_dys` blob (`src/core/DysonFanBlob.h`, credential never leaves NVS and the library); `FanController::addDysonFan`. `tools/build.sh --dyson` for test builds. New `src/core/FanTypeDecision.h` and `tests/fan_type_decision_test.cpp`. See `Refactoring/AGENT_DYSON_P2.md`.
+- **Dyson fans P2 step 3 (same flag):** `POST fan/type?type=xiaomi|dyson` (once, reboots; 409 when set), `POST fan/reset` (maintenance reason `fan_reset`: erases `fan_type`, `fans_data`, `fans_dys`, reboots; nothing erased if stopping fails), `fan/add` with `serial`, `ptype`, `cred`, `ip` for Dyson and `409 fan_type_not_set` while no type is set, Dyson `id` = last 8 serial characters for `fan/control` / `fan/remove`, `system/info` `fan_type=`. See `docs/05_APIS.md`.
 
 ### Changed
 - **Fans:** first boot writes `fan_type = 1` when Xiaomi fans are stored (migration); release builds stay Xiaomi-only. `FanBus::info()` removed, call sites use `FanBus::slot()` / `FanErr`; heap diagnostics print the fan model instead of a token prefix.

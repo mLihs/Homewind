@@ -39,6 +39,7 @@ FanController::FanController()
   : initialized(false)
   , _maintenanceStopped(false)
   , _type(FanDriverType::None)
+  , _typePending(false)
   , _postConnectSpeed(HW_FAN_POST_CONNECT_SPEED)
   , _handshakeTtlS(HW_FAN_HANDSHAKE_TTL_S)
 #if HOMEWIND_ENABLE_WEBSOCKET
@@ -526,6 +527,32 @@ FanDriverType FanController::resolveFanType() {
   }
   return static_cast<FanDriverType>(type);
 }
+
+#if HW_ENABLE_FAN_DYSON
+bool FanController::setFanType(FanDriverType type) {
+  if (_type != FanDriverType::None || admissionClosed()) return false;
+  if (type != FanDriverType::Xiaomi && type != FanDriverType::Dyson) return false;
+  bool expected = false;
+  if (!_typePending.compare_exchange_strong(expected, true)) return false;
+  Preferences prefs;
+  const bool ok = prefs.begin(NVS_NAMESPACE, false) &&
+                  prefs.putUChar(NVS_KEY_TYPE, static_cast<uint8_t>(type)) == 1;
+  prefs.end();
+  if (!ok) _typePending = false;
+  return ok;
+}
+
+bool FanController::eraseFanStorage() {
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+  bool ok = true;
+  for (const char* key : {NVS_KEY_TYPE, NVS_KEY_DATA, NVS_KEY_DYSON}) {
+    if (prefs.isKey(key) && !prefs.remove(key)) ok = false;
+  }
+  prefs.end();
+  return ok;
+}
+#endif
 
 bool FanController::loadFansFromNVS() {
   Preferences prefs;

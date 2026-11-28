@@ -25,7 +25,7 @@ namespace hw {
 enum class MaintState : uint8_t {
   IDLE, REQUESTED, STOPPING_DISCOVERY, STOPPING_SCANS, REMOVING, ACKED, FAILED
 };
-enum class MaintReason : uint8_t { NONE, OTA, FACTORY_RESET, MANUAL };
+enum class MaintReason : uint8_t { NONE, OTA, FACTORY_RESET, MANUAL, FAN_RESET };
 enum class MaintResult : uint8_t { PENDING, ACK, FAILED, ABORTED };
 enum class MaintAdmit : uint8_t { ACCEPTED, ALREADY, CONFLICT, NOT_READY };
 

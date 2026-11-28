@@ -79,6 +79,8 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 | POST | `/api/v1/action/fan/discovery/start` | Start fan discovery |
 | POST | `/api/v1/action/fan/discovery/stop` | Stop fan discovery |
 | POST | `/api/v1/action/fan/remove` | Remove fan |
+| POST | `/api/v1/action/fan/type` | Set fan type once (`type=xiaomi|dyson`, 409 if set), reboots — `HW_ENABLE_FAN_DYSON` only |
+| POST | `/api/v1/action/fan/reset` | Fan Reset: erase all fans + fan type (maintenance `fan_reset`), reboot — `HW_ENABLE_FAN_DYSON` only |
 
 ### Firmware Actions
 

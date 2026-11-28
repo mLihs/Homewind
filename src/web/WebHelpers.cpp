@@ -21,6 +21,8 @@ void sendMaintenance503(AsyncWebServerRequest* request) {
     json = "{\"error\":\"MAINTENANCE_MODE\",\"reason\":\"ota\"}";
   } else if (strcmp(reason, "factory_reset") == 0) {
     json = "{\"error\":\"MAINTENANCE_MODE\",\"reason\":\"factory_reset\"}";
+  } else if (strcmp(reason, "fan_reset") == 0) {
+    json = "{\"error\":\"MAINTENANCE_MODE\",\"reason\":\"fan_reset\"}";
   } else {
     json = "{\"error\":\"MAINTENANCE_MODE\",\"reason\":\"unknown\"}";
   }

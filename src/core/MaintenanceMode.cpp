@@ -54,6 +54,7 @@ std::atomic<bool> s_wifiResetRequested{false};
 uint32_t s_restartAtMs = 0;
 bool s_restartArmed = false;
 bool s_factoryResetDone = false;
+bool s_fanResetDone = false;
 
 void (*s_wifiResetHook)() = nullptr;
 bool (*s_clearSettings)() = nullptr;
@@ -208,6 +209,8 @@ const char* reasonString() {
       return "factory_reset";
     case hw::MaintReason::MANUAL:
       return "manual";
+    case hw::MaintReason::FAN_RESET:
+      return "fan_reset";
     case hw::MaintReason::NONE:
       return "none";
     default:
@@ -325,6 +328,15 @@ void loop() {
     runFactoryReset();
     s_restartRequested = true;
   }
+#if HW_ENABLE_FAN_DYSON
+  if (after == hw::MaintState::ACKED && s_lc.reason() == hw::MaintReason::FAN_RESET &&
+      !s_fanResetDone) {
+    s_fanResetDone = true;
+    const bool erased = FanController::eraseFanStorage();
+    HW_DEBUG_PRINTF("[MaintenanceMode] Fan reset %s, rebooting\n", erased ? "erased" : "FAILED");
+    s_restartRequested = true;
+  }
+#endif
 
   if (s_wifiResetRequested.exchange(false)) {
     // Checked again here: admission may have closed after the HTTP reply.

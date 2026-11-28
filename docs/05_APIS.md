@@ -247,6 +247,41 @@ curl -X POST "http://homewind-XXXXXXXX.local/api/v1/action/fan/add?token=<32-hex
 
 Homewind then discovers and connects the fan on its own. There is no second handshake with the Token App.
 
+##### Dyson fans (`HW_ENABLE_FAN_DYSON`, test builds only)
+
+With the Dyson driver built in, `fan/add` depends on the fan type (`fan_type` in `system/info`):
+
+- `none`: `409` `fan_type_not_set` — set the type first (`fan/type`).
+- `xiaomi`: as above (`token=`).
+- `dyson`: `POST /api/v1/action/fan/add` with form fields `serial` (MQTT user, e.g. `K3G-EU-PNA4034A`, ≤ 23 chars), `ptype` (product type from the Dyson account, e.g. `438E`; the prefix in the mDNS name is not usable, ≤ 7 chars), `cred` (local MQTT credential, 88-char Base64, ≤ 89 chars) and `ip` (IPv4, required).
+  - Send them in the form body, not the URL. The credential contains `+` and `/`: URL-encode it (`+` → `%2B`), e.g. with `URLSearchParams` or `curl --data-urlencode`.
+  - `200 OK` queued; `400` missing/invalid field or no free slot; `409` maintenance.
+  - The credential is stored only in NVS (`fans_dys`) and in the driver; snapshot, `system/info` and logs never show it.
+
+```bash
+curl -X POST http://homewind-XXXXXXXX.local/api/v1/action/fan/add -H "X-Homewind: 1" \
+  --data-urlencode serial=K3G-EU-PNA4034A --data-urlencode ptype=438E \
+  --data-urlencode "cred=$DYSON_CRED" --data-urlencode ip=192.168.178.171
+```
+
+For Dyson, `fan/control` and `fan/remove` take `id` = the last 8 characters of the serial (or `token` = the full serial). `fan/update` is Xiaomi-only.
+
+#### Set Fan Type (`HW_ENABLE_FAN_DYSON`)
+```
+POST /api/v1/action/fan/type?type=<xiaomi|dyson>
+```
+Only while the type is `none` (fresh device or after Fan Reset). Stores NVS `fan_type` and reboots; the driver starts with the next boot.
+
+**Response**: `202` `{"ok":true,"job":"restart"}`; `409` `{"ok":false,"error":"fan_type_already_set"}`; `400` unknown type.
+
+#### Fan Reset (`HW_ENABLE_FAN_DYSON`)
+```
+POST /api/v1/action/fan/reset
+```
+Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay. Enters maintenance (reason `fan_reset`); after fans and BLE are stopped (Dyson sessions get an MQTT DISCONNECT) the loop erases `fan_type`, `fans_data` and `fans_dys`, then reboots with type `none`. If stopping fails, nothing is erased and `maintenance/status` shows `restart_required`. Fans are not switched off by the reset itself; the WebUI turns them off before calling it.
+
+**Response**: `202` `{"ok":true,"job":"fan_reset"}` (also when already admitted); `409` `{"ok":false,"error":"maintenance_active"}` if another maintenance runs.
+
 ---
 
 #### Control Fan
@@ -520,6 +555,7 @@ largest_free_block=<bytes>
 ready=<0|1>
 device_id=<12-hex MAC>         (full eFuse MAC, lowercase)
 hostname=homewind-<8 hex>      (same as DHCP / mDNS name)
+fan_type=<none|xiaomi|dyson>   (HW_ENABLE_FAN_DYSON builds only)
 board=<V1|V1.1>                (Touch only)
 te_pulses=<n>                  (Touch only)
 truncated=1                    (if response was truncated)
@@ -664,7 +700,7 @@ GET /api/v1/action/system/maintenance/status
 **Response** (`application/json`):
 ```
 {"state":"idle|requested|stopping_discovery|stopping_scans|removing|acked|failed",
- "reason":"none|ota|factory_reset|manual","result":"pending|ack|failed|aborted",
+ "reason":"none|ota|factory_reset|manual|fan_reset","result":"pending|ack|failed|aborted",
  "restart_required":false,
  "failed_step":"requested|stopping_discovery|…",
  "failed_elapsed_ms":1234,

@@ -36,6 +36,11 @@ private:
   static void handleFanDiscoveryStart(AsyncWebServerRequest* request);
   static void handleFanDiscoveryStop(AsyncWebServerRequest* request);
   static void handleFanRemove(AsyncWebServerRequest* request);
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+  static void handleFanType(AsyncWebServerRequest* request);
+  static void handleFanReset(AsyncWebServerRequest* request);
+  static void handleFanAddDyson(AsyncWebServerRequest* request);
+#endif
   static void handleFirmwareSearch(AsyncWebServerRequest* request);
   static void handleFirmwareDownload(AsyncWebServerRequest* request);
   static void handleFirmwareInstall(AsyncWebServerRequest* request);
@@ -82,6 +87,8 @@ private:
   
   // Helper to resolve fan token from ID (first 8 chars) or full token
   static bool resolveFanToken(String& token);
+  /** Token check for control/remove: 32 hex for Xiaomi, any configured serial for Dyson. */
+  static bool validateFanIdentity(const String& token);
   static bool checkSystemReady();
 #endif
 };

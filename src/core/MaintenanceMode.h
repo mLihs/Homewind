@@ -62,7 +62,7 @@ namespace MaintenanceMode {
   
   /**
    * Get current maintenance reason as string
-   * @return "ota", "factory_reset", "manual" or "none"
+   * @return "ota", "factory_reset", "manual", "fan_reset" or "none"
    */
   const char* reasonString();
   const char* stateString();

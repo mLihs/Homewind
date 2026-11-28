@@ -84,6 +84,9 @@ static bool isWhitelistedDuringMaintenance(const char* path) {
     strcmp(path, "/api/v1/action/system/maintenance/end") == 0 ||
     strcmp(path, "/api/v1/action/system/maintenance/status") == 0 ||
     strcmp(path, "/api/v1/action/system/factory_reset") == 0 ||
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+    strcmp(path, "/api/v1/action/fan/reset") == 0 ||
+#endif
     strcmp(path, "/api/v1/action/system/restart") == 0;
 }
 
@@ -183,6 +186,14 @@ void ApiActions::registerRoutes(void* serverPtr) {
   server->on("/api/v1/action/fan/remove", HTTP_POST, [](AsyncWebServerRequest* req) {
     maintenanceGateWrapper(req, handleFanRemove);
   });
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+  server->on("/api/v1/action/fan/type", HTTP_POST, [](AsyncWebServerRequest* req) {
+    maintenanceGateWrapper(req, handleFanType);
+  });
+  server->on("/api/v1/action/fan/reset", HTTP_POST, [](AsyncWebServerRequest* req) {
+    maintenanceGateWrapper(req, handleFanReset);
+  });
+#endif
   
   // Firmware actions (whitelisted for maintenance; still need X-Homewind on POST)
   server->on("/api/v1/action/firmware/search", HTTP_POST, [](AsyncWebServerRequest* req) {
@@ -488,7 +499,39 @@ bool ApiActions::validateSensorType(const String& type) {
   return strcasecmp(t, "HR") == 0 || strcasecmp(t, "CSC") == 0 || strcasecmp(t, "PWR") == 0;
 }
 
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+static bool fanTypeIsDyson() {
+  return g_fanController && g_fanController->fanType() == FanDriverType::Dyson;
+}
+
+// Dyson id = last 8 characters of the serial (concept 4.4).
+static bool resolveDysonId(String& token) {
+  if (!g_fanController || !g_fanController->ready()) return false;
+  FanConfig config;
+  for (uint8_t i = 0; i < FanController::MAX_FANS; i++) {
+    if (!g_fanController->getFanConfig(i, config)) continue;
+    const size_t len = strlen(config.token);
+    if (strcasecmp(config.token, token.c_str()) == 0 ||
+        (token.length() == 8 && len >= 8 && strcasecmp(config.token + len - 8, token.c_str()) == 0)) {
+      token = config.token;
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
+bool ApiActions::validateFanIdentity(const String& token) {
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+  if (fanTypeIsDyson()) return token.length() > 0;  // resolveFanToken matched a stored serial
+#endif
+  return validateFanToken(token);
+}
+
 bool ApiActions::resolveFanToken(String& token) {
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+  if (fanTypeIsDyson()) return resolveDysonId(token);
+#endif
   // If id provided (8 chars), try to resolve to full token
   if (token.length() == 8) {
     // Try to find fan by first 8 chars (case-insensitive, no heap allocation)
@@ -870,7 +913,7 @@ void ApiActions::handleFanControl(AsyncWebServerRequest* request) {
     return;
   }
   
-  if (!validateFanToken(token)) {
+  if (!validateFanIdentity(token)) {
     sendError(request, 400, "Invalid fan token");
     return;
   }
@@ -945,6 +988,17 @@ void ApiActions::handleFanAdd(AsyncWebServerRequest* request) {
     return;
   }
   
+#if HW_ENABLE_FAN_DYSON
+  if (g_fanController->fanType() == FanDriverType::None) {
+    sendError(request, 409, "fan_type_not_set");
+    return;
+  }
+  if (g_fanController->fanType() == FanDriverType::Dyson) {
+    handleFanAddDyson(request);
+    return;
+  }
+#endif
+
   String token;
   if (!getStringParam(request, "token", token, true)) {
     return;
@@ -1045,7 +1099,7 @@ void ApiActions::handleFanRemove(AsyncWebServerRequest* request) {
     return;
   }
   
-  if (!validateFanToken(token)) {
+  if (!validateFanIdentity(token)) {
     sendError(request, 400, "Invalid fan token");
     return;
   }
@@ -1065,6 +1119,75 @@ void ApiActions::handleFanRemove(AsyncWebServerRequest* request) {
   sendError(request, 503, "Fans not enabled");
 #endif
 }
+
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+static void sendAdmitResult(AsyncWebServerRequest* request, hw::MaintAdmit admit, const char* job);
+
+// fan/add for Dyson: serial, ptype, cred, ip. Buffers are one byte larger than
+// the stored fields so an over-long value fails addDysonFan instead of being cut.
+void ApiActions::handleFanAddDyson(AsyncWebServerRequest* request) {
+  char serial[hw::kDysonSerialMax + 1];
+  char ptype[hw::kDysonProductMax + 1];
+  char cred[hw::kDysonCredMax + 1];
+  char ip[17];
+  if (!WebHelpers::getParamToBuffer(request, "serial", serial, sizeof(serial), true) ||
+      !WebHelpers::getParamToBuffer(request, "ptype", ptype, sizeof(ptype), true) ||
+      !WebHelpers::getParamToBuffer(request, "cred", cred, sizeof(cred), true) ||
+      !WebHelpers::getParamToBuffer(request, "ip", ip, sizeof(ip), true)) {
+    sendError(request, 400, "Missing serial, ptype, cred or ip");
+    return;
+  }
+  const bool ok = g_fanController->addDysonFan(serial, ptype, cred, ip);
+  memset(cred, 0, sizeof(cred));
+  if (!ok) {
+    if (MaintenanceMode::admissionClosed()) {
+      sendError(request, 409, "Maintenance active");
+      return;
+    }
+    sendError(request, 400, "Invalid Dyson fan or no free slot");
+    return;
+  }
+  sendSuccess(request, "OK");
+}
+
+void ApiActions::handleFanType(AsyncWebServerRequest* request) {
+  if (!g_fanController || !g_fanController->ready()) {
+    sendError(request, 503, "Fan controller not available");
+    return;
+  }
+  char type[8];
+  if (!WebHelpers::getParamToBuffer(request, "type", type, sizeof(type), true)) {
+    sendError(request, 400, "Missing type");
+    return;
+  }
+  FanDriverType t;
+  if (strcmp(type, "xiaomi") == 0) {
+    t = FanDriverType::Xiaomi;
+  } else if (strcmp(type, "dyson") == 0) {
+    t = FanDriverType::Dyson;
+  } else {
+    sendError(request, 400, "type must be xiaomi or dyson");
+    return;
+  }
+  if (g_fanController->fanType() != FanDriverType::None || g_fanController->fanTypePending()) {
+    request->send(409, "application/json", "{\"ok\":false,\"error\":\"fan_type_already_set\"}");
+    return;
+  }
+  if (!g_fanController->setFanType(t)) {
+    sendError(request, 500, "Failed to store fan type");
+    return;
+  }
+  HW_DEBUG_PRINTF("[ApiActions] fan_type=%s stored, restarting\n", type);
+  MaintenanceMode::requestRestart();
+  request->send(202, "application/json", "{\"ok\":true,\"job\":\"restart\"}");
+}
+
+void ApiActions::handleFanReset(AsyncWebServerRequest* request) {
+  // Whitelisted like factory_reset; erase and reboot run in loop() after the maintenance ACK.
+  HW_DEBUG_PRINTLN("[Reset] Fan reset requested");
+  sendAdmitResult(request, MaintenanceMode::request(hw::MaintReason::FAN_RESET), "fan_reset");
+}
+#endif
 
 // Firmware action handlers
 
@@ -1300,6 +1423,16 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
       truncated = true;
     }
   }
+
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+  if (!truncated && g_fanController && g_fanController->ready()) {
+    const FanDriverType ft = g_fanController->fanType();
+    if (!appendf(out, OUT_BUF_SIZE, used, "fan_type=%s\n",
+                 ft == FanDriverType::Dyson ? "dyson" : ft == FanDriverType::Xiaomi ? "xiaomi" : "none")) {
+      truncated = true;
+    }
+  }
+#endif
 
 #if HW_ENABLE_DISPLAY
   if (!truncated && g_displayManager && g_displayManager->boardRevision()) {
