@@ -198,25 +198,23 @@ bool hwHeapDiagRuntimeTick(const OperationalStatus* status) {
     // Line 3+: Detailed fan status (if fans are configured)
     if (status->fansConfigured > 0) {
       uint8_t printed = 0;
-      for (uint8_t i = 0; i < SMARTMIFAN_MAX_FANS; i++) {
-        SmartMiFanInfo info;
-        if (!FanBus::info(i, info)) continue;
+      for (uint8_t i = 0; i < FAN_MAX_SLOTS; i++) {
+        FanSlotView info;
+        if (!FanBus::slot(i, info)) continue;
         printed++;
         const FanParticipationState state = FanBus::participation(i);
         const char* stateStr = (state == FanParticipationState::ACTIVE) ? "ACTIVE" :
                               (state == FanParticipationState::INACTIVE) ? "INACTIVE" : "ERROR";
         const char* errorStr = "OK";
-        if (info.lastError != MiioErr::OK) {
-          switch (info.lastError) {
-            case MiioErr::TIMEOUT: errorStr = "TIMEOUT"; break;
-            case MiioErr::WRONG_SOURCE_IP: errorStr = "WRONG_IP"; break;
-            case MiioErr::DECRYPT_FAIL: errorStr = "DECRYPT_FAIL"; break;
-            case MiioErr::INVALID_RESPONSE: errorStr = "INVALID_RESP"; break;
-            default: errorStr = "UNKNOWN"; break;
-          }
+        switch (info.lastError) {
+          case FanErr::OK: break;
+          case FanErr::TIMEOUT: errorStr = "TIMEOUT"; break;
+          case FanErr::AUTH: errorStr = "AUTH"; break;
+          case FanErr::UNREACHABLE: errorStr = "UNREACHABLE"; break;
+          case FanErr::PROTOCOL: errorStr = "PROTOCOL"; break;
         }
-        HW_DEBUG_PRINTF("[Heap] Fan[%u]: ready=%s, state=%s, error=%s, token=%.8s\n",
-                       i, info.ready ? "true" : "false", stateStr, errorStr, info.token);
+        HW_DEBUG_PRINTF("[Heap] Fan[%u]: ready=%s, state=%s, error=%s, model=%s\n",
+                       i, info.ready ? "true" : "false", stateStr, errorStr, info.model);
       }
       if (printed == 0) {
         HW_DEBUG_PRINTF("[Heap] Fan[?]: No library slots (configured=%u)\n",

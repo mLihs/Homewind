@@ -1380,8 +1380,8 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
           slot[i] = 0;
           continue;
         }
-        SmartMiFanInfo info;
-        if (!FanBus::info(i, info)) {
+        FanSlotView info;
+        if (!FanBus::slot(i, info)) {
           slot[i] = 3;
           continue;
         }

@@ -325,10 +325,10 @@ void DisplayManager::updateFans() {
       continue;
     }
 
-    SmartMiFanInfo info;
+    FanSlotView info;
     fan_state_t state = FAN_STATE_INACTIVE;
     bool isOn = false;
-    if (FanBus::info(i, info)) {
+    if (FanBus::slot(i, info)) {
       const FanParticipationState p = FanBus::participation(i);
       state = (p == FanParticipationState::ERROR || !info.ready) ? FAN_STATE_ERROR : FAN_STATE_ACTIVE;
       isOn = (p == FanParticipationState::ACTIVE);

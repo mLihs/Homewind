@@ -15,6 +15,9 @@
 
 #include <Preferences.h>
 #include "FanBus.h"
+#if HW_ENABLE_FAN_DYSON
+#include "DysonFanBlob.h"
+#endif
 
 #if defined(ARDUINO_ARCH_ESP32)
 #include "freertos/FreeRTOS.h"
@@ -25,6 +28,8 @@
 class WebSocketTelemetry;
 #endif
 
+/** Xiaomi: token = 32-hex token, model = miIO model. Dyson: token = serial,
+ *  model = product type; the credential stays in the fans_dys blob. */
 struct FanConfig {
   char token[33];
   IPAddress ip;
@@ -84,11 +89,18 @@ public:
 
   void loop();
   bool ready() const { return initialized; }
+  /** None until a type is chosen (only possible with HW_ENABLE_FAN_DYSON). */
+  FanDriverType fanType() const { return _type; }
   void stopForMaintenance();      // non-blocking, one-way until reboot
   void discardQueue();            // maintenance ACK/FAILED
   bool isStoppedForMaintenance() const { return _maintenanceStopped; }
 
   bool addFan(const String& token);
+#if HW_ENABLE_FAN_DYSON
+  /** Queues a Dyson fan; the credential goes to NVS and the library only. */
+  bool addDysonFan(const char* serial, const char* productType, const char* credential,
+                   const char* ip);
+#endif
   bool removeFan(const String& token);
   bool removeFanFast(const String& token);
   bool updateFanToken(const String& oldToken, const String& newToken);
@@ -118,6 +130,11 @@ private:
   static constexpr unsigned long FAN_AUTO_RECOVERY_RETRY_INTERVAL_MS = HW_FAN_AUTO_RECOVERY_RETRY_INTERVAL_MS;
   static constexpr const char* NVS_NAMESPACE = "homewind";
   static constexpr const char* NVS_KEY_DATA = "fans_data";
+  static constexpr const char* NVS_KEY_TYPE = "fan_type";
+#if HW_ENABLE_FAN_DYSON
+  static constexpr const char* NVS_KEY_DYSON = "fans_dys";
+  static_assert(MAX_FANS == hw::kDysonNvsSlots, "fans_dys slots must match FanController");
+#endif
 
   #pragma pack(push, 1)
   struct NVSFanEntry {
@@ -149,7 +166,10 @@ private:
     REMOVE_CLEANUP,
     ADD_SLOT,
     UPDATE_SLOT,
-    SMART_CONNECT
+    SMART_CONNECT,
+#if HW_ENABLE_FAN_DYSON
+    ADD_DYSON
+#endif
   };
   struct FanReq {
     FanReqType type;
@@ -170,6 +190,7 @@ private:
 
   bool initialized;
   bool _maintenanceStopped;
+  FanDriverType _type;
   uint8_t _postConnectSpeed;
   uint32_t _handshakeTtlS;
 
@@ -216,9 +237,28 @@ private:
   bool _cleanupPowerDone;
   std::atomic<bool> _nvsDirty;   // mutators mark, loop() saves
 
+#if HW_ENABLE_FAN_DYSON
+  struct DysonAdd {               // one pending ADD_DYSON, guarded by _reqMux
+    char serial[hw::kDysonSerialMax];
+    char product[hw::kDysonProductMax];
+    char cred[hw::kDysonCredMax];
+    uint8_t ip[4];
+    bool pending;
+  };
+  DysonAdd _dysonAdd;
+#endif
+
   bool admissionClosed() const;
+  FanDriverType resolveFanType();
   bool loadFansFromNVS();
   bool saveFansToNVS();
+#if HW_ENABLE_FAN_DYSON
+  bool readDysonBlob(hw::DysonFanNvsData& data) const;
+  bool loadDysonFromNVS();
+  bool saveDysonToNVS(int credSlot = -1, const char* cred = nullptr);
+  void syncDysonToLibrary();
+  void applyDysonAdd();
+#endif
   int findFanIndex(const String& token) const;
   int firstFreePlace() const;
   void recountUsed();

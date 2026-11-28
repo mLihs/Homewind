@@ -22,6 +22,7 @@ WORKSPACE_LIBS=(
   NimBLE-Arduino
   FanCommon
   SmartMiFanAsync
+  DysonFanAsync
   wifiMangerLite
   GitFirmwareUpdate
   NVSUtilityLibrary
@@ -47,6 +48,7 @@ Options:
   --no-deploy       keep the local manifest; do not copy firmware into the website tree
   --clean           delete the object cache before compiling
   --fan-power       test stamp: force HW_ENABLE_FAN_POWER_MODE=1 (needs --no-deploy)
+  --dyson           test stamp: force HW_ENABLE_FAN_DYSON=1 (needs --no-deploy)
   --trainer         test stamp only (trainer mirror is on in every release build from 2.0; needs --no-deploy)
   -h, --help        show this help
 
@@ -128,14 +130,16 @@ write_build_stamp() {
   local opt_dir="$3"
   local include_dir="$opt_dir/include"
   mkdir -p "$include_dir"
-  python3 - "$include_dir/homewind_build_stamp.h" "$opt_dir/build_opt.h.new" "$display" "$VERSION" "$BUILD_ID" "$include_dir" "$FAN_POWER" "$TRAINER" <<'PY'
+  python3 - "$include_dir/homewind_build_stamp.h" "$opt_dir/build_opt.h.new" "$display" "$VERSION" "$BUILD_ID" "$include_dir" "$FAN_POWER" "$TRAINER" "$DYSON" <<'PY'
 import sys
-header, opt, display, version, build_id, include_dir, fan_power, trainer = sys.argv[1:]
+header, opt, display, version, build_id, include_dir, fan_power, trainer, dyson = sys.argv[1:]
 with open(header, "w", encoding="utf-8") as fh:
     fh.write("#pragma once\n")
     fh.write(f"#define HW_ENABLE_DISPLAY {display}\n")
     if fan_power == "1":
         fh.write("#define HW_ENABLE_FAN_POWER_MODE 1\n")
+    if dyson == "1":
+        fh.write("#define HW_ENABLE_FAN_DYSON 1\n")
     fh.write(f'#define FW_VERSION "{version}"\n')
     fh.write(f'#define FW_BUILD_ID "{build_id}"\n')
 # Response-file quoting so the space in "ESP-Code 1_1" stays one argument.
@@ -210,6 +214,9 @@ assert_workspace_libs() {
       die "$variant build compiled the Arduino libraries copy of $name"
     fi
     if [[ "$variant" == "basic" && "$name" == "HomeWindWSAmoled" ]]; then
+      continue
+    fi
+    if [[ "$DYSON" -eq 0 && "$name" == "DysonFanAsync" ]]; then
       continue
     fi
     if ! grep -F "$WORKSPACE/$name/" "$log" >/dev/null; then
@@ -324,6 +331,7 @@ CLEAN=0
 FLASH_AFTER=0
 FAN_POWER=0
 TRAINER=0
+DYSON=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -338,6 +346,7 @@ while [[ $# -gt 0 ]]; do
     --clean) CLEAN=1; shift ;;
     --fan-power) FAN_POWER=1; shift ;;
     --trainer) TRAINER=1; shift ;;
+    --dyson) DYSON=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -361,6 +370,12 @@ fi
 if [[ "$TRAINER" -eq 1 && "$DEPLOY" -eq 1 ]]; then
   die "--trainer is only a build-id stamp: add --no-deploy (release builds already include the mirror)"
 fi
+if [[ "$DYSON" -eq 1 && "$COMMAND" != "build" ]]; then
+  die "--dyson only applies to build"
+fi
+if [[ "$DYSON" -eq 1 && "$DEPLOY" -eq 1 ]]; then
+  die "--dyson is a test build: add --no-deploy"
+fi
 require_tools
 read_version
 if [[ "$FAN_POWER" -eq 1 ]]; then
@@ -368,6 +383,9 @@ if [[ "$FAN_POWER" -eq 1 ]]; then
 fi
 if [[ "$TRAINER" -eq 1 ]]; then
   BUILD_ID="$BUILD_ID-trainer"
+fi
+if [[ "$DYSON" -eq 1 ]]; then
+  BUILD_ID="$BUILD_ID-dyson"
 fi
 
 if [[ "$COMMAND" == "flash" || "$FLASH_AFTER" -eq 1 ]]; then

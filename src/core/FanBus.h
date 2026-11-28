@@ -1,17 +1,19 @@
 #pragma once
 
 /**
- * Thin Homewind façade over the active fan driver (P1: Xiaomi / SmartMiFanAsync).
- * Call sites use FanBus only; driver selection is fixed at boot.
+ * Thin Homewind façade over the active fan driver: Xiaomi (SmartMiFanAsync)
+ * or, with HW_ENABLE_FAN_DYSON, Dyson (DysonFanAsync). Call sites use FanBus
+ * only; FanController selects the driver once at boot from NVS fan_type.
  *
- * Xiaomi's manager lives in FanCommon's single claimable arena (claimed in
- * begin(), released in end()). Only one driver may claim it; call end() before
- * a warm re-begin or when shutting down for maintenance.
+ * Each driver's manager lives in FanCommon's single claimable arena (claimed
+ * in begin(), released in end()). Only one driver may claim it; call end()
+ * before a warm re-begin or when shutting down for maintenance.
  */
 
 #include <Arduino.h>
 #include <FanCommon.h>
 #include <SmartMiFanAsync.h>
+#include "../app/Config.h"
 
 enum class FanDriverType : uint8_t {
   None = 0,
@@ -19,10 +21,10 @@ enum class FanDriverType : uint8_t {
   Dyson = 2
 };
 
-/** Driver-neutral slot snapshot (no SmartMiFanInfo in public Homewind APIs). */
+/** Driver-neutral slot snapshot (no driver info structs in Homewind APIs). */
 struct FanSlotView {
   IPAddress ip;
-  char model[24];
+  char model[24];  // Xiaomi model or Dyson product type
   bool ready;
   bool used;
   FanErr lastError;
@@ -40,25 +42,28 @@ struct FanSlotView {
 
 namespace FanBus {
 
+/** Before begin() only; Dyson is refused without HW_ENABLE_FAN_DYSON. */
 bool select(FanDriverType type);
 FanDriverType selected();
 
-/** Own the UDP socket; maps to SmartMiFan::begin for Xiaomi. */
+/** Starts the selected driver; false with no driver selected. */
 bool begin();
 void end();
 void update();
 void clear();
 void prepareForSleep(bool closeSocket);
-void setEventCallback(EventCallback cb);
+void setEventCallback(FanEventCallback cb);
 void setHandshakeTtl(uint32_t seconds);
 
 bool add(uint8_t index, const char* ipStr, const char* tokenHex,
          const char* model = nullptr);
+#if HW_ENABLE_FAN_DYSON
+bool addDyson(uint8_t index, const char* ipStr, const char* serial, const char* productType,
+              const char* credential);
+#endif
 bool remove(uint8_t index);
 FanMask used();
 FanMask participating();
-/** Xiaomi-only detail; prefer `slot()` at Homewind boundaries. */
-bool info(uint8_t index, SmartMiFanInfo& out);
 bool slot(uint8_t index, FanSlotView& out);
 /** Fill used slots into `out[0..cap)`; returns count written. */
 size_t copyUsedSlots(FanSlotView* out, size_t cap);

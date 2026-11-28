@@ -11,6 +11,7 @@
 #include "../core/DebugLog.h"
 #include "../core/HeapDiagnostics.h"
 #include "../core/Crc16.h"
+#include "../core/FanTypeDecision.h"
 #include "../core/TextUtil.h"
 #include "../core/SystemState.h"
 #include "MaintenanceMode.h"
@@ -37,6 +38,7 @@ static FanController* s_fanControllerSelf = nullptr;
 FanController::FanController()
   : initialized(false)
   , _maintenanceStopped(false)
+  , _type(FanDriverType::None)
   , _postConnectSpeed(HW_FAN_POST_CONNECT_SPEED)
   , _handshakeTtlS(HW_FAN_HANDSHAKE_TTL_S)
 #if HOMEWIND_ENABLE_WEBSOCKET
@@ -73,6 +75,9 @@ FanController::FanController()
   memset(_lastUnhealthyCheckMs, 0, sizeof(_lastUnhealthyCheckMs));
   memset(_softActive, 0, sizeof(_softActive));
   memset(_req, 0, sizeof(_req));
+#if HW_ENABLE_FAN_DYSON
+  memset(&_dysonAdd, 0, sizeof(_dysonAdd));
+#endif
 }
 
 FanController::~FanController() {
@@ -100,14 +105,34 @@ bool FanController::begin() {
   if (!_reqMux) _reqMux = xSemaphoreCreateMutex();
 #endif
 
-  if (!FanBus::begin()) {
+  _type = resolveFanType();
+#if !HW_ENABLE_FAN_DYSON
+  if (_type == FanDriverType::None) _type = FanDriverType::Xiaomi;
+  if (_type == FanDriverType::Dyson) {
+    HW_ERROR_PRINTLN("[Fans] fan_type is Dyson but this build has no Dyson driver");
+    _type = FanDriverType::None;
+  }
+#endif
+  if (_type == FanDriverType::None) {
+    HW_DEBUG_PRINTLN("[Fans] No fan type chosen; fans stay idle");
+    initialized = true;
+    markTelemetryDirty();
+    return true;
+  }
+
+  if (!FanBus::select(_type) || !FanBus::begin()) {
     HW_ERROR_PRINTLN("[Fans] FanBus::begin failed");
     return false;
   }
   FanBus::setEventCallback(&FanController::onLibraryEvent);
   s_fanControllerSelf = this;
 
-  if (!loadFansFromNVS()) {
+#if HW_ENABLE_FAN_DYSON
+  const bool loaded = (_type == FanDriverType::Dyson) ? loadDysonFromNVS() : loadFansFromNVS();
+#else
+  const bool loaded = loadFansFromNVS();
+#endif
+  if (!loaded) {
     HW_DEBUG_PRINTLN("[Fans] No fans in NVS");
     _fanCount = 0;
   }
@@ -188,12 +213,57 @@ int FanController::firstFreePlace() const {
 }
 
 bool FanController::addFan(const String& token) {
-  if (admissionClosed()) return false;
+  if (admissionClosed() || _type != FanDriverType::Xiaomi) return false;
   if (token.length() != 32) return false;
   if (findFanIndex(token) >= 0) return true;
   if (firstFreePlace() < 0) return false;
   return enqueue(FanReqType::ADD_SLOT, 0, 0, token.c_str());
 }
+
+#if HW_ENABLE_FAN_DYSON
+static bool fieldFits(const char* s, size_t cap) {
+  return s && s[0] && strnlen(s, cap) < cap;
+}
+
+bool FanController::addDysonFan(const char* serial, const char* productType,
+                                const char* credential, const char* ip) {
+  if (admissionClosed() || _type != FanDriverType::Dyson) return false;
+  if (!fieldFits(serial, hw::kDysonSerialMax) || !fieldFits(productType, hw::kDysonProductMax) ||
+      !fieldFits(credential, hw::kDysonCredMax)) {
+    return false;
+  }
+  IPAddress addr;
+  if (!ip || !addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0)) return false;
+  if (findFanIndex(String(serial)) >= 0) return true;
+  if (firstFreePlace() < 0) return false;
+
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux && xSemaphoreTake(_reqMux, pdMS_TO_TICKS(10)) != pdTRUE) return false;
+#endif
+  const bool busy = _dysonAdd.pending;
+  if (!busy) {
+    strcpy(_dysonAdd.serial, serial);
+    strcpy(_dysonAdd.product, productType);
+    strcpy(_dysonAdd.cred, credential);
+    for (uint8_t i = 0; i < 4; ++i) _dysonAdd.ip[i] = addr[i];
+    _dysonAdd.pending = true;
+  }
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreGive(_reqMux);
+#endif
+  if (busy) return false;
+  if (enqueue(FanReqType::ADD_DYSON, 0, 0)) return true;
+
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreTake(_reqMux, portMAX_DELAY);
+#endif
+  memset(&_dysonAdd, 0, sizeof(_dysonAdd));
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreGive(_reqMux);
+#endif
+  return false;
+}
+#endif
 
 bool FanController::removeFan(const String& token) {
   return removeFanFast(token);
@@ -207,7 +277,7 @@ bool FanController::removeFanFast(const String& token) {
 }
 
 bool FanController::updateFanToken(const String& oldToken, const String& newToken) {
-  if (admissionClosed()) return false;
+  if (admissionClosed() || _type != FanDriverType::Xiaomi) return false;
   if (newToken.length() != 32) return false;
   const int index = findFanIndex(oldToken);
   if (index < 0) return false;
@@ -293,8 +363,8 @@ void FanController::drainQueue() {
         if (!r.value) {
           FanBus::setPower(r.index, false);
         } else {
-          SmartMiFanInfo info;
-          if (!FanBus::info(r.index, info) || !info.ready) {
+          FanSlotView info;
+          if (!FanBus::slot(r.index, info) || !info.ready) {
             if (_autoRecoveryExhausted[r.index]) {
               if (!FanBus::connecting() && !FanBus::discovering()) {
                 enqueue(FanReqType::SMART_CONNECT, r.index, 0);
@@ -362,6 +432,11 @@ void FanController::drainQueue() {
       case FanReqType::SMART_CONNECT:
         startSmartConnect();
         break;
+#if HW_ENABLE_FAN_DYSON
+      case FanReqType::ADD_DYSON:
+        applyDysonAdd();
+        break;
+#endif
     }
   }
 }
@@ -370,8 +445,8 @@ uint8_t FanController::getConnectedFanCount() const {
   uint8_t n = 0;
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
     if (!_fans[i].used) continue;
-    SmartMiFanInfo info;
-    if (FanBus::info(i, info) && info.ready) n++;
+    FanSlotView info;
+    if (FanBus::slot(i, info) && info.ready) n++;
   }
   return n;
 }
@@ -432,6 +507,26 @@ bool FanController::setHandshakeTtlS(uint32_t seconds, bool persist) {
   return persist ? saveFansToNVS() : true;
 }
 
+FanDriverType FanController::resolveFanType() {
+  Preferences prefs;
+  bool hasKey = false;
+  uint8_t stored = hw::kFanTypeNone;
+  if (prefs.begin(NVS_NAMESPACE, true)) {
+    hasKey = prefs.isKey(NVS_KEY_TYPE);
+    if (hasKey) stored = prefs.getUChar(NVS_KEY_TYPE, hw::kFanTypeNone);
+    prefs.end();
+  }
+  const bool xiaomiFans = !hasKey && loadFansFromNVS() && _fanCount > 0;
+  bool persist = false;
+  const uint8_t type = hw::fanTypeResolve(hasKey, stored, xiaomiFans, persist);
+  if (persist && prefs.begin(NVS_NAMESPACE, false)) {
+    prefs.putUChar(NVS_KEY_TYPE, type);
+    prefs.end();
+    HW_DEBUG_PRINTLN("[Fans] fan_type migrated to Xiaomi");
+  }
+  return static_cast<FanDriverType>(type);
+}
+
 bool FanController::loadFansFromNVS() {
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, true)) return false;
@@ -488,6 +583,9 @@ bool FanController::loadFansFromNVS() {
 }
 
 bool FanController::saveFansToNVS() {
+#if HW_ENABLE_FAN_DYSON
+  if (_type == FanDriverType::Dyson) return saveDysonToNVS();
+#endif
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) return false;
   NVSFanData data;
@@ -523,6 +621,12 @@ int FanController::findFanIndex(const String& token) const {
 }
 
 void FanController::syncEnabledToLibrary() {
+#if HW_ENABLE_FAN_DYSON
+  if (_type == FanDriverType::Dyson) {
+    syncDysonToLibrary();
+    return;
+  }
+#endif
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
     if (!_fans[i].used) continue;
     char ipBuf[16];
@@ -532,6 +636,141 @@ void FanController::syncEnabledToLibrary() {
     FanBus::setSoftActive(i, _softActive[i]);
   }
 }
+
+#if HW_ENABLE_FAN_DYSON
+bool FanController::readDysonBlob(hw::DysonFanNvsData& data) const {
+  Preferences prefs;
+  bool ok = false;
+  if (prefs.begin(NVS_NAMESPACE, true)) {
+    ok = prefs.getBytesLength(NVS_KEY_DYSON) == sizeof(data) &&
+         prefs.getBytes(NVS_KEY_DYSON, &data, sizeof(data)) == sizeof(data);
+    prefs.end();
+  }
+  ok = ok && hw::dysonFanValidate(reinterpret_cast<const uint8_t*>(&data), sizeof(data)) ==
+                 hw::DysonFanLoad::OK;
+  if (!ok) memset(&data, 0, sizeof(data));
+  return ok;
+}
+
+bool FanController::loadDysonFromNVS() {
+  hw::DysonFanNvsData data;
+  if (!readDysonBlob(data)) return false;
+  _postConnectSpeed = data.postConnectSpeed;
+  if (_postConnectSpeed < 1) _postConnectSpeed = 1;
+  if (_postConnectSpeed > HW_FAN_MAX_SPEED_PERCENT) _postConnectSpeed = HW_FAN_MAX_SPEED_PERCENT;
+  for (uint8_t i = 0; i < MAX_FANS; ++i) {
+    const hw::DysonFanNvsEntry& e = data.fans[i];
+    FanConfig& cfg = _fans[i];
+    cfg.clear();
+    if (!e.used) continue;
+    cfg.setToken(e.serial);
+    cfg.ip = IPAddress(e.ip[0], e.ip[1], e.ip[2], e.ip[3]);
+    strncpy(cfg.model, e.product, sizeof(cfg.model) - 1);
+    cfg.enabled = e.enabled != 0;
+    cfg.used = true;
+  }
+  memset(&data, 0, sizeof(data));
+  recountUsed();
+  return true;
+}
+
+// Rebuilds the blob from _fans and keeps the stored credentials; `cred` sets a
+// new one for `credSlot`. Free slots are wiped, so a removed fan's credential
+// leaves NVS on the next save.
+bool FanController::saveDysonToNVS(int credSlot, const char* cred) {
+  hw::DysonFanNvsData data;
+  readDysonBlob(data);
+  data.postConnectSpeed = _postConnectSpeed;
+  for (uint8_t i = 0; i < MAX_FANS; ++i) {
+    hw::DysonFanNvsEntry& e = data.fans[i];
+    const FanConfig& cfg = _fans[i];
+    if (!cfg.used) {
+      memset(&e, 0, sizeof(e));
+      continue;
+    }
+    if (static_cast<int>(i) == credSlot && cred) {
+      memset(e.cred, 0, sizeof(e.cred));
+      strncpy(e.cred, cred, sizeof(e.cred) - 1);
+    }
+    if (!e.cred[0]) {  // a used entry without credential would invalidate the whole blob
+      memset(&e, 0, sizeof(e));
+      continue;
+    }
+    memset(e.serial, 0, sizeof(e.serial));
+    strncpy(e.serial, cfg.token, sizeof(e.serial) - 1);
+    memset(e.product, 0, sizeof(e.product));
+    strncpy(e.product, cfg.model, sizeof(e.product) - 1);
+    for (uint8_t k = 0; k < 4; ++k) e.ip[k] = cfg.ip[k];
+    e.enabled = cfg.enabled ? 1 : 0;
+    e.used = 1;
+  }
+  hw::dysonFanSeal(data);
+  bool ok = false;
+  Preferences prefs;
+  if (prefs.begin(NVS_NAMESPACE, false)) {
+    ok = prefs.putBytes(NVS_KEY_DYSON, &data, sizeof(data)) == sizeof(data);
+    prefs.end();
+  }
+  memset(&data, 0, sizeof(data));
+  return ok;
+}
+
+void FanController::syncDysonToLibrary() {
+  hw::DysonFanNvsData data;
+  readDysonBlob(data);
+  for (uint8_t i = 0; i < MAX_FANS; ++i) {
+    if (!_fans[i].used) continue;
+    const hw::DysonFanNvsEntry& e = data.fans[i];
+    if (!e.used || !_fans[i].tokenEquals(e.serial)) {
+      HW_ERROR_PRINTF("[Fans] Dyson slot %u has no credential in NVS\n", i);
+      continue;
+    }
+    char ipBuf[16];
+    ipToBuffer(_fans[i].ip, ipBuf, sizeof(ipBuf));
+    FanBus::addDyson(i, ipBuf, _fans[i].token, _fans[i].model, e.cred);
+    FanBus::setEnabled(i, _fans[i].enabled);
+    FanBus::setSoftActive(i, _softActive[i]);
+  }
+  memset(&data, 0, sizeof(data));
+}
+
+void FanController::applyDysonAdd() {
+  DysonAdd add;
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreTake(_reqMux, portMAX_DELAY);
+#endif
+  add = _dysonAdd;
+  memset(&_dysonAdd, 0, sizeof(_dysonAdd));
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreGive(_reqMux);
+#endif
+  const int place = (add.pending && findFanIndex(String(add.serial)) < 0) ? firstFreePlace() : -1;
+  if (add.pending && place < 0) HW_ERROR_PRINTLN("[Fans] Dyson add dropped: duplicate or no free place");
+  if (place >= 0) {
+    const uint8_t slot = static_cast<uint8_t>(place);
+    FanConfig& fan = _fans[slot];
+    fan.setToken(add.serial);
+    fan.ip = IPAddress(add.ip[0], add.ip[1], add.ip[2], add.ip[3]);
+    strncpy(fan.model, add.product, sizeof(fan.model) - 1);
+    fan.model[sizeof(fan.model) - 1] = '\0';
+    fan.enabled = true;
+    fan.used = true;
+    if (!saveDysonToNVS(place, add.cred)) {
+      HW_ERROR_PRINTLN("[Fans] Dyson add: NVS write failed");
+      fan.clear();
+    } else {
+      recountUsed();
+      markTelemetryDirty();
+      char ipBuf[16];
+      ipToBuffer(fan.ip, ipBuf, sizeof(ipBuf));
+      FanBus::addDyson(slot, ipBuf, fan.token, fan.model, add.cred);
+      FanBus::setEnabled(slot, true);
+      startDiscoveryForIndex(slot, false);
+    }
+  }
+  memset(&add, 0, sizeof(add));
+}
+#endif
 
 void FanController::startDiscoveryForIndex(uint8_t index, bool recovery) {
   if (index >= MAX_FANS || !_fans[index].used) return;
@@ -669,8 +908,8 @@ void FanController::handleEvent(const EventInfo& ev) {
       break;
     case EventType::FAN_INFO:
       if (ev.fanIndex >= 0 && ev.fanIndex < MAX_FANS) {
-        SmartMiFanInfo info;
-        if (FanBus::info(static_cast<uint8_t>(ev.fanIndex), info)) {
+        FanSlotView info;
+        if (FanBus::slot(static_cast<uint8_t>(ev.fanIndex), info)) {
           _fans[ev.fanIndex].ip = info.ip;
           strncpy(_fans[ev.fanIndex].model, info.model, sizeof(_fans[ev.fanIndex].model) - 1);
           saveFansToNVS();
@@ -718,8 +957,8 @@ void FanController::onConnectOrDiscoveryDone(const EventInfo& ev) {
   bool dirty = false;
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
     if ((ev.okMask & static_cast<FanMask>(1u << i)) == 0) continue;
-    SmartMiFanInfo info;
-    if (!FanBus::info(i, info) || !_fans[i].used) continue;
+    FanSlotView info;
+    if (!FanBus::slot(i, info) || !_fans[i].used) continue;
     if (_fans[i].ip != info.ip || strcmp(_fans[i].model, info.model) != 0) {
       _fans[i].ip = info.ip;
       strncpy(_fans[i].model, info.model, sizeof(_fans[i].model) - 1);
@@ -734,9 +973,9 @@ void FanController::updateAutoRecovery() {
   const unsigned long now = millis();
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
     if (!_fans[i].used || !_fans[i].enabled) continue;
-    SmartMiFanInfo info;
-    if (!FanBus::info(i, info)) continue;
-    const bool unhealthy = !info.ready || info.lastError != MiioErr::OK;
+    FanSlotView info;
+    if (!FanBus::slot(i, info)) continue;
+    const bool unhealthy = !info.ready || info.lastError != FanErr::OK;
     if (!unhealthy) {
       _unhealthyStreak[i] = 0;
       _softActive[i] = false;

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Dyson fans P2 step 2 (behind `HW_ENABLE_FAN_DYSON`, default 0):** `FanBus` drives DysonFanAsync next to Xiaomi; NVS `fan_type` (1 Xiaomi, 2 Dyson) picks the driver at boot; Dyson fans in the `fans_dys` blob (`src/core/DysonFanBlob.h`, credential never leaves NVS and the library); `FanController::addDysonFan`. `tools/build.sh --dyson` for test builds. New `src/core/FanTypeDecision.h` and `tests/fan_type_decision_test.cpp`. See `Refactoring/AGENT_DYSON_P2.md`.
+
+### Changed
+- **Fans:** first boot writes `fan_type = 1` when Xiaomi fans are stored (migration); release builds stay Xiaomi-only. `FanBus::info()` removed, call sites use `FanBus::slot()` / `FanErr`; heap diagnostics print the fan model instead of a token prefix.
+
 ## [2.5.0] - 2026-11-28
 
 Trainer speed for the Karoo app.

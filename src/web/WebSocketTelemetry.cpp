@@ -852,8 +852,8 @@ size_t WebSocketTelemetry::buildFansSnapshot(uint8_t* buffer, size_t bufferSize)
     // If IP is 0.0.0.0, this is a freshly added fan - don't use stale discovered entries
     // (e.g., from before the fan was deleted and re-added).
     if (cfg.ip != IPAddress(0, 0, 0, 0)) {
-      SmartMiFanInfo info;
-      if (FanBus::info(i, info)) {
+      FanSlotView info;
+      if (FanBus::slot(i, info)) {
         const FanParticipationState state = FanBus::participation(i);
         if (state == FanParticipationState::ERROR) {
           connected = false;
