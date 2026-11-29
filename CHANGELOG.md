@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dyson (unreleased, review):** `fan/add` checks the characters of `serial`, `ptype` and `cred` and answers `409 fan_exists` / `409 no_free_slot` / `503 busy` instead of `200` / `400`; Fan Reset erases `fan_type` last and does not reboot after a failed erase; removing a Dyson fan no longer switches it on briefly; `FanBus::slot()` reports unused Dyson slots as missing like Xiaomi; `system/info` `fan_type=unknown` until the fan controller has started (WebUI retries).
 
 ### Changed
+- **Dyson (same flag):** Homewind's ON and speed commands also switch oscillation off (DysonFanAsync 0.3.0), so a fan left oscillating by its remote or app blows steadily during a ride. Xiaomi unchanged.
 - **Fans:** first boot writes `fan_type = 1` when Xiaomi fans are stored (migration); release builds stay Xiaomi-only. `FanBus::info()` removed, call sites use `FanBus::slot()` / `FanErr`; heap diagnostics print the fan model instead of a token prefix.
 
 ## [2.5.0] - 2026-11-28
