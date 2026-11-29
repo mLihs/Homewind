@@ -3475,7 +3475,7 @@ window.startRebootMonitoring = function (options) {
       <div class="hr-modal-label">Product type</div>
       <input type="text" name="ptype" class="fan-token-input fan-token-input-full" placeholder="e.g. 438E" maxlength="7" autocomplete="off" spellcheck="false" />
       <div class="hr-modal-label">MQTT password</div>
-      <input type="password" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="new-password" spellcheck="false" />
+      <input type="text" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="off" spellcheck="false" />
       <div class="hr-modal-label">IP address</div>
       <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
       <div class="fan-modal-error" aria-live="polite"></div>
@@ -3575,7 +3575,7 @@ window.startRebootMonitoring = function (options) {
       <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
       <p class="modal-text-muted">Only needed if Homewind cannot find the fan. Tip: give the fan a fixed IP in your router.</p>
       <div class="hr-modal-label">New MQTT password</div>
-      <input type="password" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="new-password" spellcheck="false" />
+      <input type="text" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="off" spellcheck="false" />
       <p class="modal-text-muted">Leave empty to keep the stored password.</p>
       <div class="fan-modal-error" aria-live="polite"></div>
     `;
@@ -3613,6 +3613,17 @@ window.startRebootMonitoring = function (options) {
     }, TIMING.INPUT_DEBOUNCE_MS);
     input.addEventListener("input", onInput);
     credInput.addEventListener("input", onInput);
+
+    // Stored values as placeholders: the IP and the first 12 password characters
+    fetch(`/api/v1/action/fan/info?id=${encodeURIComponent(serial)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((text) => {
+        const ip = (/^ip=(.+)$/m.exec(text) || [])[1];
+        const cred = (/^cred=(.+)$/m.exec(text) || [])[1];
+        if (ip && ip !== "0.0.0.0") input.placeholder = ip;
+        if (cred) credInput.placeholder = `${cred}…`;
+      })
+      .catch(() => {});
 
     setTimeout(() => {
       const footer = document.querySelector(".app-modal-footer");

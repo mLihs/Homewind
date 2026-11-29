@@ -113,6 +113,8 @@ public:
   bool updateDysonIp(const String& serial, const char* ip);
   /** Queues a new credential for a stored Dyson (NVS and library) and reconnects it. */
   bool updateDysonCred(const String& serial, const char* credential);
+  /** First len - 1 characters of a stored Dyson credential, for display only. */
+  bool getDysonCredHead(const String& serial, char* out, size_t len) const;
 #endif
   bool removeFan(const String& token);
   bool removeFanFast(const String& token);

@@ -193,6 +193,9 @@ void ApiActions::registerRoutes(void* serverPtr) {
   server->on("/api/v1/action/fan/reset", HTTP_POST, [](AsyncWebServerRequest* req) {
     maintenanceGateWrapper(req, handleFanReset);
   });
+  server->on("/api/v1/action/fan/info", HTTP_GET, [](AsyncWebServerRequest* req) {
+    maintenanceGateWrapper(req, handleFanInfoDyson);
+  });
 #endif
   
   // Firmware actions (whitelisted for maintenance; still need X-Homewind on POST)
@@ -1215,6 +1218,32 @@ void ApiActions::handleFanUpdateDyson(AsyncWebServerRequest* request) {
     return;
   }
   sendSuccess(request, "OK");
+}
+
+// fan/info for Dyson: stored ip and the first 12 credential characters, so the
+// Edit dialog can show what is stored without revealing the credential.
+void ApiActions::handleFanInfoDyson(AsyncWebServerRequest* request) {
+  if (!g_fanController || !g_fanController->ready() || !fanTypeIsDyson()) {
+    sendError(request, 503, "Fan controller not available");
+    return;
+  }
+  String serial;
+  if (!getStringParam(request, "id", serial, true)) {
+    sendError(request, 400, "Missing id");
+    return;
+  }
+  FanConfig cfg;
+  if (!resolveFanToken(serial) || !g_fanController->getFanConfigByToken(serial, cfg)) {
+    sendError(request, 404, "Fan not found");
+    return;
+  }
+  char head[13];
+  g_fanController->getDysonCredHead(serial, head, sizeof(head));
+  char body[48];
+  snprintf(body, sizeof(body), "ip=%u.%u.%u.%u\ncred=%s\n", cfg.ip[0], cfg.ip[1], cfg.ip[2], cfg.ip[3], head);
+  memset(head, 0, sizeof(head));
+  request->send(200, "text/plain", body);
+  memset(body, 0, sizeof(body));
 }
 
 void ApiActions::handleFanType(AsyncWebServerRequest* request) {

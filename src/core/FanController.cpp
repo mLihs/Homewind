@@ -326,6 +326,19 @@ bool FanController::updateDysonCred(const String& serial, const char* credential
 #endif
   return false;
 }
+
+bool FanController::getDysonCredHead(const String& serial, char* out, size_t len) const {
+  if (!out || len == 0) return false;
+  out[0] = '\0';
+  if (_type != FanDriverType::Dyson) return false;
+  const int index = findFanIndex(serial);
+  if (index < 0) return false;
+  hw::DysonFanNvsData data;
+  const hw::DysonFanNvsEntry& e = data.fans[index];
+  if (readDysonBlob(data) && e.used && _fans[index].tokenEquals(e.serial)) strlcpy(out, e.cred, len);
+  memset(&data, 0, sizeof(data));
+  return out[0] != '\0';
+}
 #endif
 
 bool FanController::removeFan(const String& token) {
