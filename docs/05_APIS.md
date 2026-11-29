@@ -563,7 +563,7 @@ te_pulses=<n>                  (Touch only)
 truncated=1                    (if response was truncated)
 ```
 
-**Note**: Response uses fixed-size buffer (512 bytes) for deterministic memory usage. `device_id` and `hostname` since 2.2.
+**Note**: Response uses fixed-size buffer (512 bytes) for deterministic memory usage. `device_id` and `hostname` since 2.2. `fan_type` lets an app (e.g. the Token Extractor) check before `fan/add`: Xiaomi token only with `xiaomi`, Dyson fields only with `dyson`, `none` = type must be chosen first; retry while `unknown`. No `fan_type` line = firmware without the Dyson driver (all releases up to 2.5.0): Xiaomi only.
 
 ---
 

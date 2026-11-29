@@ -23,10 +23,12 @@ enum : uint8_t { DNS_PENDING, DNS_FOUND, DNS_FAILED };
 constexpr uint32_t kMdnsTimeoutMs = 3000;
 constexpr uint32_t kDnsTimeoutMs = 5000;
 constexpr size_t kMdnsMaxResults = 8;
+constexpr uint8_t kMdnsRounds = 2;  // multicast gets lost on Wi-Fi bridges/repeaters
 
 Phase s_phase = Phase::IDLE;
 char s_serial[hw::kDysonSerialMax];
 mdns_search_once_t* s_search = nullptr;
+uint8_t s_mdnsRound = 0;
 uint32_t s_dnsStartMs = 0;
 // Written by the lwIP callback in the tcpip thread.
 std::atomic<uint8_t> s_dnsState{DNS_PENDING};
@@ -60,6 +62,15 @@ void startDns() {
   }
 }
 
+bool startMdns() {
+  s_search = mdns_query_async_new(nullptr, "_dyson_mqtt", "_tcp", MDNS_TYPE_PTR, kMdnsTimeoutMs,
+                                  kMdnsMaxResults, nullptr);
+  if (!s_search) return false;
+  s_mdnsRound++;
+  s_phase = Phase::MDNS;
+  return true;
+}
+
 // Returns the IPv4 of the result announcing `s_serial`, 0 if none.
 uint32_t mdnsMatch(const mdns_result_t* results) {
   for (const mdns_result_t* r = results; r; r = r->next) {
@@ -83,13 +94,8 @@ bool start(const char* serial) {
   if (busy() || !serial || !serial[0]) return false;
   strncpy(s_serial, serial, sizeof(s_serial) - 1);
   s_serial[sizeof(s_serial) - 1] = '\0';
-  s_search = mdns_query_async_new(nullptr, "_dyson_mqtt", "_tcp", MDNS_TYPE_PTR, kMdnsTimeoutMs,
-                                  kMdnsMaxResults, nullptr);
-  if (s_search) {
-    s_phase = Phase::MDNS;
-  } else {
-    startDns();
-  }
+  s_mdnsRound = 0;
+  if (!startMdns()) startDns();
   return true;
 }
 
@@ -110,7 +116,7 @@ Result poll(IPAddress& ip) {
         HW_DEBUG_PRINTF("[Fans] Dyson %s found via mDNS: %s\n", s_serial, ip.toString().c_str());
         return Result::FOUND;
       }
-      startDns();
+      if (s_mdnsRound >= kMdnsRounds || !startMdns()) startDns();
       return Result::BUSY;
     }
     case Phase::DNS: {
