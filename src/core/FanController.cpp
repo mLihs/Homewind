@@ -387,6 +387,9 @@ void FanController::drainQueue() {
           _lastAutoRecoveryAttemptMs[r.index] = 0;
           _lastRecoveryDiscoveryAttemptMs[r.index] = 0;
           _unhealthyStreak[r.index] = 0;
+#if HW_ENABLE_FAN_DYSON
+          _locateDone[r.index] = false;
+#endif
         }
         _nvsDirty = true;
         markTelemetryDirty();
@@ -837,6 +840,7 @@ void FanController::applyDysonAdd() {
       ipToBuffer(fan.ip, ipBuf, sizeof(ipBuf));
       FanBus::addDyson(slot, ipBuf, fan.token, fan.model, add.cred);
       FanBus::setEnabled(slot, true);
+      _locateDone[slot] = false;
       startDiscoveryForIndex(slot, false);
     }
   }
@@ -854,15 +858,22 @@ bool FanController::applyDysonIp(uint8_t index, const IPAddress& ip) {
   fan.ip = ip;
   _nvsDirty = true;
   markTelemetryDirty();
-  _autoRecoveryExhausted[index] = false;
-  _autoRecoveryAttempts[index] = 0;
-  _lastAutoRecoveryAttemptMs[index] = 0;
-  if (fan.enabled) startDiscoveryForIndex(index, true);
+  _locateDone[index] = false;
+  restartRecovery(index);
   return true;
 }
 
+void FanController::restartRecovery(uint8_t index) {
+  _autoRecoveryExhausted[index] = false;
+  _autoRecoveryAttempts[index] = 0;
+  _lastAutoRecoveryAttemptMs[index] = millis();
+  if (_fans[index].enabled) startDiscoveryForIndex(index, true);
+}
+
 // After the retries on the stored IP are exhausted: look the serial up once
-// (mDNS, then router DNS). A new address gets a fresh recovery round.
+// (mDNS, then router DNS) until the fan is ready again. A new address gets a
+// fresh recovery round; the same address one more round, because a Dyson
+// refuses a new session for up to ~70 s after Homewind lost power.
 void FanController::updateDysonLocate() {
   if (_locateIndex >= 0) {
     IPAddress ip;
@@ -871,17 +882,14 @@ void FanController::updateDysonLocate() {
     const uint8_t idx = static_cast<uint8_t>(_locateIndex);
     _locateIndex = -1;
     FanConfig& fan = _fans[idx];
-    if (r == DysonLocator::Result::FOUND && fan.used && fan.tokenEquals(_locateSerial) && ip != fan.ip) {
-      applyDysonIp(idx, ip);
+    if (r == DysonLocator::Result::FOUND && fan.used && fan.tokenEquals(_locateSerial)) {
+      if (ip != fan.ip) applyDysonIp(idx, ip);
+      else restartRecovery(idx);
     }
     return;
   }
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
-    if (!_autoRecoveryExhausted[i]) {
-      _locateDone[i] = false;
-      continue;
-    }
-    if (_locateDone[i] || !_fans[i].used || !_fans[i].enabled) continue;
+    if (!_autoRecoveryExhausted[i] || _locateDone[i] || !_fans[i].used || !_fans[i].enabled) continue;
     FanSlotView info;
     if (!FanBus::slot(i, info) || info.lastError == FanErr::AUTH) continue;
     if (!DysonLocator::start(_fans[i].token)) return;
@@ -1031,6 +1039,9 @@ void FanController::handleEvent(const EventInfo& ev) {
         _unhealthyStreak[ev.fanIndex] = 0;
         _softActive[ev.fanIndex] = false;
         FanBus::setSoftActive(static_cast<uint8_t>(ev.fanIndex), false);
+#if HW_ENABLE_FAN_DYSON
+        _locateDone[ev.fanIndex] = false;
+#endif
       }
       markTelemetryDirty();
       break;

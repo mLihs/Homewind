@@ -263,7 +263,7 @@ private:
   DysonAdd _dysonAdd;
   int _locateIndex = -1;                         // fan whose IP DysonLocator is looking up
   char _locateSerial[hw::kDysonSerialMax] = {};
-  bool _locateDone[MAX_FANS] = {};               // one lookup per exhausted recovery
+  bool _locateDone[MAX_FANS] = {};               // one lookup until ready, disabled or new IP
 #endif
 
   bool admissionClosed() const;
@@ -278,6 +278,7 @@ private:
   void applyDysonAdd();
   void updateDysonLocate();
   bool applyDysonIp(uint8_t index, const IPAddress& ip);
+  void restartRecovery(uint8_t index);
 #endif
   int findFanIndex(const String& token) const;
   int firstFreePlace() const;
