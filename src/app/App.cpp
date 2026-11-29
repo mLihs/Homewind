@@ -13,6 +13,9 @@
 #include "../core/DebugLog.h"
 #include "../core/HeapDiagnostics.h"
 #include "../core/MaintenanceMode.h"
+#if HW_DIAG_NO_BLE
+#include <esp_heap_caps.h>
+#endif
 
 #if HW_ENABLE_SERIAL_COMMANDS
 #include <esp_heap_caps.h>
@@ -316,6 +319,18 @@ void App::loop() {
     HeapDiagnostics::hwHeapDiagRuntimeTick(&status);
   }
 #endif
+
+#if HW_DIAG_NO_BLE
+  static uint32_t s_diagHeapMs = 0;
+  if (millis() - s_diagHeapMs >= 10000) {
+    s_diagHeapMs = millis();
+    Serial.printf("[diag] t=%lu free=%u largest=%u minEver=%u dma=%u\n", static_cast<unsigned long>(s_diagHeapMs / 1000),
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
+                  static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA)));
+  }
+#endif
 }
 
 #if HW_ENABLE_SERIAL_COMMANDS
@@ -578,7 +593,7 @@ void App::advanceBootPhase() {
         HeapDiagnostics::hwHeapDiagCaptureReady();
 #endif
         
-#if HW_ENABLE_BLE && HW_BLE_PREINIT_NIMBLE_STACK
+#if HW_ENABLE_BLE && HW_BLE_PREINIT_NIMBLE_STACK && !HW_DIAG_NO_BLE
         // Two-phase BLE init experiment:
         // Pre-initialize ONLY the NimBLE stack early (minimal), start full server later in initBLE().
         // NOTE: This is intentionally done at PH_RUNNING entry even if STA is not yet online
@@ -824,7 +839,7 @@ void App::initWeb() {
   }
 #endif
 
-#if HOMEWIND_ENABLE_WEBSOCKET
+#if HOMEWIND_ENABLE_WEBSOCKET && !HW_DIAG_NO_BLE
   if (wsReady) {
     return; // Already initialized
   }
@@ -866,8 +881,8 @@ void App::initBLE() {
   if (currentPhase != BootPhase::PH_RUNNING) {
     return; // Not yet ready
   }
-  if (MaintenanceMode::admissionClosed()) {
-    return; // Never starts once maintenance was admitted
+  if (MaintenanceMode::admissionClosed() || HW_DIAG_NO_BLE) {
+    return; // Never starts once maintenance was admitted, nor in the --no-ble test build
   }
   static bool s_bleBeginFailed = false;
   if (s_bleBeginFailed) {
@@ -917,8 +932,8 @@ void App::initFans() {
   if (currentPhase != BootPhase::PH_RUNNING) {
     return; // Not yet ready
   }
-  if (MaintenanceMode::admissionClosed()) {
-    return; // Never starts once maintenance was admitted
+  if (MaintenanceMode::admissionClosed() || HW_DIAG_NO_BLE) {
+    return; // Never starts once maintenance was admitted, nor in the --no-ble test build
   }
   
   HW_DEBUG_PRINTLN("[App] Initializing Fan controller (background)...");
