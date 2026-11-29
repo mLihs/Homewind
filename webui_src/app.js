@@ -939,6 +939,7 @@
     addDysonFan: (serial, ptype, cred, ip) => httpPostBody("/api/v1/action/fan/add", { serial, ptype, cred, ip }),
     setFanType: (type) => httpPost("/api/v1/action/fan/type", { type }),
     updateFan: (oldToken, newToken) => httpPost("/api/v1/action/fan/update", { oldToken, newToken }),
+    updateDysonIp: (serial, ip) => httpPost("/api/v1/action/fan/update", { token: serial, ip }),
     removeFan: (id8) => {
       const token = resolveFanTokenById(id8) || id8;
       return httpPost("/api/v1/action/fan/remove", { token });
@@ -3546,17 +3547,79 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Dyson fan details: the serial is the identity, so the only change is removal.
+   * Dyson fan details: the serial is the identity; the IP can be changed (credential stays).
    * @private
    */
   function openDysonFanModal(serial) {
+    const container = document.createElement("div");
+    container.innerHTML = `
+      <p class="modal-text">Serial: ${window.escapeHtml(serial)}</p>
+      <div class="hr-modal-label">New IP address</div>
+      <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
+      <p class="modal-text-muted">Only needed if Homewind cannot find the fan. Tip: give the fan a fixed IP in your router. To change the password, delete the fan and add it again.</p>
+      <div class="fan-modal-error" aria-live="polite"></div>
+    `;
+    const input = container.querySelector('input[name="ip"]');
+    const errorEl = container.querySelector(".fan-modal-error");
+    let saveButton = null;
+
+    function showError(msg) {
+      errorEl.textContent = msg || "";
+      errorEl.classList.toggle("is-visible", !!msg);
+    }
+
+    function updateSaveButtonState() {
+      if (!saveButton) return;
+      const ok = IPV4_REGEX.test(input.value.trim());
+      saveButton.disabled = !ok;
+      saveButton.classList.toggle("btn-inactive", !ok);
+      saveButton.classList.toggle("btn-cta", ok);
+    }
+
+    input.addEventListener("input", debounce(() => {
+      const ip = input.value.trim();
+      showError(ip && !IPV4_REGEX.test(ip) ? "Enter an IPv4 address like 192.168.1.50." : "");
+      updateSaveButtonState();
+    }, TIMING.INPUT_DEBOUNCE_MS));
+
+    setTimeout(() => {
+      const footer = document.querySelector(".app-modal-footer");
+      if (footer) {
+        saveButton = Array.from(footer.querySelectorAll("button")).find((b) => b.textContent.trim() === "Save") || null;
+        updateSaveButtonState();
+      }
+    }, 0);
+
     AppModal.open({
       title: "Edit Fan",
       subline: "Dyson fan",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Serial: ${window.escapeHtml(serial)}</p><p class="modal-text-muted">To change the password or IP, delete the fan and add it again.</p></div>`,
+      content: container,
       buttons: [
         { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
         { type: "delete", label: "Delete", className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { removeFanByToken(serial); } },
+        {
+          type: "save",
+          label: "Save",
+          className: "btn btn-regular btn-inactive",
+          closeOnClick: false,
+          onClick: () => {
+            const ip = input.value.trim();
+            if (!IPV4_REGEX.test(ip)) {
+              showError("Enter an IPv4 address like 192.168.1.50.");
+              return false;
+            }
+            saveButton.disabled = true;
+            window.ApiV1.updateDysonIp(serial, ip).then((apiResult) => {
+              saveButton.disabled = false;
+              if (!apiResult.ok) {
+                showError(/busy/.test(apiResult.error || "") ? "Homewind is busy. Please try again." : (apiResult.error || "Failed to change IP"));
+                return;
+              }
+              AppModal.close();
+            });
+            return false;
+          },
+        },
       ],
     });
   }

@@ -109,6 +109,8 @@ public:
   /** Queues a Dyson fan; the credential goes to NVS and the library only. */
   DysonAddResult addDysonFan(const char* serial, const char* productType, const char* credential,
                              const char* ip);
+  /** Queues a new IP for a stored Dyson (credential kept) and reconnects it. */
+  bool updateDysonIp(const String& serial, const char* ip);
 #endif
   bool removeFan(const String& token);
   bool removeFanFast(const String& token);
@@ -177,7 +179,8 @@ private:
     UPDATE_SLOT,
     SMART_CONNECT,
 #if HW_ENABLE_FAN_DYSON
-    ADD_DYSON
+    ADD_DYSON,
+    SET_DYSON_IP,     // token: the new IP as text
 #endif
   };
   struct FanReq {
@@ -274,6 +277,7 @@ private:
   void syncDysonToLibrary();
   void applyDysonAdd();
   void updateDysonLocate();
+  bool applyDysonIp(uint8_t index, const IPAddress& ip);
 #endif
   int findFanIndex(const String& token) const;
   int firstFreePlace() const;

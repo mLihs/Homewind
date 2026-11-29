@@ -1035,6 +1035,13 @@ void ApiActions::handleFanUpdate(AsyncWebServerRequest* request) {
     sendError(request, 503, "Fan controller not available");
     return;
   }
+
+#if HW_ENABLE_FAN_DYSON
+  if (fanTypeIsDyson()) {
+    handleFanUpdateDyson(request);
+    return;
+  }
+#endif
   
   String oldToken;
   if (!getStringParam(request, "oldToken", oldToken, false)) {
@@ -1160,6 +1167,38 @@ void ApiActions::handleFanAddDyson(AsyncWebServerRequest* request) {
     return;
   }
   sendError(request, 503, "busy");
+}
+
+// fan/update for Dyson: id (or token = serial) and the new ip; credential stays.
+void ApiActions::handleFanUpdateDyson(AsyncWebServerRequest* request) {
+  String serial;
+  if (!getStringParam(request, "id", serial, false) && !getStringParam(request, "token", serial, false)) {
+    sendError(request, 400, "Missing id or ip");
+    return;
+  }
+  char ip[17];
+  if (!WebHelpers::getParamToBuffer(request, "ip", ip, sizeof(ip), true)) {
+    sendError(request, 400, "Missing id or ip");
+    return;
+  }
+  IPAddress addr;
+  if (!addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0)) {
+    sendError(request, 400, "Invalid ip");
+    return;
+  }
+  if (!resolveFanToken(serial)) {
+    sendError(request, 404, "Fan not found");
+    return;
+  }
+  if (!g_fanController->updateDysonIp(serial, ip)) {
+    if (MaintenanceMode::admissionClosed()) {
+      sendError(request, 409, "Maintenance active");
+      return;
+    }
+    sendError(request, 503, "busy");
+    return;
+  }
+  sendSuccess(request, "OK");
 }
 
 void ApiActions::handleFanType(AsyncWebServerRequest* request) {

@@ -264,7 +264,9 @@ curl -X POST http://homewind-XXXXXXXX.local/api/v1/action/fan/add -H "X-Homewind
   --data-urlencode "cred=$DYSON_CRED" --data-urlencode ip=192.168.178.171
 ```
 
-For Dyson, `fan/control` and `fan/remove` take `id` = the last 8 characters of the serial (or `token` = the full serial). `fan/update` is Xiaomi-only.
+For Dyson, `fan/control` and `fan/remove` take `id` = the last 8 characters of the serial (or `token` = the full serial).
+
+`POST /api/v1/action/fan/update?id=<id>&ip=<IPv4>` (Dyson): new IP for a stored fan; serial, product type and credential stay. Saved in `fans_dys`, the fan reconnects at once. `200 OK` queued; `400` missing/invalid `id` or `ip`; `404` unknown fan; `409` maintenance; `503` `busy` (queue full, retry). Homewind also finds a moved Dyson on its own (mDNS, then router DNS) once the retries on the stored IP are exhausted; this is the manual fallback.
 
 #### Set Fan Type (`HW_ENABLE_FAN_DYSON`)
 ```

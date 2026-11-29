@@ -40,6 +40,7 @@ private:
   static void handleFanType(AsyncWebServerRequest* request);
   static void handleFanReset(AsyncWebServerRequest* request);
   static void handleFanAddDyson(AsyncWebServerRequest* request);
+  static void handleFanUpdateDyson(AsyncWebServerRequest* request);
 #endif
   static void handleFirmwareSearch(AsyncWebServerRequest* request);
   static void handleFirmwareDownload(AsyncWebServerRequest* request);

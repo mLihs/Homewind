@@ -283,6 +283,17 @@ FanController::DysonAddResult FanController::addDysonFan(const char* serial, con
 #endif
   return DysonAddResult::Busy;
 }
+
+bool FanController::updateDysonIp(const String& serial, const char* ip) {
+  if (admissionClosed() || _type != FanDriverType::Dyson) return false;
+  IPAddress addr;
+  if (!ip || !addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0)) return false;
+  const int index = findFanIndex(serial);
+  if (index < 0) return false;
+  char text[16];
+  ipToBuffer(addr, text, sizeof(text));
+  return enqueue(FanReqType::SET_DYSON_IP, static_cast<uint8_t>(index), 0, text);
+}
 #endif
 
 bool FanController::removeFan(const String& token) {
@@ -456,6 +467,13 @@ void FanController::drainQueue() {
       case FanReqType::SMART_CONNECT:
         startSmartConnect();
         break;
+#if HW_ENABLE_FAN_DYSON
+      case FanReqType::SET_DYSON_IP: {
+        IPAddress ip;
+        if (_fans[r.index].used && ip.fromString(r.token)) applyDysonIp(r.index, ip);
+        break;
+      }
+#endif
 #if HW_ENABLE_FAN_DYSON
       case FanReqType::ADD_DYSON:
         applyDysonAdd();
@@ -825,6 +843,24 @@ void FanController::applyDysonAdd() {
   memset(&add, 0, sizeof(add));
 }
 
+// New address for a stored Dyson: saved in fans_dys, fresh recovery round.
+bool FanController::applyDysonIp(uint8_t index, const IPAddress& ip) {
+  FanConfig& fan = _fans[index];
+  if (ip == fan.ip) return true;
+  char ipBuf[16];
+  ipToBuffer(ip, ipBuf, sizeof(ipBuf));
+  if (!FanBus::setIp(index, ipBuf)) return false;
+  HW_DEBUG_PRINTF("[Fans] Dyson slot %u: new IP %s\n", index, ipBuf);
+  fan.ip = ip;
+  _nvsDirty = true;
+  markTelemetryDirty();
+  _autoRecoveryExhausted[index] = false;
+  _autoRecoveryAttempts[index] = 0;
+  _lastAutoRecoveryAttemptMs[index] = 0;
+  if (fan.enabled) startDiscoveryForIndex(index, true);
+  return true;
+}
+
 // After the retries on the stored IP are exhausted: look the serial up once
 // (mDNS, then router DNS). A new address gets a fresh recovery round.
 void FanController::updateDysonLocate() {
@@ -835,19 +871,9 @@ void FanController::updateDysonLocate() {
     const uint8_t idx = static_cast<uint8_t>(_locateIndex);
     _locateIndex = -1;
     FanConfig& fan = _fans[idx];
-    if (r != DysonLocator::Result::FOUND || !fan.used || !fan.tokenEquals(_locateSerial) || ip == fan.ip) {
-      return;
+    if (r == DysonLocator::Result::FOUND && fan.used && fan.tokenEquals(_locateSerial) && ip != fan.ip) {
+      applyDysonIp(idx, ip);
     }
-    char ipBuf[16];
-    ipToBuffer(ip, ipBuf, sizeof(ipBuf));
-    if (!FanBus::setIp(idx, ipBuf)) return;
-    HW_DEBUG_PRINTF("[Fans] Dyson slot %u: new IP %s\n", idx, ipBuf);
-    fan.ip = ip;
-    _nvsDirty = true;
-    markTelemetryDirty();
-    _autoRecoveryExhausted[idx] = false;
-    _autoRecoveryAttempts[idx] = 0;
-    _lastAutoRecoveryAttemptMs[idx] = 0;
     return;
   }
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
