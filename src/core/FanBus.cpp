@@ -112,6 +112,10 @@ bool addDyson(uint8_t index, const char* ipStr, const char* serial, const char* 
               const char* credential) {
   return isDyson() && DysonFan::add(index, ipStr, serial, productType, credential);
 }
+
+bool setIp(uint8_t index, const char* ipStr) {
+  return isDyson() && DysonFan::setIp(index, ipStr);
+}
 #endif
 
 bool remove(uint8_t index) {

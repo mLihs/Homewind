@@ -15,6 +15,9 @@
 #include "../core/TextUtil.h"
 #include "../core/SystemState.h"
 #include "MaintenanceMode.h"
+#if HW_ENABLE_FAN_DYSON
+#include "DysonLocator.h"
+#endif
 
 #if HW_ENABLE_BLE
 #include "../core/FanHRAdapter.h"
@@ -168,6 +171,9 @@ void FanController::loop() {
     }
   }
   updateAutoRecovery();
+#if HW_ENABLE_FAN_DYSON
+  if (_type == FanDriverType::Dyson) updateDysonLocate();
+#endif
 }
 
 void FanController::stopForMaintenance() {
@@ -818,6 +824,48 @@ void FanController::applyDysonAdd() {
   }
   memset(&add, 0, sizeof(add));
 }
+
+// After the retries on the stored IP are exhausted: look the serial up once
+// (mDNS, then router DNS). A new address gets a fresh recovery round.
+void FanController::updateDysonLocate() {
+  if (_locateIndex >= 0) {
+    IPAddress ip;
+    const DysonLocator::Result r = DysonLocator::poll(ip);
+    if (r == DysonLocator::Result::BUSY) return;
+    const uint8_t idx = static_cast<uint8_t>(_locateIndex);
+    _locateIndex = -1;
+    FanConfig& fan = _fans[idx];
+    if (r != DysonLocator::Result::FOUND || !fan.used || !fan.tokenEquals(_locateSerial) || ip == fan.ip) {
+      return;
+    }
+    char ipBuf[16];
+    ipToBuffer(ip, ipBuf, sizeof(ipBuf));
+    if (!FanBus::setIp(idx, ipBuf)) return;
+    HW_DEBUG_PRINTF("[Fans] Dyson slot %u: new IP %s\n", idx, ipBuf);
+    fan.ip = ip;
+    _nvsDirty = true;
+    markTelemetryDirty();
+    _autoRecoveryExhausted[idx] = false;
+    _autoRecoveryAttempts[idx] = 0;
+    _lastAutoRecoveryAttemptMs[idx] = 0;
+    return;
+  }
+  for (uint8_t i = 0; i < MAX_FANS; ++i) {
+    if (!_autoRecoveryExhausted[i]) {
+      _locateDone[i] = false;
+      continue;
+    }
+    if (_locateDone[i] || !_fans[i].used || !_fans[i].enabled) continue;
+    FanSlotView info;
+    if (!FanBus::slot(i, info) || info.lastError == FanErr::AUTH) continue;
+    if (!DysonLocator::start(_fans[i].token)) return;
+    _locateDone[i] = true;
+    _locateIndex = i;
+    strncpy(_locateSerial, _fans[i].token, sizeof(_locateSerial) - 1);
+    _locateSerial[sizeof(_locateSerial) - 1] = '\0';
+    return;
+  }
+}
 #endif
 
 void FanController::startDiscoveryForIndex(uint8_t index, bool recovery) {
@@ -1041,6 +1089,8 @@ void FanController::updateAutoRecovery() {
       FanBus::setSoftActive(i, false);
       continue;
     }
+    // A rejected credential does not heal by retrying; next try at boot or after re-adding.
+    if (info.lastError == FanErr::AUTH) continue;
     if (_lastUnhealthyCheckMs[i] != 0 &&
         now - _lastUnhealthyCheckMs[i] < HW_FAN_AUTO_RECOVERY_CHECK_INTERVAL_MS) {
       continue;

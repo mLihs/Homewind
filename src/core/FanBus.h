@@ -60,6 +60,7 @@ bool add(uint8_t index, const char* ipStr, const char* tokenHex,
 #if HW_ENABLE_FAN_DYSON
 bool addDyson(uint8_t index, const char* ipStr, const char* serial, const char* productType,
               const char* credential);
+bool setIp(uint8_t index, const char* ipStr);  // Dyson only; closes the session
 #endif
 bool remove(uint8_t index);
 FanMask used();

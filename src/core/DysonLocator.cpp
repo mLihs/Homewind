@@ -1,0 +1,138 @@
+#include "../app/Config.h"
+
+#if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+
+#include "DysonLocator.h"
+
+#include <Arduino.h>
+#include <atomic>
+#include <string.h>
+#include <lwip/dns.h>
+#include <lwip/tcpip.h>
+#include <mdns.h>
+
+#include "DebugLog.h"
+#include "DysonFanBlob.h"
+#include "DysonMdnsName.h"
+
+namespace {
+
+enum class Phase : uint8_t { IDLE, MDNS, DNS };
+enum : uint8_t { DNS_PENDING, DNS_FOUND, DNS_FAILED };
+
+constexpr uint32_t kMdnsTimeoutMs = 3000;
+constexpr uint32_t kDnsTimeoutMs = 5000;
+constexpr size_t kMdnsMaxResults = 8;
+
+Phase s_phase = Phase::IDLE;
+char s_serial[hw::kDysonSerialMax];
+mdns_search_once_t* s_search = nullptr;
+uint32_t s_dnsStartMs = 0;
+// Written by the lwIP callback in the tcpip thread.
+std::atomic<uint8_t> s_dnsState{DNS_PENDING};
+std::atomic<uint32_t> s_dnsIp{0};
+std::atomic<uint32_t> s_dnsGen{0};
+
+void onDnsFound(const char*, const ip_addr_t* addr, void* arg) {
+  if (reinterpret_cast<uintptr_t>(arg) != s_dnsGen.load()) return;  // lookup already given up
+  if (addr && IP_IS_V4(addr)) {
+    s_dnsIp = ip4_addr_get_u32(ip_2_ip4(addr));
+    s_dnsState = DNS_FOUND;
+  } else {
+    s_dnsState = DNS_FAILED;
+  }
+}
+
+void startDns() {
+  s_phase = Phase::DNS;
+  s_dnsStartMs = millis();
+  s_dnsState = DNS_PENDING;
+  const uintptr_t gen = s_dnsGen.fetch_add(1) + 1;
+  ip_addr_t addr;
+  LOCK_TCPIP_CORE();
+  const err_t err = dns_gethostbyname(s_serial, &addr, onDnsFound, reinterpret_cast<void*>(gen));
+  UNLOCK_TCPIP_CORE();
+  if (err == ERR_OK && IP_IS_V4(&addr)) {
+    s_dnsIp = ip4_addr_get_u32(ip_2_ip4(&addr));
+    s_dnsState = DNS_FOUND;
+  } else if (err != ERR_INPROGRESS) {
+    s_dnsState = DNS_FAILED;
+  }
+}
+
+// Returns the IPv4 of the result announcing `s_serial`, 0 if none.
+uint32_t mdnsMatch(const mdns_result_t* results) {
+  for (const mdns_result_t* r = results; r; r = r->next) {
+    if (!hw::dysonInstanceMatches(r->instance_name, s_serial)) continue;
+    for (const mdns_ip_addr_t* a = r->addr; a; a = a->next) {
+      if (a->addr.type == ESP_IPADDR_TYPE_V4 && a->addr.u_addr.ip4.addr) return a->addr.u_addr.ip4.addr;
+    }
+  }
+  return 0;
+}
+
+}  // namespace
+
+namespace DysonLocator {
+
+bool busy() {
+  return s_phase != Phase::IDLE;
+}
+
+bool start(const char* serial) {
+  if (busy() || !serial || !serial[0]) return false;
+  strncpy(s_serial, serial, sizeof(s_serial) - 1);
+  s_serial[sizeof(s_serial) - 1] = '\0';
+  s_search = mdns_query_async_new(nullptr, "_dyson_mqtt", "_tcp", MDNS_TYPE_PTR, kMdnsTimeoutMs,
+                                  kMdnsMaxResults, nullptr);
+  if (s_search) {
+    s_phase = Phase::MDNS;
+  } else {
+    startDns();
+  }
+  return true;
+}
+
+Result poll(IPAddress& ip) {
+  switch (s_phase) {
+    case Phase::IDLE:
+      return Result::NOT_FOUND;
+    case Phase::MDNS: {
+      mdns_result_t* results = nullptr;
+      if (!mdns_query_async_get_results(s_search, 0, &results, nullptr)) return Result::BUSY;
+      const uint32_t found = mdnsMatch(results);
+      if (results) mdns_query_results_free(results);
+      mdns_query_async_delete(s_search);
+      s_search = nullptr;
+      if (found) {
+        ip = IPAddress(found);
+        s_phase = Phase::IDLE;
+        HW_DEBUG_PRINTF("[Fans] Dyson %s found via mDNS: %s\n", s_serial, ip.toString().c_str());
+        return Result::FOUND;
+      }
+      startDns();
+      return Result::BUSY;
+    }
+    case Phase::DNS: {
+      const uint8_t state = s_dnsState.load();
+      if (state == DNS_FOUND) {
+        ip = IPAddress(s_dnsIp.load());
+        s_phase = Phase::IDLE;
+        HW_DEBUG_PRINTF("[Fans] Dyson %s found via DNS: %s\n", s_serial, ip.toString().c_str());
+        return Result::FOUND;
+      }
+      if (state == DNS_FAILED || millis() - s_dnsStartMs >= kDnsTimeoutMs) {
+        s_dnsGen.fetch_add(1);
+        s_phase = Phase::IDLE;
+        HW_DEBUG_PRINTF("[Fans] Dyson %s not found (mDNS, DNS)\n", s_serial);
+        return Result::NOT_FOUND;
+      }
+      return Result::BUSY;
+    }
+  }
+  return Result::NOT_FOUND;
+}
+
+}  // namespace DysonLocator
+
+#endif
