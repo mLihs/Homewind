@@ -234,7 +234,7 @@ Typical user flows:
 
 What the Token App (or curl) must do:
 
-1. Resolve the device: IP address, or mDNS `homewind-<8 hex from MAC>.local` (HTTP service on port 80).
+1. Resolve the device: IP address, or mDNS `homewind-<last 8 hex of device_id>.local` (HTTP service on port 80; in 2.5.0 and earlier the 8 hex were the first MAC bytes and could collide between devices).
 2. Call:
 
 ```bash
@@ -556,7 +556,7 @@ free_heap=<bytes>
 largest_free_block=<bytes>
 ready=<0|1>
 device_id=<12-hex MAC>         (full eFuse MAC, lowercase)
-hostname=homewind-<8 hex>      (same as DHCP / mDNS name)
+hostname=homewind-<8 hex>      (last 8 hex of device_id; same as DHCP / mDNS name)
 fan_type=<none|xiaomi|dyson|unknown>   (HW_ENABLE_FAN_DYSON builds only; unknown = fan controller not started yet)
 board=<V1|V1.1>                (Touch only)
 te_pulses=<n>                  (Touch only)

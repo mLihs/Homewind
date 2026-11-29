@@ -20,8 +20,7 @@
 namespace {
 
 void fillIdentityHostname(char* out, size_t outLen) {
-  hw::formatHostname(out, outLen,
-                     static_cast<uint32_t>(ESP.getEfuseMac() & 0xFFFFFFFFu));
+  hw::formatHostname(out, outLen, ESP.getEfuseMac());
 }
 
 void fillDeviceId(char* out, size_t outLen) {

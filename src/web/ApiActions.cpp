@@ -1450,8 +1450,7 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
   char hostname[hw::kHostnameMax];
   const uint64_t mac = ESP.getEfuseMac();
   hw::formatDeviceId(deviceId, sizeof(deviceId), mac);
-  hw::formatHostname(hostname, sizeof(hostname),
-                     static_cast<uint32_t>(mac & 0xFFFFFFFFu));
+  hw::formatHostname(hostname, sizeof(hostname), mac);
   
   if (!appendf(out, OUT_BUF_SIZE, used, "name=%s\nversion=%s\nbuild_id=%s\n",
                BuildInfo::getName(), versionBuf, buildIdBuf)) {

@@ -757,8 +757,7 @@ void App::initWiFi() {
   // Hostname must be set before the first WiFi.mode(STA): the core copies it
   // into the STA netif only when STA starts (DHCP option 12).
   char hostname[hw::kHostnameMax];
-  hw::formatHostname(hostname, sizeof(hostname),
-                     static_cast<uint32_t>(ESP.getEfuseMac() & 0xFFFFFFFFu));
+  hw::formatHostname(hostname, sizeof(hostname), ESP.getEfuseMac());
   WiFi.setHostname(hostname);
   // Use STA-only here to avoid early AP+STA allocations/fragmentation.
   // wifiMangerLite will switch to WIFI_AP_STA later if it actually enters AP mode.
