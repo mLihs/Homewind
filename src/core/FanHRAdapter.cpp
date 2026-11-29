@@ -171,6 +171,12 @@ void FanHRAdapter::onPostConnectControlComplete() {
                   (unsigned long)millis());
 }
 
+void FanHRAdapter::onFansReconnected(FanMask mask) {
+  if (!_initialized) return;
+  _powerUnknown |= mask;
+  _sendNow = true;
+}
+
 void FanHRAdapter::clearCommandWaiters() {
   _powerSeq = 0;
   _speedSeq = 0;
@@ -184,6 +190,7 @@ void FanHRAdapter::onGroupDone(const EventInfo& ev) {
         if (!_globalTargetPower) _lastSentSpeedPct[i] = 0;
       }
     }
+    _powerUnknown &= static_cast<FanMask>(~ev.okMask);
     _powerSeq = 0;
   }
   if (ev.kind == CmdKind::SPEED && _speedSeq != 0 && ev.seq == _speedSeq) {
@@ -540,7 +547,7 @@ void FanHRAdapter::sendTargets(uint32_t nowMs) {
     
     if (!_globalTargetPower) {
       // Target is OFF: needs power OFF
-      if (_lastSentPowerOn[i]) {
+      if (_lastSentPowerOn[i] || (_powerUnknown & static_cast<FanMask>(1u << i))) {
         needsPowerUpdate = true;
       }
     } else {

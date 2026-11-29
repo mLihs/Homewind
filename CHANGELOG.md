@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Test builds:** `tools/build.sh --fake-hr` (`HW_DEBUG_FAKE_HR`, needs `--no-deploy`) feeds a built-in 5-min HR profile into the fan control instead of a strap, for long simulated rides.
 
 ### Fixed
+- **Fans left running after a restart (Xiaomi and Dyson):** a fan that missed the boot sequence (connected later via auto recovery) now gets the sequence's final OFF once; if the boot power-on fails for one fan, the others are switched off instead of staying on; during HR control a fan that comes back gets the current target once, OFF included. Found when the TP09 kept running after the simulated ride.
 - **Dyson (unreleased, review):** `fan/add` checks the characters of `serial`, `ptype` and `cred` and answers `409 fan_exists` / `409 no_free_slot` / `503 busy` instead of `200` / `400`; Fan Reset erases `fan_type` last and does not reboot after a failed erase; removing a Dyson fan no longer switches it on briefly; `FanBus::slot()` reports unused Dyson slots as missing like Xiaomi; `system/info` `fan_type=unknown` until the fan controller has started (WebUI retries).
 
 ### Changed

@@ -96,6 +96,8 @@ public:
    * Reset tracking so HR-driven control resumes immediately.
    */
   void onPostConnectControlComplete();
+  /** Fans that came back (recovery): their power state is unknown, re-send the target once. */
+  void onFansReconnected(FanMask mask);
   void onGroupDone(const EventInfo& ev);
   void clearCommandWaiters();
   
@@ -192,6 +194,7 @@ private:
   static_assert(MAX_FANS == SMARTMIFAN_MAX_FANS, "FanHRAdapter slots must match the library");
   uint8_t _lastSentSpeedPct[MAX_FANS];  // Last sent speed per fan
   bool _lastSentPowerOn[MAX_FANS];       // Last sent power state per fan
+  FanMask _powerUnknown = 0;             // Fans whose real power state is unknown (also sent OFF)
   FanHrMode _fanHrModes[MAX_FANS];      // Per-fan HR mode
   
   // Max speed latch: prevents repeated max-speed commands that can cause timeouts

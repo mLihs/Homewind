@@ -924,6 +924,15 @@ void FanController::handleEvent(const EventInfo& ev) {
       if (_discoveryIsRecovery && _discoveryRecoveryNvsIndex >= 0) {
         const int idx = _discoveryRecoveryNvsIndex;
         if (ev.okMask & static_cast<FanMask>(1u << idx)) {
+          const FanMask bit = static_cast<FanMask>(1u << idx);
+          // Missed the boot sequence (late connect): give it the sequence's final OFF once.
+          if (_postConnectCompleted && !(_bootOffMask & bit)) {
+            FanBus::setPower(static_cast<uint8_t>(idx), false);
+            _bootOffMask |= bit;
+          }
+#if HW_ENABLE_BLE
+          if (g_fanHrAdapter) g_fanHrAdapter->onFansReconnected(bit);
+#endif
           _autoRecoveryActive[idx] = false;
           _autoRecoveryExhausted[idx] = false;
           _autoRecoveryAttempts[idx] = 0;
@@ -975,7 +984,8 @@ void FanController::handleEvent(const EventInfo& ev) {
       if (_postConnectSeq != 0 && ev.seq == _postConnectSeq) {
         if (!ev.allOk && (_postConnectStep == PostConnectStep::WAIT_STABILIZE ||
                           _postConnectStep == PostConnectStep::POWER_ON)) {
-          _postConnectStep = PostConnectStep::DONE;
+          // Fans that did switch on must not stay on.
+          _postConnectStep = ev.okMask ? PostConnectStep::POWER_OFF : PostConnectStep::DONE;
           _postConnectSeq = 0;
           break;
         }
@@ -985,6 +995,7 @@ void FanController::handleEvent(const EventInfo& ev) {
         } else if (_postConnectStep == PostConnectStep::WAIT_RUN) {
           /* keep waiting for 3s from start */
         } else if (_postConnectStep == PostConnectStep::POWER_OFF) {
+          _bootOffMask |= ev.okMask;
           _postConnectStep = PostConnectStep::DONE;
         }
       }

@@ -216,6 +216,7 @@ private:
   int _discoveryRecoveryNvsIndex;
   bool _connectInProgress;
   bool _postConnectCompleted;
+  FanMask _bootOffMask = 0;   // fans switched off by the boot sequence (or after it)
   PostConnectStep _postConnectStep;
   unsigned long _postConnectStepStartTime;
   uint8_t _postConnectSeq;
