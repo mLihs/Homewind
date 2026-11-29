@@ -3572,7 +3572,7 @@ window.startRebootMonitoring = function (options) {
     const container = document.createElement("div");
     container.className = "dyson-fan-form";
     container.innerHTML = `
-      <p class="modal-text">Serial: ${window.escapeHtml(serial)}</p>
+      <p class="dyson-fan-serial">${window.escapeHtml(serial)}</p>
       <div class="hr-modal-label">New IP address</div>
       <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
       <p class="modal-text-muted">Only needed if Homewind cannot find the fan. Tip: give the fan a fixed IP in your router.</p>
