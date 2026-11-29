@@ -1169,28 +1169,44 @@ void ApiActions::handleFanAddDyson(AsyncWebServerRequest* request) {
   sendError(request, 503, "busy");
 }
 
-// fan/update for Dyson: id (or token = serial) and the new ip; credential stays.
+// fan/update for Dyson: id (or token = serial) and a new ip and/or cred.
+// The credential belongs in the form body, like in fan/add.
 void ApiActions::handleFanUpdateDyson(AsyncWebServerRequest* request) {
   String serial;
   if (!getStringParam(request, "id", serial, false) && !getStringParam(request, "token", serial, false)) {
-    sendError(request, 400, "Missing id or ip");
+    sendError(request, 400, "Missing id, or ip and cred");
     return;
   }
   char ip[17];
-  if (!WebHelpers::getParamToBuffer(request, "ip", ip, sizeof(ip), true)) {
-    sendError(request, 400, "Missing id or ip");
+  char cred[hw::kDysonCredMax + 1];
+  const bool hasIp = WebHelpers::getParamToBuffer(request, "ip", ip, sizeof(ip), false) && ip[0];
+  const bool hasCred = WebHelpers::getParamToBuffer(request, "cred", cred, sizeof(cred), false) && cred[0];
+  if (!hasIp && !hasCred) {
+    sendError(request, 400, "Missing id, or ip and cred");
     return;
   }
   IPAddress addr;
-  if (!addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0)) {
+  if (hasIp && (!addr.fromString(ip) || addr == IPAddress(0, 0, 0, 0))) {
+    memset(cred, 0, sizeof(cred));
     sendError(request, 400, "Invalid ip");
     return;
   }
+  bool credValid = !hasCred || strnlen(cred, sizeof(cred)) < hw::kDysonCredMax;
+  for (const char* c = cred; hasCred && credValid && *c; ++c) credValid = *c > ' ' && *c <= '~';
+  if (!credValid) {
+    memset(cred, 0, sizeof(cred));
+    sendError(request, 400, "Invalid cred");
+    return;
+  }
   if (!resolveFanToken(serial)) {
+    memset(cred, 0, sizeof(cred));
     sendError(request, 404, "Fan not found");
     return;
   }
-  if (!g_fanController->updateDysonIp(serial, ip)) {
+  bool ok = !hasIp || g_fanController->updateDysonIp(serial, ip);
+  if (ok && hasCred) ok = g_fanController->updateDysonCred(serial, cred);
+  memset(cred, 0, sizeof(cred));
+  if (!ok) {
     if (MaintenanceMode::admissionClosed()) {
       sendError(request, 409, "Maintenance active");
       return;

@@ -266,7 +266,7 @@ curl -X POST http://homewind-XXXXXXXX.local/api/v1/action/fan/add -H "X-Homewind
 
 For Dyson, `fan/control` and `fan/remove` take `id` = the last 8 characters of the serial (or `token` = the full serial).
 
-`POST /api/v1/action/fan/update?id=<id>&ip=<IPv4>` (Dyson): new IP for a stored fan; serial, product type and credential stay. Saved in `fans_dys`, the fan reconnects at once. `200 OK` queued; `400` missing/invalid `id` or `ip`; `404` unknown fan; `409` maintenance; `503` `busy` (queue full, retry). Homewind also finds a moved Dyson on its own (mDNS, then router DNS) once the retries on the stored IP are exhausted; this is the manual fallback.
+`POST /api/v1/action/fan/update` (Dyson), `id` plus `ip=<IPv4>` and/or `cred=<credential>`: new IP and/or new local MQTT credential for a stored fan; serial and product type stay. Send `cred` in the form body, like in `fan/add`. Saved in `fans_dys`, the fan reconnects at once; a new credential also clears a rejected login. `200 OK` queued; `400` missing `id`, neither `ip` nor `cred`, invalid `ip` or `cred` (`Invalid cred`: over 89 characters, spaces or non-ASCII); `404` unknown fan; `409` maintenance; `503` `busy` (queue full, retry). Homewind also finds a moved Dyson on its own (mDNS, then router DNS) once the retries on the stored IP are exhausted; this is the manual fallback.
 
 #### Set Fan Type (`HW_ENABLE_FAN_DYSON`)
 ```

@@ -101,7 +101,7 @@ Die UI begrenzt die Anzeige/Logik mit `MAX_FANS` (z. B. 4) und nutzt `fanManager
 | 1         | 0              | **INACTIVE** | Verbunden, nimmt nicht an HR-Steuerung teil |
 | 1         | 1              | **ACTIVE**   | Verbunden, nimmt an HR-Steuerung teil |
 
-Zusätzlich: `recovery` (0=normal, 1=recovering, 2=exhausted) für UI-Hinweise (z. B. „Wird wiederhergestellt“).
+Zusätzlich: `recovery` (0=normal, 1=recovering, 2=exhausted, 3=Zugangsdaten abgelehnt) für UI-Hinweise (z. B. „Wird wiederhergestellt“).
 
 **Referenz:** [05_APIS.md](./05_APIS.md) (Fan State Interpretation, Control Fan), [FAN_ERROR_ANALYSIS.md](./FAN_ERROR_ANALYSIS.md).
 

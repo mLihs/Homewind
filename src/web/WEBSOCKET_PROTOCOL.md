@@ -69,7 +69,7 @@ Total: 12 bytes
 - `token`: Fan token string (hex, fixed 32 bytes, null-terminated, null-padded)
 - `connected`: Connection status (0 = disconnected, 1 = connected)
 - `control_active`: Control active status (0 = inactive, 1 = active)
-- `recovery`: Recovery UI state (0 = normal, 1 = recovering, 2 = exhausted)
+- `recovery`: Recovery UI state (0 = normal, 1 = recovering, 2 = exhausted, 3 = credential rejected)
 
 **Note:** Fixed-size encoding prevents heap fragmentation from variable WebSocket allocations. Each fan entry is exactly 35 bytes, so frame size is predictable: 1 + count×35 bytes (max 141 bytes for 4 fans).
 

@@ -683,7 +683,7 @@
       case FRAME.FANS_SNAPSHOT: {
         // Fixed-size format: [count:uint8][fan1:35][fan2:35][fan3:35][fan4:35]
         // Fan: [token:32][connected:1][controlActive:1][recovery:1]
-        // recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action)
+        // recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action), 3=credential rejected
         if (u8.length < off + 1) return;
         fansSinceOpen = true;
         const count = u8[off]; off += 1;
@@ -939,7 +939,9 @@
     addDysonFan: (serial, ptype, cred, ip) => httpPostBody("/api/v1/action/fan/add", { serial, ptype, cred, ip }),
     setFanType: (type) => httpPost("/api/v1/action/fan/type", { type }),
     updateFan: (oldToken, newToken) => httpPost("/api/v1/action/fan/update", { oldToken, newToken }),
-    updateDysonIp: (serial, ip) => httpPost("/api/v1/action/fan/update", { token: serial, ip }),
+    // ip and/or cred; the credential goes in the form body, not the URL
+    updateDyson: (serial, ip, cred) => httpPostBody("/api/v1/action/fan/update",
+      Object.assign({ token: serial }, ip ? { ip } : {}, cred ? { cred } : {})),
     removeFan: (id8) => {
       const token = resolveFanTokenById(id8) || id8;
       return httpPost("/api/v1/action/fan/remove", { token });
@@ -2747,7 +2749,7 @@ window.startRebootMonitoring = function (options) {
 
   /**
    * Updates fan recovery UI state (tooltip + disabled).
-   * recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action)
+   * recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action), 3=credential rejected
    */
   function setFanRecoveryState(token, recovery) {
     if (!token || typeof token !== "string") return false;
@@ -2763,6 +2765,17 @@ window.startRebootMonitoring = function (options) {
 
       // Store recovery state on input (so change handler can respect it)
       inputEl.dataset.recovery = String(recovery || 0);
+
+      // Rejected credential: visible hint instead of the token/serial line
+      const tokenEl = card.querySelector(".fan-token");
+      if (tokenEl) {
+        if (!tokenEl.dataset.label) tokenEl.dataset.label = tokenEl.textContent;
+        const rejected = (recovery | 0) === 3;
+        tokenEl.textContent = rejected
+          ? (isXiaomiToken(token) ? "Token rejected · tap the fan" : "Password rejected · tap the fan")
+          : tokenEl.dataset.label;
+        tokenEl.classList.toggle("is-rejected", rejected);
+      }
 
       // Visual + tooltip
       switchEl.classList.remove("recovering");
@@ -2814,7 +2827,11 @@ window.startRebootMonitoring = function (options) {
       card.setAttribute("data-token", newTrimmed);
       card.setAttribute("data-fan-id", newId8);
       const tokenEl = card.querySelector(".fan-token");
-      if (tokenEl) tokenEl.textContent = "Token: " + shortenToken(newTrimmed);
+      if (tokenEl) {
+        tokenEl.textContent = "Token: " + shortenToken(newTrimmed);
+        tokenEl.dataset.label = tokenEl.textContent;
+        tokenEl.classList.remove("is-rejected");
+      }
       const blades = card.querySelector(`#FanBlades-${oldId8}`);
       if (blades) blades.id = `FanBlades-${newId8}`;
       const grad = card.querySelector(`#paint0_linear_477_2350_${oldId8}`);
@@ -3547,7 +3564,7 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Dyson fan details: the serial is the identity; the IP can be changed (credential stays).
+   * Dyson fan details: the serial is the identity; IP and password can be changed (empty = unchanged).
    * @private
    */
   function openDysonFanModal(serial) {
@@ -3556,10 +3573,14 @@ window.startRebootMonitoring = function (options) {
       <p class="modal-text">Serial: ${window.escapeHtml(serial)}</p>
       <div class="hr-modal-label">New IP address</div>
       <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
-      <p class="modal-text-muted">Only needed if Homewind cannot find the fan. Tip: give the fan a fixed IP in your router. To change the password, delete the fan and add it again.</p>
+      <p class="modal-text-muted">Only needed if Homewind cannot find the fan. Tip: give the fan a fixed IP in your router.</p>
+      <div class="hr-modal-label">New MQTT password</div>
+      <input type="password" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="new-password" spellcheck="false" />
+      <p class="modal-text-muted">Leave empty to keep the stored password.</p>
       <div class="fan-modal-error" aria-live="polite"></div>
     `;
     const input = container.querySelector('input[name="ip"]');
+    const credInput = container.querySelector('input[name="cred"]');
     const errorEl = container.querySelector(".fan-modal-error");
     let saveButton = null;
 
@@ -3568,19 +3589,30 @@ window.startRebootMonitoring = function (options) {
       errorEl.classList.toggle("is-visible", !!msg);
     }
 
+    // Something to save, and every filled field valid
+    function fieldsValid() {
+      const ip = input.value.trim();
+      const cred = credInput.value.trim();
+      return (ip || cred) && (!ip || IPV4_REGEX.test(ip)) && (!cred || DYSON_CRED_REGEX.test(cred));
+    }
+
     function updateSaveButtonState() {
       if (!saveButton) return;
-      const ok = IPV4_REGEX.test(input.value.trim());
+      const ok = !!fieldsValid();
       saveButton.disabled = !ok;
       saveButton.classList.toggle("btn-inactive", !ok);
       saveButton.classList.toggle("btn-cta", ok);
     }
 
-    input.addEventListener("input", debounce(() => {
+    const onInput = debounce(() => {
       const ip = input.value.trim();
-      showError(ip && !IPV4_REGEX.test(ip) ? "Enter an IPv4 address like 192.168.1.50." : "");
+      const cred = credInput.value.trim();
+      showError(ip && !IPV4_REGEX.test(ip) ? "Enter an IPv4 address like 192.168.1.50."
+        : cred && !DYSON_CRED_REGEX.test(cred) ? "Password: up to 89 characters, no spaces." : "");
       updateSaveButtonState();
-    }, TIMING.INPUT_DEBOUNCE_MS));
+    }, TIMING.INPUT_DEBOUNCE_MS);
+    input.addEventListener("input", onInput);
+    credInput.addEventListener("input", onInput);
 
     setTimeout(() => {
       const footer = document.querySelector(".app-modal-footer");
@@ -3603,18 +3635,17 @@ window.startRebootMonitoring = function (options) {
           className: "btn btn-regular btn-inactive",
           closeOnClick: false,
           onClick: () => {
+            if (!fieldsValid()) return false;
             const ip = input.value.trim();
-            if (!IPV4_REGEX.test(ip)) {
-              showError("Enter an IPv4 address like 192.168.1.50.");
-              return false;
-            }
+            const cred = credInput.value.trim();
             saveButton.disabled = true;
-            window.ApiV1.updateDysonIp(serial, ip).then((apiResult) => {
+            window.ApiV1.updateDyson(serial, ip, cred).then((apiResult) => {
               saveButton.disabled = false;
               if (!apiResult.ok) {
-                showError(/busy/.test(apiResult.error || "") ? "Homewind is busy. Please try again." : (apiResult.error || "Failed to change IP"));
+                showError(/busy/.test(apiResult.error || "") ? "Homewind is busy. Please try again." : (apiResult.error || "Failed to save"));
                 return;
               }
+              credInput.value = "";
               AppModal.close();
             });
             return false;

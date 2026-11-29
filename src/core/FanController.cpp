@@ -294,6 +294,38 @@ bool FanController::updateDysonIp(const String& serial, const char* ip) {
   ipToBuffer(addr, text, sizeof(text));
   return enqueue(FanReqType::SET_DYSON_IP, static_cast<uint8_t>(index), 0, text);
 }
+
+bool FanController::updateDysonCred(const String& serial, const char* credential) {
+  if (admissionClosed() || _type != FanDriverType::Dyson) return false;
+  if (!fieldFits(credential, hw::kDysonCredMax, isCredChar)) return false;
+  const int index = findFanIndex(serial);
+  if (index < 0) return false;
+
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux && xSemaphoreTake(_reqMux, pdMS_TO_TICKS(10)) != pdTRUE) return false;
+#endif
+  const bool busy = _dysonAdd.pending;
+  if (!busy) {
+    memset(&_dysonAdd, 0, sizeof(_dysonAdd));
+    strncpy(_dysonAdd.serial, _fans[index].token, sizeof(_dysonAdd.serial) - 1);
+    strcpy(_dysonAdd.cred, credential);
+    _dysonAdd.pending = true;
+  }
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreGive(_reqMux);
+#endif
+  if (busy) return false;
+  if (enqueue(FanReqType::SET_DYSON_CRED, static_cast<uint8_t>(index), 0)) return true;
+
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreTake(_reqMux, portMAX_DELAY);
+#endif
+  memset(&_dysonAdd, 0, sizeof(_dysonAdd));
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreGive(_reqMux);
+#endif
+  return false;
+}
 #endif
 
 bool FanController::removeFan(const String& token) {
@@ -481,6 +513,9 @@ void FanController::drainQueue() {
       case FanReqType::ADD_DYSON:
         applyDysonAdd();
         break;
+      case FanReqType::SET_DYSON_CRED:
+        applyDysonCred(r.index);
+        break;
 #endif
     }
   }
@@ -524,6 +559,8 @@ void FanController::markTelemetryDirty() {
 
 uint8_t FanController::getFanRecoveryUiState(uint8_t index) const {
   if (index >= MAX_FANS) return 0;
+  FanSlotView info;
+  if (_fans[index].used && FanBus::slot(index, info) && info.lastError == FanErr::AUTH) return 3;
   if (_autoRecoveryExhausted[index]) return 2;
   if (_autoRecoveryActive[index]) return 1;
   return 0;
@@ -861,6 +898,37 @@ bool FanController::applyDysonIp(uint8_t index, const IPAddress& ip) {
   _locateDone[index] = false;
   restartRecovery(index);
   return true;
+}
+
+// New credential for a stored Dyson: saved in fans_dys, the library slot is
+// rebuilt with it (clears an AUTH rejection), fresh recovery round.
+void FanController::applyDysonCred(uint8_t index) {
+  DysonAdd req;
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreTake(_reqMux, portMAX_DELAY);
+#endif
+  req = _dysonAdd;
+  memset(&_dysonAdd, 0, sizeof(_dysonAdd));
+#if defined(ARDUINO_ARCH_ESP32)
+  if (_reqMux) xSemaphoreGive(_reqMux);
+#endif
+  FanConfig& fan = _fans[index];
+  if (req.pending && fan.used && fan.tokenEquals(req.serial)) {
+    if (!saveDysonToNVS(index, req.cred)) {
+      HW_ERROR_PRINTLN("[Fans] Dyson credential: NVS write failed");
+    } else {
+      char ipBuf[16];
+      ipToBuffer(fan.ip, ipBuf, sizeof(ipBuf));
+      FanBus::addDyson(index, ipBuf, fan.token, fan.model, req.cred);
+      FanBus::setEnabled(index, fan.enabled);
+      FanBus::setSoftActive(index, _softActive[index]);
+      HW_DEBUG_PRINTF("[Fans] Dyson slot %u: new credential\n", index);
+      markTelemetryDirty();
+      _locateDone[index] = false;
+      restartRecovery(index);
+    }
+  }
+  memset(&req, 0, sizeof(req));
 }
 
 void FanController::restartRecovery(uint8_t index) {

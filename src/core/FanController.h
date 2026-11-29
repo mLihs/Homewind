@@ -111,6 +111,8 @@ public:
                              const char* ip);
   /** Queues a new IP for a stored Dyson (credential kept) and reconnects it. */
   bool updateDysonIp(const String& serial, const char* ip);
+  /** Queues a new credential for a stored Dyson (NVS and library) and reconnects it. */
+  bool updateDysonCred(const String& serial, const char* credential);
 #endif
   bool removeFan(const String& token);
   bool removeFanFast(const String& token);
@@ -181,6 +183,7 @@ private:
 #if HW_ENABLE_FAN_DYSON
     ADD_DYSON,
     SET_DYSON_IP,     // token: the new IP as text
+    SET_DYSON_CRED,   // the credential waits in _dysonAdd
 #endif
   };
   struct FanReq {
@@ -253,7 +256,7 @@ private:
   std::atomic<bool> _nvsDirty;   // mutators mark, loop() saves
 
 #if HW_ENABLE_FAN_DYSON
-  struct DysonAdd {               // one pending ADD_DYSON, guarded by _reqMux
+  struct DysonAdd {               // one pending ADD_DYSON or SET_DYSON_CRED, guarded by _reqMux
     char serial[hw::kDysonSerialMax];
     char product[hw::kDysonProductMax];
     char cred[hw::kDysonCredMax];
@@ -278,6 +281,7 @@ private:
   void applyDysonAdd();
   void updateDysonLocate();
   bool applyDysonIp(uint8_t index, const IPAddress& ip);
+  void applyDysonCred(uint8_t index);
   void restartRecovery(uint8_t index);
 #endif
   int findFanIndex(const String& token) const;
