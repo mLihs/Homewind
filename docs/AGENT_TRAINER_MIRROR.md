@@ -336,7 +336,7 @@ logging): laptop + phone, 8 fast phone reloads, phone locked (iOS closed cleanly
 client rejected — no freeze, queues always 0; reloads dipped the largest block to 22.5 KB
 (recovers to 31.7 KB). Fix anyway (WebUI only): no frame for 45 s (`SYSTEM_STATUS` every
 30 s) drops the socket, shows "Disconnected" and reconnects.
-XIAO without PSRAM 2026-11-20 (diagnostic Basic `--trainer`, log `xiao_trainer2_20261120-081903`,
+XIAO with PSRAM off in the build 2026-11-20 (diagnostic Basic `--trainer`, log `xiao_trainer2_20261120-081903`,
 `HEAP_BENCHMARK.md`): erase, setup HR + Assioma + NEO, ~20 min ride with Zwift on the mirror
 passed functionally (no restart, ERG ok, dropped=6 at the Assioma connect); steady 54–56 KB
 free. But WebUI page loads drained internal RAM to < 1 KB (cold load, second device) and a
