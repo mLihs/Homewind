@@ -3469,6 +3469,7 @@ window.startRebootMonitoring = function (options) {
   function openAddDysonFanModal() {
     if (getFanCount() >= MAX_FANS) return;
     const container = document.createElement("div");
+    container.className = "dyson-fan-form";
     container.innerHTML = `
       <div class="hr-modal-label">Serial number</div>
       <input type="text" name="serial" class="fan-token-input fan-token-input-full" placeholder="e.g. K3G-EU-ABC1234A" maxlength="23" autocomplete="off" spellcheck="false" />
@@ -3569,6 +3570,7 @@ window.startRebootMonitoring = function (options) {
    */
   function openDysonFanModal(serial) {
     const container = document.createElement("div");
+    container.className = "dyson-fan-form";
     container.innerHTML = `
       <p class="modal-text">Serial: ${window.escapeHtml(serial)}</p>
       <div class="hr-modal-label">New IP address</div>
