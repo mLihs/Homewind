@@ -116,8 +116,13 @@
 #ifndef HW_ENABLE_FAN_SETUP
 #define HW_ENABLE_FAN_SETUP 1
 #endif
-#if HW_ENABLE_FAN_SETUP && !(HW_ENABLE_WEB && HW_ENABLE_WIFI && HW_ENABLE_FANS && HW_ENABLE_NVS)
-#error "HW_ENABLE_FAN_SETUP requires HW_ENABLE_WEB, HW_ENABLE_WIFI, HW_ENABLE_FANS and HW_ENABLE_NVS"
+#if HW_ENABLE_FAN_SETUP && !(HW_ENABLE_WEB && HW_ENABLE_WIFI && HW_ENABLE_FANS && HW_ENABLE_NVS && HW_ENABLE_FAN_DYSON)
+#error "HW_ENABLE_FAN_SETUP requires HW_ENABLE_WEB, HW_ENABLE_WIFI, HW_ENABLE_FANS, HW_ENABLE_NVS and HW_ENABLE_FAN_DYSON"
+#endif
+// Test builds only (tools/build.sh --save-stop N): Save in the fan setup mode restarts
+// right after NVS write N (1 fan_type, 2 fan blob, 3 fan_names) like a power cut.
+#ifndef HW_DIAG_FAN_SAVE_STOP
+#define HW_DIAG_FAN_SAVE_STOP 0
 #endif
 // Setup mode ends without saving after this long without a request from the session.
 #ifndef HW_FAN_SETUP_IDLE_MS

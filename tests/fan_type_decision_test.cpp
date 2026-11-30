@@ -1,8 +1,9 @@
-// Host test for src/core/FanTypeDecision.h and src/core/DysonFanBlob.h.
+// Host test for src/core/FanTypeDecision.h, src/core/DysonFanBlob.h and src/core/FanNamesBlob.h.
 // c++ -std=c++17 -Wall -Wextra -Werror -IHomewind/src/core \
 //   Homewind/tests/fan_type_decision_test.cpp Homewind/src/core/Crc16.cpp -o <out> && <out>
 
 #include "DysonFanBlob.h"
+#include "FanNamesBlob.h"
 #include "FanTypeDecision.h"
 
 #include <cstdio>
@@ -88,9 +89,45 @@ static void testDysonBlob() {
   CHECK(validate(z) == DysonFanLoad::OK);  // all slots free is valid
 }
 
+static void testFanNamesBlob() {
+  FanNamesData d;
+  memset(&d, 0, sizeof(d));
+  fanNamesKey(d.fans[0].key, "0123456789abcdef0123456789abcdef", true);
+  CHECK(strcmp(d.fans[0].key, "01234567") == 0);  // Xiaomi: the fan id, not the token
+  strcpy(d.fans[0].did, "123456789");
+  strcpy(d.fans[0].name, "Wohnzimmer");
+  fanNamesKey(d.fans[1].key, "K3G-EU-ABC1234A", false);
+  strcpy(d.fans[1].name, "Bedroom");
+  fanNamesSeal(d);
+  const uint8_t* raw = reinterpret_cast<const uint8_t*>(&d);
+  CHECK(fanNamesValid(raw, sizeof(d)));
+  CHECK(!fanNamesValid(raw, sizeof(d) - 1));
+
+  // An entry counts only for the fan whose key it holds.
+  CHECK(fanNamesFor(d, 0, "01234567") == &d.fans[0]);
+  CHECK(fanNamesFor(d, 1, "k3g-eu-abc1234a") == &d.fans[1]);
+  CHECK(fanNamesFor(d, 0, "76543210") == nullptr);
+  CHECK(fanNamesFor(d, 1, "01234567") == nullptr);
+  CHECK(fanNamesFor(d, 2, "") == nullptr);
+  CHECK(fanNamesFor(d, 4, "01234567") == nullptr);
+
+  FanNamesData bad = d;
+  bad.fans[2].name[0] = 'x';
+  CHECK(!fanNamesValid(reinterpret_cast<const uint8_t*>(&bad), sizeof(bad)));  // CRC
+  bad = d;
+  memset(bad.fans[3].name, 'x', sizeof(bad.fans[3].name));
+  fanNamesSeal(bad);
+  CHECK(!fanNamesValid(reinterpret_cast<const uint8_t*>(&bad), sizeof(bad)));  // no NUL
+  bad = d;
+  bad.version = 2;
+  bad.crc16 = Crc16::calcCRC16(reinterpret_cast<const uint8_t*>(&bad), sizeof(bad) - sizeof(bad.crc16));
+  CHECK(!fanNamesValid(reinterpret_cast<const uint8_t*>(&bad), sizeof(bad)));  // version
+}
+
 int main() {
   testFanTypeResolve();
   testDysonBlob();
+  testFanNamesBlob();
   if (g_failures) {
     std::printf("fan_type_decision_test: %d failure(s)\n", g_failures);
     return 1;

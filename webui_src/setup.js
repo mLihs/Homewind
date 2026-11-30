@@ -24,6 +24,7 @@
     busy: "Homewind is still busy with the last step.",
     not_ready: "Homewind is not ready for this step yet. Try again in a moment.",
     network: "No connection to Homewind.",
+    ending: "The fan setup is ending already.",
   };
   const BADGE = { new: "New", replaced: "Replaced", updated: "Updated" };
   // Dyson markets; the Dyson login needs the country of the account
@@ -554,15 +555,28 @@
   }
 
   // ---- Save, cancel, end ----
-  $("btn-save").onclick = async () => {
+  async function saveSetup() {
     const r = await post("/setup/save");
-    if (r.ok) return;
+    if (r.ok) {
+      restarting("Homewind saves the fans and restarts.");
+      setTimeout(back, 8000);
+      return;
+    }
     modal({
       title: "Not Saved",
       icon: "--icon-error-svg-data",
-      body: `<div class="error-modal"><p class="modal-text-muted">${r.status === 501
-        ? "Saving comes with the next firmware step. Your changes stay a draft." : esc(errorText(r))}</p></div>`,
+      body: `<div class="error-modal"><p class="modal-text-muted">${esc(errorText(r))}</p></div>`,
       buttons: [{ label: "Close", click: closeModal }],
+    });
+  }
+
+  $("btn-save").onclick = () => {
+    const noIp = S.draft.type === "dyson" && S.draft.slots.some((s) => s.ip === "" && s.status !== "free" && s.status !== "removed");
+    modal({
+      title: "Save Fans?",
+      body: `<div class="modal-content-wrapper"><p class="modal-text">Homewind stores the fans and restarts. Fans and sensors come back on.` +
+        `${noIp ? " Homewind looks up the IP of fans without one after the restart." : ""}</p></div>`,
+      buttons: [{ label: "Back", click: closeModal }, { label: "Save", cls: "btn-cta", click: saveSetup }],
     });
   };
 

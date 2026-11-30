@@ -111,10 +111,17 @@ public:
     char model[24];   // Xiaomi
     char serial[24];  // Dyson
     char product[8];  // Dyson
+    char name[33];    // from fan_names, empty when unknown
+    char did[24];     // Xiaomi device id from fan_names
   };
-  /** Reads fan_type and the matching blob without a driver and without writing (no migration).
-   *  Fills out[MAX_FANS] and returns the type (hw::kFanType*). */
+  /** Reads fan_type, the matching blob and fan_names without a driver and without writing
+   *  (no migration). Fills out[MAX_FANS] and returns the type (hw::kFanType*). */
   static uint8_t readStoredFans(StoredFan* out);
+#if HW_ENABLE_FAN_SETUP
+  /** Fan setup Save (loop task, no driver running): fan_type if not set yet, then the blob of
+   *  `type` (fans[MAX_FANS], unused entries free their slot), then fan_names. */
+  static bool writeSetupFans(uint8_t type, const StoredFan* fans);
+#endif
   void stopForMaintenance();      // non-blocking, one-way until reboot
   void discardQueue();            // maintenance ACK/FAILED
   bool isStoppedForMaintenance() const { return _maintenanceStopped; }
@@ -162,6 +169,7 @@ private:
   static constexpr const char* NVS_NAMESPACE = "homewind";
   static constexpr const char* NVS_KEY_DATA = "fans_data";
   static constexpr const char* NVS_KEY_TYPE = "fan_type";
+  static constexpr const char* NVS_KEY_NAMES = "fan_names";
 #if HW_ENABLE_FAN_DYSON
   static constexpr const char* NVS_KEY_DYSON = "fans_dys";
   static_assert(MAX_FANS == hw::kDysonNvsSlots, "fans_dys slots must match FanController");

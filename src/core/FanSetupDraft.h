@@ -2,9 +2,9 @@
  * @file FanSetupDraft.h
  * @brief Fan slots of the fan setup mode as a draft in RAM
  *
- * Holds the stored fans and the changes of the session until Save (U6). Nothing
- * here touches the NVS except begin(), which only reads. The snapshot carries the
- * secret length, never the secret.
+ * Holds the stored fans and the changes of the session until Save. Only begin()
+ * (reads) and save() touch the NVS, both from the loop task. The snapshot carries
+ * the secret length, never the secret.
  */
 
 #ifndef HOMEWIND_FAN_SETUP_DRAFT_H
@@ -24,6 +24,11 @@ enum Result { OK, BAD_INPUT, NOT_FOUND, FULL, IN_OTHER_SLOT, UNSUPPORTED, NOT_RE
 /** Loop task, setup mode: reads the stored fans on the first call. rtcType is the type chosen
  *  before the mode; it counts only while the NVS has none. */
 void begin(uint8_t rtcType);
+/** The stored fans are read. */
+bool ready();
+/** Loop task, after the login task ended: writes the draft to the NVS when it differs from the
+ *  stored fans (FanController::writeSetupFans). False on a write error. */
+bool save();
 /** Loop task, before the restart: zeroes and frees the draft. */
 void wipe();
 

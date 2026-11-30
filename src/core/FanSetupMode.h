@@ -60,6 +60,9 @@ uint32_t idleLeftMs();
 /** Setup mode: end without saving (restart into normal mode). */
 void requestExit();
 
+/** Setup mode: end with saving the draft; false once the mode is ending anyway. */
+bool requestSave();
+
 /** Setup mode, loop task: starts the login task, timeouts and exit (wipes the login secrets first). */
 void loop(bool staOnline, bool apActive);
 

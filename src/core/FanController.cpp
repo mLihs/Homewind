@@ -12,6 +12,7 @@
 #include "../core/HeapDiagnostics.h"
 #include "../core/Crc16.h"
 #include "../core/FanTypeDecision.h"
+#include "../core/FanNamesBlob.h"
 #include "../core/TextUtil.h"
 #include "../core/SystemState.h"
 #include "MaintenanceMode.h"
@@ -606,11 +607,27 @@ FanDriverType FanController::resolveFanType() {
   Preferences prefs;
   bool hasKey = false;
   uint8_t stored = hw::kFanTypeNone;
+  bool otherBlob = false;
   if (prefs.begin(NVS_NAMESPACE, true)) {
     hasKey = prefs.isKey(NVS_KEY_TYPE);
     if (hasKey) stored = prefs.getUChar(NVS_KEY_TYPE, hw::kFanTypeNone);
+#if HW_ENABLE_FAN_DYSON
+    if (hasKey && hw::fanTypeValid(stored)) {
+      otherBlob = prefs.isKey(stored == hw::kFanTypeXiaomi ? NVS_KEY_DYSON : NVS_KEY_DATA);
+    }
+#endif
     prefs.end();
   }
+#if HW_ENABLE_FAN_DYSON
+  // A blob of the other manufacturer is a leftover (never written next to a valid type).
+  if (otherBlob && prefs.begin(NVS_NAMESPACE, false)) {
+    prefs.remove(stored == hw::kFanTypeXiaomi ? NVS_KEY_DYSON : NVS_KEY_DATA);
+    prefs.end();
+    HW_DEBUG_PRINTLN("[Fans] Removed fan blob of the other manufacturer");
+  }
+#else
+  (void)otherBlob;
+#endif
   const bool xiaomiFans = !hasKey && loadFansFromNVS() && _fanCount > 0;
   bool persist = false;
   const uint8_t type = hw::fanTypeResolve(hasKey, stored, xiaomiFans, persist);
@@ -641,7 +658,7 @@ bool FanController::eraseFanStorage(uint8_t newType) {
   if (!prefs.begin(NVS_NAMESPACE, false)) return false;
   // fan_type last: a failed blob erase must not leave fans behind a fresh type choice.
   bool ok = true;
-  for (const char* key : {NVS_KEY_DATA, NVS_KEY_DYSON}) {
+  for (const char* key : {NVS_KEY_DATA, NVS_KEY_DYSON, NVS_KEY_NAMES}) {
     if (prefs.isKey(key) && !prefs.remove(key)) {
       ok = false;
       break;
@@ -739,6 +756,10 @@ uint8_t FanController::readStoredFans(StoredFan* out) {
                        prefs.getBytes(NVS_KEY_DYSON, &d, sizeof(d)) == sizeof(d) &&
                        hw::dysonFanValidate(reinterpret_cast<const uint8_t*>(&d), sizeof(d)) == hw::DysonFanLoad::OK;
 #endif
+  hw::FanNamesData n;
+  const bool namesOk = prefs.getBytesLength(NVS_KEY_NAMES) == sizeof(n) &&
+                       prefs.getBytes(NVS_KEY_NAMES, &n, sizeof(n)) == sizeof(n) &&
+                       hw::fanNamesValid(reinterpret_cast<const uint8_t*>(&n), sizeof(n));
   prefs.end();
 
   bool xiaomiFans = false;
@@ -782,8 +803,128 @@ uint8_t FanController::readStoredFans(StoredFan* out) {
   memset(&d, 0, sizeof(d));
 #endif
   memset(&x, 0, sizeof(x));
+  for (uint8_t i = 0; namesOk && i < MAX_FANS; ++i) {
+    StoredFan& f = out[i];
+    if (!f.used) continue;
+    char key[hw::kFanKeyMax];
+    const bool xiaomi = type == hw::kFanTypeXiaomi;
+    hw::fanNamesKey(key, xiaomi ? f.secret : f.serial, xiaomi);
+    const hw::FanNamesEntry* e = hw::fanNamesFor(n, i, key);
+    if (!e) continue;
+    strlcpy(f.name, e->name, sizeof(f.name));
+    strlcpy(f.did, e->did, sizeof(f.did));
+  }
   return type;
 }
+
+#if HW_ENABLE_FAN_SETUP
+namespace {
+void parseIp(const char* s, uint8_t out[4]) {
+  IPAddress ip(0, 0, 0, 0);
+  if (s && s[0] && !ip.fromString(s)) ip = IPAddress(0, 0, 0, 0);
+  for (uint8_t k = 0; k < 4; ++k) out[k] = ip[k];
+}
+
+// Test builds: a power cut right after NVS write `step`.
+void saveStop(uint8_t step) {
+#if HW_DIAG_FAN_SAVE_STOP
+  if (step == HW_DIAG_FAN_SAVE_STOP) {
+    HW_ERROR_PRINTF("[FanSetup] Test stop after save step %u\n", step);
+    esp_restart();
+  }
+#else
+  (void)step;
+#endif
+}
+}  // namespace
+
+// Order (concept U6): fan_type first, so a cut before the blob leaves a type with the old or no
+// fans, never a new blob that FanTypeDecision ignores. fan_names last; a stale entry is ignored
+// by its key.
+bool FanController::writeSetupFans(uint8_t type, const StoredFan* fans) {
+  if (!hw::fanTypeValid(type) || !fans) return false;
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+  bool ok = true;
+  if (prefs.getUChar(NVS_KEY_TYPE, hw::kFanTypeNone) != type) {
+    ok = prefs.putUChar(NVS_KEY_TYPE, type) == 1;
+    saveStop(1);
+  }
+
+  if (ok && type == hw::kFanTypeXiaomi) {
+    NVSFanData old;
+    const bool oldOk = prefs.getBytesLength(NVS_KEY_DATA) == sizeof(old) &&
+                       prefs.getBytes(NVS_KEY_DATA, &old, sizeof(old)) == sizeof(old) &&
+                       old.crc16 == Crc16::calcCRC16(reinterpret_cast<const uint8_t*>(&old),
+                                                     sizeof(old) - sizeof(old.crc16));
+    NVSFanData data;
+    memset(&data, 0, sizeof(data));
+    data.version = NVS_DATA_VERSION;
+    data.postConnectSpeed = oldOk ? old.postConnectSpeed : HW_FAN_POST_CONNECT_SPEED;
+    data.handshakeTtlS = oldOk && old.version >= 3 ? old.handshakeTtlS : HW_FAN_HANDSHAKE_TTL_S;
+    memset(&old, 0, sizeof(old));
+    for (uint8_t i = 0; i < MAX_FANS; ++i) {
+      const StoredFan& f = fans[i];
+      if (!f.used) continue;
+      NVSFanEntry& e = data.fans[i];
+      strlcpy(e.token, f.secret, sizeof(e.token));
+      parseIp(f.ip, e.ip);
+      strlcpy(e.model, f.model, sizeof(e.model));
+      e.enabled = f.enabled ? 1 : 0;
+      e.used = 1;
+      data.fanCount++;
+    }
+    data.crc16 = Crc16::calcCRC16(reinterpret_cast<uint8_t*>(&data), sizeof(data) - sizeof(data.crc16));
+    ok = prefs.putBytes(NVS_KEY_DATA, &data, sizeof(data)) == sizeof(data);
+    memset(&data, 0, sizeof(data));
+  } else if (ok) {
+    hw::DysonFanNvsData old;
+    const bool oldOk = prefs.getBytesLength(NVS_KEY_DYSON) == sizeof(old) &&
+                       prefs.getBytes(NVS_KEY_DYSON, &old, sizeof(old)) == sizeof(old) &&
+                       hw::dysonFanValidate(reinterpret_cast<const uint8_t*>(&old), sizeof(old)) ==
+                           hw::DysonFanLoad::OK;
+    hw::DysonFanNvsData data;
+    memset(&data, 0, sizeof(data));
+    data.postConnectSpeed = oldOk ? old.postConnectSpeed : HW_FAN_POST_CONNECT_SPEED;
+    memset(&old, 0, sizeof(old));
+    for (uint8_t i = 0; i < MAX_FANS; ++i) {
+      const StoredFan& f = fans[i];
+      if (!f.used) continue;
+      hw::DysonFanNvsEntry& e = data.fans[i];
+      strlcpy(e.serial, f.serial, sizeof(e.serial));
+      strlcpy(e.product, f.product, sizeof(e.product));
+      strlcpy(e.cred, f.secret, sizeof(e.cred));
+      parseIp(f.ip, e.ip);
+      e.enabled = f.enabled ? 1 : 0;
+      e.used = 1;
+    }
+    hw::dysonFanSeal(data);
+    ok = hw::dysonFanValidate(reinterpret_cast<const uint8_t*>(&data), sizeof(data)) == hw::DysonFanLoad::OK &&
+         prefs.putBytes(NVS_KEY_DYSON, &data, sizeof(data)) == sizeof(data);
+    memset(&data, 0, sizeof(data));
+  }
+  if (ok) saveStop(2);
+
+  if (ok) {
+    hw::FanNamesData names;
+    memset(&names, 0, sizeof(names));
+    for (uint8_t i = 0; i < MAX_FANS; ++i) {
+      const StoredFan& f = fans[i];
+      if (!f.used) continue;
+      hw::FanNamesEntry& e = names.fans[i];
+      const bool xiaomi = type == hw::kFanTypeXiaomi;
+      hw::fanNamesKey(e.key, xiaomi ? f.secret : f.serial, xiaomi);
+      strlcpy(e.did, xiaomi ? f.did : "", sizeof(e.did));
+      strlcpy(e.name, f.name, sizeof(e.name));
+    }
+    hw::fanNamesSeal(names);
+    ok = prefs.putBytes(NVS_KEY_NAMES, &names, sizeof(names)) == sizeof(names);
+    if (ok) saveStop(3);
+  }
+  prefs.end();
+  return ok;
+}
+#endif
 
 bool FanController::saveFansToNVS() {
 #if HW_ENABLE_FAN_DYSON
@@ -1048,7 +1189,9 @@ void FanController::updateDysonLocate() {
     return;
   }
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
-    if (!_autoRecoveryExhausted[i] || _locateDone[i] || !_fans[i].used || !_fans[i].enabled) continue;
+    // No IP yet (the fan setup mode gets none from the Dyson cloud): look it up at once.
+    const bool noIp = _fans[i].ip == IPAddress(0, 0, 0, 0) && SystemState::isStationOnline();
+    if ((!_autoRecoveryExhausted[i] && !noIp) || _locateDone[i] || !_fans[i].used || !_fans[i].enabled) continue;
     FanSlotView info;
     if (!FanBus::slot(i, info) || info.lastError == FanErr::AUTH) continue;
     if (!DysonLocator::start(_fans[i].token)) return;

@@ -265,17 +265,62 @@ void begin(uint8_t rtcType) {
     f.enabled = s.enabled;
     copyField(f.secret, sizeof(f.secret), s.secret);
     copyField(f.ip, sizeof(f.ip), s.ip);
+    copyName(f.name, s.name);
     if (d->type == hw::kFanTypeDyson) {
       copyField(f.id, sizeof(f.id), s.serial);
       copyField(f.product, sizeof(f.product), s.product);
     } else {
       copyField(f.model, sizeof(f.model), s.model);
+      copyField(f.id, sizeof(f.id), s.did);
     }
     d->slots[k].cur = f;
   }
   secureZero(stored, sizeof(stored));
   Lock l;
   s_draft = d;
+}
+
+bool ready() {
+  if (!s_lock) return false;
+  Lock l;
+  return s_draft != nullptr;
+}
+
+bool save() {
+  if (!s_lock) return false;
+  FanController::StoredFan out[kSlots];
+  memset(out, 0, sizeof(out));
+  uint8_t type;
+  bool changed = false;
+  {
+    Lock l;
+    if (!s_draft) return false;
+    type = s_draft->type;
+    for (uint8_t k = 0; k < kSlots; ++k) {
+      const Slot& s = s_draft->slots[k];
+      const char* st = status(s, type);
+      changed |= strcmp(st, "stored") != 0 && strcmp(st, "free") != 0;
+      const Fan& f = s.cur;
+      if (!f.used) continue;
+      FanController::StoredFan& o = out[k];
+      o.used = true;
+      o.enabled = f.enabled;
+      copyField(o.secret, sizeof(o.secret), f.secret);
+      copyField(o.ip, sizeof(o.ip), f.ip);
+      copyField(o.name, sizeof(o.name), f.name[0] ? f.name : f.model);
+      if (type == hw::kFanTypeDyson) {
+        copyField(o.serial, sizeof(o.serial), f.id);
+        copyField(o.product, sizeof(o.product), f.product);
+      } else {
+        copyField(o.model, sizeof(o.model), f.model);
+        copyField(o.did, sizeof(o.did), f.id);
+      }
+    }
+  }
+  // Written outside the lock: a web handler waits at most for the copy above.
+  const bool ok = !changed || FanController::writeSetupFans(type, out);
+  secureZero(out, sizeof(out));
+  return ok;
 }
 
 void wipe() {

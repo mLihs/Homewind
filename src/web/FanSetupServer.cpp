@@ -283,7 +283,20 @@ void handleDraftManual(AsyncWebServerRequest* request) {
 
 void handleSave(AsyncWebServerRequest* request) {
   if (!admitSession(request)) return;
-  sendJson(request, 501, "{\"ok\":false,\"error\":\"not_implemented\"}");
+  if (!FanSetupDraft::ready()) {
+    sendJson(request, 503, "{\"ok\":false,\"error\":\"not_ready\"}");
+    return;
+  }
+  if (FanSetupLogin::busy()) {
+    sendJson(request, 409, "{\"ok\":false,\"error\":\"busy\"}");
+    return;
+  }
+  // loop() writes after the login task has ended, then restarts into normal mode.
+  if (!FanSetupMode::requestSave()) {
+    sendJson(request, 409, "{\"ok\":false,\"error\":\"ending\"}");
+    return;
+  }
+  sendJson(request, 202, "{\"ok\":true,\"job\":\"save\"}");
 }
 
 // No session needed: writes nothing and ends in normal mode.

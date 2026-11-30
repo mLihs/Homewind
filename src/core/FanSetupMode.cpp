@@ -42,6 +42,8 @@ uint8_t s_session[16];
 std::atomic<bool> s_sessionOpen{false};
 std::atomic<bool> s_enterRequested{false};
 std::atomic<bool> s_exitRequested{false};
+std::atomic<bool> s_saveRequested{false};
+std::atomic<bool> s_ending{false};
 std::atomic<uint32_t> s_lastActivityMs{0};
 uint32_t s_lastStaMs = 0;
 
@@ -170,6 +172,12 @@ void requestExit() {
   s_exitRequested = true;
 }
 
+// Set, then check (loop() does the reverse): either loop() sees the request or this sees the end.
+bool requestSave() {
+  s_saveRequested = true;
+  return !s_ending;
+}
+
 void loop(bool staOnline, bool apActive) {
   if (!s_active) return;
   // Without BLE and fans nothing in loop() blocks. The login task on this core can inherit a
@@ -182,7 +190,9 @@ void loop(bool staOnline, bool apActive) {
   // A QR code waiting for the phone or a running region scan is no idle session.
   if (FanSetupLogin::busy()) noteActivity();
   const char* why = nullptr;
-  if (s_exitRequested) {
+  if (s_saveRequested) {
+    why = "save";
+  } else if (s_exitRequested) {
     why = "cancel";
   } else if (apActive) {
     why = "access point";
@@ -191,16 +201,23 @@ void loop(bool staOnline, bool apActive) {
   } else if (idleLeftMs() == 0) {
     why = "idle";
   }
-  static bool s_ending = false;
+  static bool s_saving = false;
+  static bool s_done = false;
   if (!why && !s_ending) return;
   if (!s_ending) {
     s_ending = true;
+    s_saving = s_saveRequested;
+    if (s_saving) why = "save";
     HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
   }
-  if (FanSetupLogin::shutdown()) {
-    FanSetupDraft::wipe();
-    MaintenanceMode::requestRestart();
+  // NVS writes only once the login task (PSRAM stack) is gone.
+  if (s_done || !FanSetupLogin::shutdown()) return;
+  s_done = true;
+  if (s_saving && !FanSetupDraft::save()) {
+    HW_ERROR_PRINTLN("[FanSetup] Save failed");
   }
+  FanSetupDraft::wipe();
+  MaintenanceMode::requestRestart();
 }
 
 }  // namespace FanSetupMode
