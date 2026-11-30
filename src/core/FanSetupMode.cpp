@@ -1,0 +1,177 @@
+/**
+ * @file FanSetupMode.cpp
+ * @brief Fan setup mode lifecycle
+ */
+
+#include "FanSetupMode.h"
+#include "../app/Config.h"
+
+#if HW_ENABLE_FAN_SETUP
+
+#include <Arduino.h>
+#include <atomic>
+#include <string.h>
+#include <esp_random.h>
+#include <esp_system.h>
+#include "Crc16.h"
+#include "DebugLog.h"
+#include "MaintenanceMode.h"
+
+namespace FanSetupMode {
+namespace {
+
+struct BootRequest {
+  uint32_t magic;
+  uint8_t token[16];
+  uint16_t crc;
+  uint16_t pad;
+};
+constexpr uint32_t kRequestMagic = 0x48574653;  // "HWFS"
+
+RTC_NOINIT_ATTR BootRequest s_rtcRequest;
+
+bool s_active = false;
+uint8_t s_token[16];
+std::atomic<bool> s_tokenValid{false};
+uint8_t s_session[16];
+std::atomic<bool> s_sessionOpen{false};
+std::atomic<bool> s_enterRequested{false};
+std::atomic<bool> s_exitRequested{false};
+std::atomic<uint32_t> s_lastActivityMs{0};
+uint32_t s_lastStaMs = 0;
+
+uint16_t requestCrc(const BootRequest& r) {
+  uint8_t buf[sizeof(r.magic) + sizeof(r.token)];
+  memcpy(buf, &r.magic, sizeof(r.magic));
+  memcpy(buf + sizeof(r.magic), r.token, sizeof(r.token));
+  return Crc16::calcCRC16(buf, sizeof(buf));
+}
+
+void toHex(const uint8_t* in, size_t n, char* out) {
+  static const char kHex[] = "0123456789abcdef";
+  for (size_t i = 0; i < n; ++i) {
+    out[2 * i] = kHex[in[i] >> 4];
+    out[2 * i + 1] = kHex[in[i] & 0x0f];
+  }
+  out[2 * n] = '\0';
+}
+
+int hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+// Constant time over the full length; false on any malformed input.
+bool hexEquals(const char* hex, const uint8_t* bytes, size_t n) {
+  if (!hex || strnlen(hex, 2 * n + 1) != 2 * n) return false;
+  uint8_t diff = 0;
+  bool valid = true;
+  for (size_t i = 0; i < n; ++i) {
+    const int hi = hexNibble(hex[2 * i]);
+    const int lo = hexNibble(hex[2 * i + 1]);
+    valid &= hi >= 0 && lo >= 0;
+    diff |= static_cast<uint8_t>(((hi << 4) | lo) ^ bytes[i]);
+  }
+  return valid && diff == 0;
+}
+
+}  // namespace
+
+void captureBoot() {
+  // Only a software restart carries the request; a panic or power cycle boots normally.
+  if (esp_reset_reason() == ESP_RST_SW && s_rtcRequest.magic == kRequestMagic &&
+      s_rtcRequest.crc == requestCrc(s_rtcRequest)) {
+    memcpy(s_token, s_rtcRequest.token, sizeof(s_token));
+    s_tokenValid = true;
+    s_active = true;
+    s_lastActivityMs = millis();
+    HW_DEBUG_PRINTLN("[FanSetup] Boot into fan setup mode");
+  }
+  memset(&s_rtcRequest, 0, sizeof(s_rtcRequest));
+}
+
+bool active() {
+  return s_active;
+}
+
+bool arm(char* tokenHex, size_t len) {
+  if (s_active || !tokenHex || len < kTokenHexLen + 1) return false;
+  BootRequest r = {};
+  r.magic = kRequestMagic;
+  esp_fill_random(r.token, sizeof(r.token));
+  r.crc = requestCrc(r);
+  s_rtcRequest = r;
+  toHex(r.token, sizeof(r.token), tokenHex);
+  memset(&r, 0, sizeof(r));
+  return true;
+}
+
+void disarm() {
+  memset(&s_rtcRequest, 0, sizeof(s_rtcRequest));
+}
+
+bool requestEnter() {
+  return !s_active && !s_enterRequested.exchange(true);
+}
+
+bool enterPending() {
+  return s_enterRequested;
+}
+
+bool openSession(const char* tokenHex, char* sessionHex, size_t len) {
+  if (!s_active || !sessionHex || len < kSessionHexLen + 1) return false;
+  if (!s_tokenValid || !hexEquals(tokenHex, s_token, sizeof(s_token))) return false;
+  s_tokenValid = false;
+  memset(s_token, 0, sizeof(s_token));
+  esp_fill_random(s_session, sizeof(s_session));
+  toHex(s_session, sizeof(s_session), sessionHex);
+  s_sessionOpen = true;
+  s_lastActivityMs = millis();
+  return true;
+}
+
+bool sessionMatches(const char* sessionHex) {
+  return s_sessionOpen && hexEquals(sessionHex, s_session, sizeof(s_session));
+}
+
+void noteActivity() {
+  s_lastActivityMs = millis();
+}
+
+uint32_t idleLeftMs() {
+  const uint32_t idle = millis() - s_lastActivityMs;
+  return idle >= HW_FAN_SETUP_IDLE_MS ? 0 : HW_FAN_SETUP_IDLE_MS - idle;
+}
+
+void requestExit() {
+  s_exitRequested = true;
+}
+
+void loop(bool staOnline, bool apActive) {
+  if (!s_active) return;
+  const uint32_t now = millis();
+  if (staOnline) s_lastStaMs = now;
+  const char* why = nullptr;
+  if (s_exitRequested) {
+    why = "cancel";
+  } else if (apActive) {
+    why = "access point";
+  } else if (!staOnline && now - s_lastStaMs >= HW_FAN_SETUP_WIFI_MS) {
+    why = "no WiFi";
+  } else if (idleLeftMs() == 0) {
+    why = "idle";
+  }
+  if (!why) return;
+  static bool s_logged = false;
+  if (!s_logged) {
+    s_logged = true;
+    HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
+  }
+  MaintenanceMode::requestRestart();
+}
+
+}  // namespace FanSetupMode
+
+#endif  // HW_ENABLE_FAN_SETUP

@@ -12,6 +12,7 @@
 #include "../core/DeviceIdentity.h"
 #include "../core/SystemState.h"
 #include "../core/MaintenanceMode.h"
+#include "../core/FanSetupMode.h"
 #include "../app/BuildInfo.h"
 #include <new>  // For placement-new
 #include <WiFi.h>
@@ -271,7 +272,11 @@ void WiFiServiceWML::setupCallbacks() {
   });
   
   // /wml/reset, /wml/factoryreset and /wml/submit: 409 during maintenance (OTA, factory reset)
+  // and in the fan setup mode
   portal->onActionAllowed([]() {
+#if HW_ENABLE_FAN_SETUP
+    if (FanSetupMode::active()) return false;
+#endif
     return !MaintenanceMode::isActive();
   });
 }

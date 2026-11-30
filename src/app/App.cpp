@@ -13,9 +13,7 @@
 #include "../core/DebugLog.h"
 #include "../core/HeapDiagnostics.h"
 #include "../core/MaintenanceMode.h"
-#if HW_DIAG_NO_BLE
-#include <esp_heap_caps.h>
-#endif
+#include "../core/FanSetupMode.h"
 
 #if HW_ENABLE_SERIAL_COMMANDS
 #include <esp_heap_caps.h>
@@ -75,6 +73,10 @@
 
 #if HOMEWIND_ENABLE_API_SETTINGS
 #include "../web/ApiSettings.h"
+#endif
+
+#if HW_ENABLE_FAN_SETUP
+#include "../web/FanSetupServer.h"
 #endif
 
 #if HW_ENABLE_DISPLAY
@@ -171,6 +173,47 @@ BLERelayManager* g_bleRelayManager = nullptr;
 // g_displayManager defined in DisplayManager.cpp
 #endif
 
+// This boot runs the fan setup path: no BLE, fans, HR adapter, OTA or WebSocket.
+static bool fanSetupBoot() {
+#if HW_ENABLE_FAN_SETUP
+  return FanSetupMode::active();
+#else
+  return false;
+#endif
+}
+
+#if HW_ENABLE_FAN_SETUP
+// Fans get OFF before the restart; nothing switches them on in setup mode.
+static constexpr uint32_t kFanSetupOffGraceMs = 1500;
+
+static void runFanSetupEntry() {
+  static uint32_t s_offSentMs = 0;
+  static bool s_offSent = false;
+  if (MaintenanceMode::admissionClosed()) {
+    FanSetupMode::disarm();  // maintenance owns the reboot now
+    return;
+  }
+  if (!s_offSent) {
+    s_offSent = true;
+    s_offSentMs = millis();
+#if HW_ENABLE_FANS
+#if HW_ENABLE_BLE
+    if (g_fanHrAdapter) g_fanHrAdapter->stop();
+#endif
+    if (g_fanController) {
+      for (uint8_t i = 0; i < FanController::MAX_FANS; ++i) {
+        if (g_fanController->isUsed(i)) g_fanController->enqueueSetPower(i, false);
+      }
+    }
+#endif
+    return;
+  }
+  if (millis() - s_offSentMs >= kFanSetupOffGraceMs) {
+    MaintenanceMode::requestRestart();
+  }
+}
+#endif
+
 // Maintenance hooks (run from MaintenanceMode::loop() on the loop task)
 #if HW_ENABLE_NVS
 static bool clearSettingsForFactoryReset() {
@@ -246,6 +289,9 @@ bool App::begin() {
 #endif
   
   MaintenanceMode::captureBootReport();
+#if HW_ENABLE_FAN_SETUP
+  FanSetupMode::captureBoot();
+#endif
 #if HW_ENABLE_NVS
   bool (*clearSettings)() = clearSettingsForFactoryReset;
 #else
@@ -317,18 +363,6 @@ void App::loop() {
     }
 #endif
     HeapDiagnostics::hwHeapDiagRuntimeTick(&status);
-  }
-#endif
-
-#if HW_DIAG_NO_BLE
-  static uint32_t s_diagHeapMs = 0;
-  if (millis() - s_diagHeapMs >= 10000) {
-    s_diagHeapMs = millis();
-    Serial.printf("[diag] t=%lu free=%u largest=%u minEver=%u dma=%u\n", static_cast<unsigned long>(s_diagHeapMs / 1000),
-                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
-                  static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
-                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA)));
   }
 #endif
 }
@@ -593,13 +627,13 @@ void App::advanceBootPhase() {
         HeapDiagnostics::hwHeapDiagCaptureReady();
 #endif
         
-#if HW_ENABLE_BLE && HW_BLE_PREINIT_NIMBLE_STACK && !HW_DIAG_NO_BLE
+#if HW_ENABLE_BLE && HW_BLE_PREINIT_NIMBLE_STACK
         // Two-phase BLE init experiment:
         // Pre-initialize ONLY the NimBLE stack early (minimal), start full server later in initBLE().
         // NOTE: This is intentionally done at PH_RUNNING entry even if STA is not yet online
         // (WML may still be connecting). Goal: place large NimBLE allocations early for better heap locality.
         static bool s_nimbleStackPreinited = false;
-        if (!s_nimbleStackPreinited) {
+        if (!s_nimbleStackPreinited && !fanSetupBoot()) {
           s_nimbleStackPreinited = true;
 #if HW_WIFI_BACKEND_WML
           HW_DEBUG_PRINTF("[App] Pre-initializing NimBLE stack (two-phase BLE init, STA online=%d)...\n",
@@ -807,6 +841,15 @@ void App::initWeb() {
 #endif
     
     // Register API routes if available
+#if HW_ENABLE_FAN_SETUP
+    if (fanSetupBoot()) {
+      FanSetupServer::registerRoutes(webServer->getServer());
+#if HOMEWIND_ENABLE_API_ACTIONS
+      ApiActions::registerFanSetupModeRoutes(webServer->getServer());
+#endif
+    } else
+#endif
+    {
 #if HOMEWIND_ENABLE_API_ACTIONS
     static ApiActions s_apiActions;
     s_apiActions.registerRoutes(webServer->getServer());
@@ -816,12 +859,16 @@ void App::initWeb() {
     static ApiSettings s_apiSettings;
     s_apiSettings.registerRoutes(webServer->getServer(), this->settings);
 #endif
+    }
 
     // Initialize WML WiFi backend AFTER WebServer is ready
     // (Portal needs server pointer for /wml/* routes)
 #if HW_WIFI_BACKEND_WML
     HW_DEBUG_PRINTLN("[App] Initializing WiFi (WML) with WebServer...");
     s_wifiWML.begin(webServer->getServer());
+#if HW_ENABLE_FAN_SETUP
+    if (fanSetupBoot()) FanSetupServer::registerNotFound(webServer->getServer());
+#endif
     // Update state based on WML status
     SystemState::setWiFiReady(s_wifiWML.ready());
     SystemState::setStationOnline(s_wifiWML.isSTA());
@@ -839,9 +886,9 @@ void App::initWeb() {
   }
 #endif
 
-#if HOMEWIND_ENABLE_WEBSOCKET && !HW_DIAG_NO_BLE
-  if (wsReady) {
-    return; // Already initialized
+#if HOMEWIND_ENABLE_WEBSOCKET
+  if (wsReady || fanSetupBoot()) {
+    return; // Already initialized, or never in the fan setup path
   }
   
   // WebSocket requires WebServer to be ready
@@ -881,8 +928,8 @@ void App::initBLE() {
   if (currentPhase != BootPhase::PH_RUNNING) {
     return; // Not yet ready
   }
-  if (MaintenanceMode::admissionClosed() || HW_DIAG_NO_BLE) {
-    return; // Never starts once maintenance was admitted, nor in the --no-ble test build
+  if (MaintenanceMode::admissionClosed() || fanSetupBoot()) {
+    return; // Never starts once maintenance was admitted, nor in the fan setup path
   }
   static bool s_bleBeginFailed = false;
   if (s_bleBeginFailed) {
@@ -932,8 +979,8 @@ void App::initFans() {
   if (currentPhase != BootPhase::PH_RUNNING) {
     return; // Not yet ready
   }
-  if (MaintenanceMode::admissionClosed() || HW_DIAG_NO_BLE) {
-    return; // Never starts once maintenance was admitted, nor in the --no-ble test build
+  if (MaintenanceMode::admissionClosed() || fanSetupBoot()) {
+    return; // Never starts once maintenance was admitted, nor in the fan setup path
   }
   
   HW_DEBUG_PRINTLN("[App] Initializing Fan controller (background)...");
@@ -1025,8 +1072,8 @@ void App::initOTA() {
   if (currentPhase != BootPhase::PH_RUNNING) {
     return; // Not yet ready
   }
-  if (MaintenanceMode::admissionClosed()) {
-    return; // Never starts once maintenance was admitted
+  if (MaintenanceMode::admissionClosed() || fanSetupBoot()) {
+    return; // Never starts once maintenance was admitted, nor in the fan setup path
   }
   
   HW_DEBUG_PRINTLN("[App] Initializing FirmwareUpdateManager...");
@@ -1150,6 +1197,18 @@ void App::loopSubsystems() {
 #if HOMEWIND_ENABLE_WEBSOCKET
   if (telemetry) {
     telemetry->loopFlush();
+  }
+#endif
+
+#if HW_ENABLE_FAN_SETUP
+  if (fanSetupBoot()) {
+#if HW_WIFI_BACKEND_WML
+    FanSetupMode::loop(s_wifiWML.isSTA(), s_wifiWML.isAP());
+#else
+    FanSetupMode::loop(wifi && wifi->isSTA(), wifi && wifi->isAP());
+#endif
+  } else if (FanSetupMode::enterPending()) {
+    runFanSetupEntry();
   }
 #endif
 

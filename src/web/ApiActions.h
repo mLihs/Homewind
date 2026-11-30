@@ -17,6 +17,10 @@ class ApiActions {
 public:
   ApiActions();
   void registerRoutes(void* server = nullptr);
+#if HW_ENABLE_FAN_SETUP && HOMEWIND_ENABLE_API_ACTIONS && HW_ENABLE_WEB
+  /** Fan setup mode: only system/info; everything else under /api/ answers 503. */
+  static void registerFanSetupModeRoutes(void* server);
+#endif
 
 private:
   bool routesRegistered;
@@ -42,6 +46,9 @@ private:
   static void handleFanAddDyson(AsyncWebServerRequest* request);
   static void handleFanUpdateDyson(AsyncWebServerRequest* request);
   static void handleFanInfoDyson(AsyncWebServerRequest* request);
+#endif
+#if HW_ENABLE_FAN_SETUP
+  static void handleFanSetup(AsyncWebServerRequest* request);
 #endif
   static void handleFirmwareSearch(AsyncWebServerRequest* request);
   static void handleFirmwareDownload(AsyncWebServerRequest* request);

@@ -18,6 +18,7 @@
 #include "../app/BuildInfo.h"
 #include "../core/DebugLog.h"
 #include "../core/MaintenanceMode.h"
+#include "../core/FanSetupMode.h"
 #include "WebHelpers.h"
 
 #if HOMEWIND_ENABLE_WEBSOCKET
@@ -197,6 +198,13 @@ void ApiActions::registerRoutes(void* serverPtr) {
     maintenanceGateWrapper(req, handleFanInfoDyson);
   });
 #endif
+#if HW_ENABLE_FAN_SETUP
+  // Not gated: answers 409 maintenance_active itself
+  server->on("/api/v1/action/fan/setup", HTTP_POST, [](AsyncWebServerRequest* req) {
+    if (!WebHelpers::requireHomewindHeader(req)) return;
+    handleFanSetup(req);
+  });
+#endif
   
   // Firmware actions (whitelisted for maintenance; still need X-Homewind on POST)
   server->on("/api/v1/action/firmware/search", HTTP_POST, [](AsyncWebServerRequest* req) {
@@ -293,6 +301,14 @@ void ApiActions::registerRoutes(void* serverPtr) {
   routesRegistered = true;
   HW_DEBUG_PRINTLN("[ApiActions] Routes registered");
 }
+
+#if HW_ENABLE_FAN_SETUP
+void ApiActions::registerFanSetupModeRoutes(void* serverPtr) {
+  AsyncWebServer* server = static_cast<AsyncWebServer*>(serverPtr);
+  if (!server) return;
+  server->on("/api/v1/system/info", HTTP_GET, handleSystemInfo);
+}
+#endif
 
 // Helper methods
 
@@ -1285,6 +1301,43 @@ void ApiActions::handleFanReset(AsyncWebServerRequest* request) {
 }
 #endif
 
+#if HW_ENABLE_FAN_SETUP
+void ApiActions::handleFanSetup(AsyncWebServerRequest* request) {
+  if (MaintenanceMode::admissionClosed() || FanSetupMode::enterPending()) {
+    request->send(409, "application/json", "{\"ok\":false,\"error\":\"maintenance_active\"}");
+    return;
+  }
+#if HW_ENABLE_OTA
+  if (g_firmwareUpdateManager && g_firmwareUpdateManager->isUpdating()) {
+    request->send(409, "application/json", "{\"ok\":false,\"error\":\"update_running\"}");
+    return;
+  }
+#endif
+#if HW_ENABLE_TRAINER_MIRROR
+  if (g_bleRelayManager && g_bleRelayManager->ready()) {
+    BLERelayManager::TrainerStatus s;
+    g_bleRelayManager->trainerStatus(s);
+    if (s.appConnected) {
+      request->send(409, "application/json", "{\"ok\":false,\"error\":\"app_connected\"}");
+      return;
+    }
+  }
+#endif
+  if (!FanSetupMode::requestEnter()) {
+    request->send(409, "application/json", "{\"ok\":false,\"error\":\"maintenance_active\"}");
+    return;
+  }
+  char token[FanSetupMode::kTokenHexLen + 1];
+  FanSetupMode::arm(token, sizeof(token));
+  char json[96];
+  snprintf(json, sizeof(json), "{\"ok\":true,\"job\":\"fan_setup\",\"token\":\"%s\"}", token);
+  memset(token, 0, sizeof(token));
+  HW_DEBUG_PRINTLN("[ApiActions] Fan setup requested, fans off and restart");
+  request->send(202, "application/json", json);
+  memset(json, 0, sizeof(json));
+}
+#endif
+
 // Firmware action handlers
 
 void ApiActions::handleFirmwareSearch(AsyncWebServerRequest* request) {
@@ -1519,8 +1572,18 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
     }
   }
 
+#if HW_ENABLE_FAN_SETUP
+  if (!truncated && !appendf(out, OUT_BUF_SIZE, used, FanSetupMode::active() ? "mode=fan_setup\n" : "fan_setup=1\n")) {
+    truncated = true;
+  }
+#endif
+
 #if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
+#if HW_ENABLE_FAN_SETUP
+  if (!truncated && !FanSetupMode::active()) {
+#else
   if (!truncated) {
+#endif
     const bool known = g_fanController && g_fanController->fanTypeResolved();
     const FanDriverType ft = known ? g_fanController->fanType() : FanDriverType::None;
     if (!appendf(out, OUT_BUF_SIZE, used, "fan_type=%s\n",

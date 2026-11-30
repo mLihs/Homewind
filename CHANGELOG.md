@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Fan setup mode, start path (#27, U2):** `POST /api/v1/action/fan/setup` switches the fans off and restarts into a mode with WiFi and web server only (no BLE, fans, OTA, WebSocket). One-time token → session cookie, host check, `503` for the normal API, end by cancel, 10 min idle or no WiFi. The setup page only shows the status so far; see `docs/05_APIS.md`.
+
+### Removed
+- `tools/build.sh --no-ble` and `HW_DIAG_NO_BLE`: the fan setup mode is the real boot path without BLE now.
+
 ## [2.7.0] - 2026-11-30
 
 Homewind Basic (XIAO) uses its PSRAM: about 40 KB more free internal RAM during a ride (89 KB vs 48 KB), largest free block never below 43 KB.

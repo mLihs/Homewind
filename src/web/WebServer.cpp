@@ -7,6 +7,7 @@
 #include "WebServer.h"
 #include "../core/DebugLog.h"
 #include "../core/SystemState.h"
+#include "../core/FanSetupMode.h"
 
 #if HOMEWIND_ENABLE_WEBSERVER
 
@@ -52,7 +53,10 @@ bool WebServerManager::begin() {
   
   HW_DEBUG_PRINTLN("[WebServer] AsyncWebServer allocated (static buffer), registering routes");
   
-  // Register static asset routes
+  // Register static asset routes (the fan setup mode serves only its own page)
+#if HW_ENABLE_FAN_SETUP
+  if (!FanSetupMode::active())
+#endif
   registerAssetRoutes();
   
   // Start server

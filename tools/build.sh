@@ -50,7 +50,6 @@ Options:
   --fan-power       test stamp: force HW_ENABLE_FAN_POWER_MODE=1 (needs --no-deploy)
   --dyson           test stamp only (Dyson driver is on in every release build from 2.6.0; needs --no-deploy)
   --fake-hr         test stamp: HW_DEBUG_FAKE_HR=1, built-in 5-min HR profile instead of a strap (needs --no-deploy)
-  --no-ble          test stamp: HW_DIAG_NO_BLE=1, no BLE/fans/HR/WebSocket, heap to Serial every 10 s (needs --no-deploy)
   --trainer         test stamp only (trainer mirror is on in every release build from 2.0; needs --no-deploy)
   -h, --help        show this help
 
@@ -132,9 +131,9 @@ write_build_stamp() {
   local opt_dir="$3"
   local include_dir="$opt_dir/include"
   mkdir -p "$include_dir"
-  python3 - "$include_dir/homewind_build_stamp.h" "$opt_dir/build_opt.h.new" "$display" "$VERSION" "$BUILD_ID" "$include_dir" "$FAN_POWER" "$TRAINER" "$DYSON" "$FAKE_HR" "$NO_BLE" <<'PY'
+  python3 - "$include_dir/homewind_build_stamp.h" "$opt_dir/build_opt.h.new" "$display" "$VERSION" "$BUILD_ID" "$include_dir" "$FAN_POWER" "$TRAINER" "$DYSON" "$FAKE_HR" <<'PY'
 import sys
-header, opt, display, version, build_id, include_dir, fan_power, trainer, dyson, fake_hr, no_ble = sys.argv[1:]
+header, opt, display, version, build_id, include_dir, fan_power, trainer, dyson, fake_hr = sys.argv[1:]
 with open(header, "w", encoding="utf-8") as fh:
     fh.write("#pragma once\n")
     fh.write(f"#define HW_ENABLE_DISPLAY {display}\n")
@@ -144,8 +143,6 @@ with open(header, "w", encoding="utf-8") as fh:
         fh.write("#define HW_ENABLE_FAN_DYSON 1\n")
     if fake_hr == "1":
         fh.write("#define HW_DEBUG_FAKE_HR 1\n")
-    if no_ble == "1":
-        fh.write("#define HW_DIAG_NO_BLE 1\n")
     fh.write(f'#define FW_VERSION "{version}"\n')
     fh.write(f'#define FW_BUILD_ID "{build_id}"\n')
 # Response-file quoting so the space in "ESP-Code 1_1" stays one argument.
@@ -335,7 +332,6 @@ FAN_POWER=0
 TRAINER=0
 DYSON=0
 FAKE_HR=0
-NO_BLE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -352,7 +348,6 @@ while [[ $# -gt 0 ]]; do
     --trainer) TRAINER=1; shift ;;
     --dyson) DYSON=1; shift ;;
     --fake-hr) FAKE_HR=1; shift ;;
-    --no-ble) NO_BLE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1 (try --help)" ;;
   esac
@@ -385,9 +380,6 @@ fi
 if [[ "$FAKE_HR" -eq 1 && ( "$COMMAND" != "build" || "$DEPLOY" -eq 1 ) ]]; then
   die "--fake-hr is a test build: use build with --no-deploy"
 fi
-if [[ "$NO_BLE" -eq 1 && ( "$COMMAND" != "build" || "$DEPLOY" -eq 1 ) ]]; then
-  die "--no-ble is a test build: use build with --no-deploy"
-fi
 require_tools
 read_version
 if [[ "$FAN_POWER" -eq 1 ]]; then
@@ -402,10 +394,6 @@ fi
 if [[ "$FAKE_HR" -eq 1 ]]; then
   BUILD_ID="$BUILD_ID-fakehr"
 fi
-if [[ "$NO_BLE" -eq 1 ]]; then
-  BUILD_ID="$BUILD_ID-noble"
-fi
-
 if [[ "$COMMAND" == "flash" || "$FLASH_AFTER" -eq 1 ]]; then
   [[ "$VARIANT" != "all" ]] || die "flashing needs one variant: touch or basic"
 fi

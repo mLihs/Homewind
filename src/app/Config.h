@@ -110,10 +110,22 @@
 #define HW_DEBUG_FAKE_HR 0
 #endif
 
-// Test builds only (tools/build.sh --no-ble): BLE, fans, HR adapter and WebSocket
-// telemetry are never started; heap figures go to Serial every 10 s.
-#ifndef HW_DIAG_NO_BLE
-#define HW_DIAG_NO_BLE 0
+// Fan setup mode (Refactoring/FAN_SETUP_MODE_CONCEPT.md): POST fan/setup restarts
+// into a boot path without BLE, fans, trainer mirror, OTA and WebSocket that
+// serves only the setup page. Ends with a restart into normal mode.
+#ifndef HW_ENABLE_FAN_SETUP
+#define HW_ENABLE_FAN_SETUP 1
+#endif
+#if HW_ENABLE_FAN_SETUP && !(HW_ENABLE_WEB && HW_ENABLE_WIFI && HW_ENABLE_FANS && HW_ENABLE_NVS)
+#error "HW_ENABLE_FAN_SETUP requires HW_ENABLE_WEB, HW_ENABLE_WIFI, HW_ENABLE_FANS and HW_ENABLE_NVS"
+#endif
+// Setup mode ends without saving after this long without a request from the session.
+#ifndef HW_FAN_SETUP_IDLE_MS
+#define HW_FAN_SETUP_IDLE_MS 600000
+#endif
+// ... or when the station is not online this long after boot (no access point).
+#ifndef HW_FAN_SETUP_WIFI_MS
+#define HW_FAN_SETUP_WIFI_MS 60000
 #endif
 
 // BLE trainer mirror (docs/AGENT_TRAINER_MIRROR.md). From 2.0 release builds

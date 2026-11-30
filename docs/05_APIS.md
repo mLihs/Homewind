@@ -288,6 +288,22 @@ Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay.
 
 ---
 
+#### Fan Setup Mode (`HW_ENABLE_FAN_SETUP`, in progress)
+```
+POST /api/v1/action/fan/setup
+```
+Switches the fans off and restarts (~1.5 s later) into the fan setup mode: WiFi and the web server only; no BLE, fans, HR adapter, trainer mirror, OTA or WebSocket. `system/info` shows `fan_setup=1` in normal mode and `mode=fan_setup` in the mode. The mode writes nothing yet and ends with a restart into normal mode: `POST /setup/cancel`, 10 min without a session request, or no station after 60 s (also when wifiMangerLite opens its access point). A crash or power cycle also boots normally.
+
+**Response**: `202` `{"ok":true,"job":"fan_setup","token":"<32 hex>"}`; `409` with `error` `maintenance_active` (maintenance or a setup start already running), `update_running` or `app_connected` (an app on the trainer mirror).
+
+In the mode (all requests only via the device IP or its hostname, otherwise `403`):
+- `POST /setup/session` (`X-Homewind`, form body `token=`): trades the token for the cookie `hw_setup` (`HttpOnly; SameSite=Strict`), once; else `403` `session_rejected`.
+- `GET /setup/state` (cookie): `{"ok":true,"state":"idle","idle_left_s":…,"heap":…,"heap_min":…,"block":…,"psram":…}`; without the cookie `403` `no_session`.
+- `POST /setup/cancel` (`X-Homewind`, no cookie needed): `202`, restart into normal mode.
+- `GET /api/v1/system/info` as above; every other `/api/` path answers `503` `{"ok":false,"error":"fan_setup"}`.
+
+---
+
 #### Control Fan
 ```
 POST /api/v1/action/fan/control?id=<fan-id>&active=<true|false>
