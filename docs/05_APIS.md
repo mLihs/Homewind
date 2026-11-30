@@ -204,6 +204,8 @@ Stop BLE sensor discovery.
 
 ### Fan Actions
 
+**Fan setup mode lock (`HW_ENABLE_FAN_SETUP`):** `fan/add`, `fan/update`, `fan/remove` and `fan/type` (and any path below them) answer `409` `{"ok":false,"error":"fan_setup_required"}` in normal mode; fans are added, changed and removed in the fan setup mode (`fan/setup`), the manufacturer is chosen with it. The sections below describe these endpoints in firmware without the mode. `fan/control`, `fan/step`, `fanmode/*`, `fan/discovery/*`, `fan/reset` and `factory_reset` stay. `GET fan/info` is gone.
+
 #### Add Fan
 ```
 POST /api/v1/action/fan/add?token=<fan-token>
@@ -267,8 +269,6 @@ curl -X POST http://homewind-XXXXXXXX.local/api/v1/action/fan/add -H "X-Homewind
 For Dyson, `fan/control` and `fan/remove` take `id` = the last 8 characters of the serial (or `token` = the full serial).
 
 `POST /api/v1/action/fan/update` (Dyson), `id` plus `ip=<IPv4>` and/or `cred=<credential>`: new IP and/or new local MQTT credential for a stored fan; serial and product type stay. Send `cred` in the form body, like in `fan/add`. Saved in `fans_dys`, the fan reconnects at once; a new credential also clears a rejected login. `200 OK` queued; `400` missing `id`, neither `ip` nor `cred`, invalid `ip` or `cred` (`Invalid cred`: over 89 characters, spaces or non-ASCII); `404` unknown fan; `409` maintenance; `503` `busy` (queue full, retry). Homewind also finds a moved Dyson on its own (mDNS, then router DNS) once the retries on the stored IP are exhausted; this is the manual fallback.
-
-`GET /api/v1/action/fan/info?id=<serial>` (Dyson): `ip=<stored IPv4>` and `cred=<first 12 credential characters>` (key=value lines; `cred=` empty if none is stored). The Edit dialog shows both as placeholders. `400` missing `id`; `404` unknown fan; `503` no Dyson fan type.
 
 #### Set Fan Type (`HW_ENABLE_FAN_DYSON`)
 ```
