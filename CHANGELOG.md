@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-11-30
+
+Homewind Basic (XIAO) uses its PSRAM: about 40 KB more free internal RAM during a ride (89 KB vs 48 KB), largest free block never below 43 KB.
+
 ### Changed
 - **Basic (XIAO) builds with PSRAM on (#26):** every XIAO ESP32-S3 has 8 MB OPI PSRAM, yet the build had it off. `tools/build.sh` now uses `PSRAM=opi` and puts the trainer mirror runtime in PSRAM on both variants (`-DBBS_TRAINER_PSRAM=1`; the Touch-only `static_assert` in `BLERelayManager.h` is gone). Basic static RAM 110,376 → 91,484 B.
 
