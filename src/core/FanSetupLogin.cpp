@@ -77,6 +77,7 @@ volatile Command s_cmd = CMD_NONE;
 uint32_t s_seq = 0;  // under s_lock; counts submitted commands so the page can tell its result from an older one
 bool s_started = false;
 bool s_closing = false;  // set under s_lock; no command is accepted afterwards
+bool s_paused = false;   // set under s_lock once started; no command is accepted meanwhile
 bool s_wiped = false;
 uint32_t s_closeStartMs = 0;
 
@@ -475,6 +476,7 @@ Result dysonCode(const char* email, const char* country, const char* culture, ui
   Lock l;
   if (s_closing) return NOT_READY;
   if (s_busy) return BUSY;
+  if (s_paused) return PAUSED;
   if (s_work->locked) {
     waitS = leftS(s_work->lockStartMs, kLockMs);
     if (waitS) return WAIT;
@@ -496,6 +498,7 @@ Result dysonVerify(const char* code, const char* password) {
   Lock l;
   if (s_closing) return NOT_READY;
   if (s_busy) return BUSY;
+  if (s_paused) return PAUSED;
   if (!s_work->dysonCodeSent) return NOT_READY;
   copyText(s_work->code, sizeof(s_work->code), code);
   copyText(s_work->password, sizeof(s_work->password), password);
@@ -509,6 +512,7 @@ Result xiaomiStart(const char* region) {
   Lock l;
   if (s_closing) return NOT_READY;
   if (s_busy) return BUSY;
+  if (s_paused) return PAUSED;
   copyText(s_work->region, sizeof(s_work->region), region);
   return submit(CMD_XIAOMI_START);
 }
@@ -519,6 +523,7 @@ Result xiaomiRegion(const char* region) {
   Lock l;
   if (s_closing) return NOT_READY;
   if (s_busy) return BUSY;
+  if (s_paused) return PAUSED;
   if (!s_xiaomiLoggedIn) return NOT_READY;
   copyText(s_work->region, sizeof(s_work->region), region);
   return submit(CMD_XIAOMI_REGION);
@@ -530,6 +535,26 @@ void cancel() {
 
 bool busy() {
   return s_busy;
+}
+
+bool pause() {
+  if (!s_lock) {
+    s_paused = true;  // the task is not started yet; start() runs in this task too
+    return true;
+  }
+  Lock l;
+  if (s_busy) return false;
+  s_paused = true;
+  return true;
+}
+
+void resume() {
+  if (!s_lock) {
+    s_paused = false;
+    return;
+  }
+  Lock l;
+  s_paused = false;
 }
 
 bool copyXiaomi(size_t i, const char* did, XiaomiFan& out) {

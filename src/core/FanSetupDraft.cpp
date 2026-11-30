@@ -44,9 +44,14 @@ struct Fan {
   char secret[96];  // Xiaomi token or Dyson credential
 };
 
+static_assert(sizeof(CheckJob::product) >= hw::kDysonProductMax && sizeof(CheckJob::secret) >= sizeof(Fan::secret),
+              "a check job holds a draft fan");
+
 struct Slot {
   Fan orig;
   Fan cur;
+  uint8_t check;  // Check of cur
+  uint32_t gen;   // counts connection changes of cur, so a late check result is dropped
 };
 
 struct Draft {
@@ -155,10 +160,35 @@ void keepStored(Fan& f, int k, bool keepIp) {
   if (old && keepIp && !f.ip[0]) copyField(f.ip, sizeof(f.ip), old->ip);
 }
 
+// What the driver connects with.
+bool sameConnection(const Fan& a, const Fan& b, uint8_t type) {
+  if (a.used != b.used) return false;
+  if (!a.used) return true;
+  if (strcmp(a.ip, b.ip) != 0 || strcmp(a.secret, b.secret) != 0) return false;
+  return type != hw::kFanTypeDyson || (strcmp(a.id, b.id) == 0 && strcmp(a.product, b.product) == 0);
+}
+
+// A new connection needs a check unless it is the stored one.
 void setCur(int k, const Fan& f) {
-  Fan& cur = s_draft->slots[k].cur;
-  secureZero(&cur, sizeof(cur));
-  cur = f;
+  Slot& s = s_draft->slots[k];
+  const bool same = sameConnection(s.cur, f, s_draft->type);
+  secureZero(&s.cur, sizeof(s.cur));
+  s.cur = f;
+  if (same) return;
+  ++s.gen;
+  s.check = !f.used || (s.orig.used && sameConnection(s.orig, f, s_draft->type)) ? CHECK_NONE : CHECK_PENDING;
+}
+
+const char* checkName(uint8_t c) {
+  switch (c) {
+    case CHECK_PENDING: return "pending";
+    case CHECK_RUNNING: return "running";
+    case CHECK_OK: return "ok";
+    case CHECK_REJECTED: return "rejected";
+    case CHECK_UNREACHABLE: return "unreachable";
+    case CHECK_NO_IP: return "no_ip";
+    default: return nullptr;
+  }
 }
 
 // Caller holds the lock.
@@ -332,6 +362,54 @@ void wipe() {
   s_draft = nullptr;
 }
 
+bool takeCheck(CheckJob& job) {
+  if (!s_lock) return false;
+  Lock l;
+  if (!s_draft) return false;
+  for (uint8_t k = 0; k < kSlots; ++k) {
+    Slot& s = s_draft->slots[k];
+    if (s.check != CHECK_PENDING) continue;
+    s.check = CHECK_RUNNING;
+    job.slot = k;
+    job.type = s_draft->type;
+    job.gen = s.gen;
+    copyField(job.ip, sizeof(job.ip), s.cur.ip);
+    copyField(job.id, sizeof(job.id), s.cur.id);
+    copyField(job.product, sizeof(job.product), s.cur.product);
+    copyField(job.secret, sizeof(job.secret), s.cur.secret);
+    return true;
+  }
+  return false;
+}
+
+void setCheckIp(const CheckJob& job) {
+  if (!s_lock) return;
+  Lock l;
+  if (!s_draft) return;
+  Slot& s = s_draft->slots[job.slot];
+  if (s.gen == job.gen && s.check == CHECK_RUNNING) copyField(s.cur.ip, sizeof(s.cur.ip), job.ip);
+}
+
+void finishCheck(const CheckJob& job, Check result) {
+  if (!s_lock) return;
+  Lock l;
+  if (!s_draft) return;
+  Slot& s = s_draft->slots[job.slot];
+  if (s.gen == job.gen && s.check == CHECK_RUNNING) s.check = result;
+}
+
+SaveBlock saveBlock() {
+  if (!s_lock) return SAVE_OK;
+  Lock l;
+  if (!s_draft) return SAVE_OK;
+  SaveBlock b = SAVE_OK;
+  for (const Slot& s : s_draft->slots) {
+    if (s.check == CHECK_REJECTED) return SAVE_REJECTED;
+    if (s.check == CHECK_PENDING || s.check == CHECK_RUNNING) b = SAVE_CHECKING;
+  }
+  return b;
+}
+
 Result addFromList(size_t i, const char* id, int slot) {
   if (!s_lock || !slotOk(slot, true) || !id || !*id) return s_lock ? BAD_INPUT : NOT_READY;
   uint8_t type;
@@ -356,7 +434,9 @@ Result remove(int slot) {
   if (!slotOk(slot, false)) return BAD_INPUT;
   Lock l;
   if (!s_draft) return NOT_READY;
-  secureZero(&s_draft->slots[slot].cur, sizeof(Fan));
+  Fan none;
+  memset(&none, 0, sizeof(none));
+  setCur(slot, none);
   return OK;
 }
 
@@ -493,6 +573,11 @@ void appendState(String& o) {
       o += ",\"enabled\":";
       o += s.cur.enabled ? "true" : "false";
       appendFan(o, s.cur);
+      if (const char* c = checkName(s.check)) {
+        o += ",\"check\":\"";
+        o += c;
+        o += '"';
+      }
     }
     if (s.orig.used && strcmp(st, "stored") != 0) {
       o += ",\"was\":{\"enabled\":";

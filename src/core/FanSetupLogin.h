@@ -24,7 +24,7 @@ struct DysonDevice;
 
 namespace FanSetupLogin {
 
-enum Result { OK, BUSY, BAD_INPUT, WAIT, NOT_READY };
+enum Result { OK, BUSY, BAD_INPUT, WAIT, NOT_READY, PAUSED };
 
 /** Loop task, setup mode only: starts the task and SNTP once the station is online. */
 void loop(bool staOnline);
@@ -44,6 +44,11 @@ void cancel();
 
 /** True while a command runs; the mode counts this as activity. */
 bool busy();
+
+/** Loop task: no new command (PAUSED) until resume(), so a fan check never runs beside a TLS
+ *  session. False while a command runs. */
+bool pause();
+void resume();
 
 /** Copies a complete list item including its secret, only if it is still the one with this
  *  did/serial (the list can be rebuilt between the snapshot and the request); nullptr skips

@@ -161,6 +161,7 @@ void sendResult(AsyncWebServerRequest* request, FanSetupLogin::Result r, uint32_
       sendJson(request, 202, "{\"ok\":true}");
       break;
     case FanSetupLogin::BUSY: sendJson(request, 409, "{\"ok\":false,\"error\":\"busy\"}"); break;
+    case FanSetupLogin::PAUSED: sendJson(request, 409, "{\"ok\":false,\"error\":\"checking\"}"); break;
     case FanSetupLogin::BAD_INPUT: sendJson(request, 400, "{\"ok\":false,\"error\":\"bad_input\"}"); break;
     case FanSetupLogin::WAIT: {
       char json[64];
@@ -290,6 +291,11 @@ void handleSave(AsyncWebServerRequest* request) {
   if (FanSetupLogin::busy()) {
     sendJson(request, 409, "{\"ok\":false,\"error\":\"busy\"}");
     return;
+  }
+  switch (FanSetupDraft::saveBlock()) {
+    case FanSetupDraft::SAVE_CHECKING: sendJson(request, 409, "{\"ok\":false,\"error\":\"checking\"}"); return;
+    case FanSetupDraft::SAVE_REJECTED: sendJson(request, 409, "{\"ok\":false,\"error\":\"rejected\"}"); return;
+    default: break;
   }
   // loop() writes after the login task has ended, then restarts into normal mode.
   if (!FanSetupMode::requestSave()) {

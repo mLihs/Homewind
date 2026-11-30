@@ -25,8 +25,19 @@
     not_ready: "Homewind is not ready for this step yet. Try again in a moment.",
     network: "No connection to Homewind.",
     ending: "The fan setup is ending already.",
+    checking: "Homewind is checking a fan. Try again in a moment.",
+    rejected: "A fan rejected its key. Change or remove that fan first.",
   };
   const BADGE = { new: "New", replaced: "Replaced", updated: "Updated" };
+  const checking = (s) => s.check === "pending" || s.check === "running";
+  const checkText = (s) => checking(s) ? "Checking…"
+    : ({ ok: "Connected", unreachable: "Not reachable", no_ip: "No IP found",
+      rejected: type() === "dyson" ? "Password rejected" : "Token rejected" })[s.check] || "";
+  const CHECK_HINT = {
+    rejected: "The fan does not accept this key. Replace the fan or change the key with Edit Manually.",
+    unreachable: "Is the fan switched on and the IP right? You can still save it.",
+    no_ip: "Homewind found no IP for this fan. Enter it with Edit Manually, or save: Homewind looks again after the restart.",
+  };
   // Dyson markets; the Dyson login needs the country of the account
   const COUNTRIES = [
     ["AU", "Australia"], ["AT", "Austria"], ["BE", "Belgium"], ["CA", "Canada"], ["CN", "China"],
@@ -152,7 +163,7 @@
       let btn = `<button class="btn btn-small btn-cta" type="button" data-add="${k}">Add</button>`;
       if (s.status !== "free" && s.status !== "removed") {
         name = esc(fanTitle(s));
-        status = `<span class="sensor-battery">${esc(fanDetail(s))}</span>`;
+        status = `<span class="sensor-battery">${esc([fanDetail(s), checkText(s)].filter(Boolean).join(" · "))}</span>`;
         if (BADGE[s.status]) status += `<span class="sensor-badge">${BADGE[s.status]}</span>`;
         btn = `<button class="btn btn-small btn-tertiary" type="button" data-edit="${k}">Edit</button>`;
       }
@@ -164,10 +175,12 @@
     add.hidden = save.hidden = false;
     add.disabled = !d.free;
     add.className = `btn btn-large ${d.free ? "btn-primary" : "btn-inactive"}`;
-    save.disabled = !d.changed;
-    save.className = `btn btn-large ${d.changed ? "btn-cta" : "btn-inactive"}`;
+    const busy = d.slots.some(checking);
+    save.disabled = !d.changed || busy;
+    save.className = `btn btn-large ${save.disabled ? "btn-inactive" : "btn-cta"}`;
     const notes = [];
-    if (d.changed) notes.push("Nothing is stored until you press Save.");
+    if (busy) notes.push("Homewind connects to the new fans once before you can save.");
+    else if (d.changed) notes.push("Nothing is stored until you press Save.");
     if (S.idle_left_s < 120) notes.push(`Without activity the setup ends in ${S.idle_left_s} s.`);
     $("note").textContent = notes.join(" ");
   }
@@ -191,6 +204,7 @@
       ["IP address", f.ip || (dyson ? "Found automatically" : "")],
       [dyson ? "MQTT password" : "Token", f.secret_len ? `Set (${f.secret_len} characters)` : ""],
       ["Replaces", s.status === "replaced" ? fanTitle(s.was) : ""],
+      ["Check", [checkText(s), CHECK_HINT[s.check]].filter(Boolean).join(". ")],
     ].filter((r) => r[1]);
     const buttons = [
       { label: "Replace", cls: "btn-primary", click: () => startFlow(k) },
@@ -571,12 +585,26 @@
   }
 
   $("btn-save").onclick = () => {
-    const noIp = S.draft.type === "dyson" && S.draft.slots.some((s) => s.ip === "" && s.status !== "free" && s.status !== "removed");
+    const slots = S.draft.slots;
+    const names = (c) => slots.map((s, k) => s.check === c ? `Slot ${k + 1} (${fanTitle(s)})` : "").filter(Boolean).join(", ");
+    const rejected = names("rejected");
+    if (rejected) {
+      return modal({
+        title: "Not Saved",
+        icon: "--icon-error-svg-data",
+        body: `<div class="error-modal"><p class="modal-text-muted">${esc(`${rejected}: ${CHECK_HINT.rejected}`)}</p></div>`,
+        buttons: [{ label: "Close", click: closeModal }],
+      });
+    }
+    const unreachable = names("unreachable");
+    const noIp = S.draft.type === "dyson" && slots.some((s) => s.ip === "" && s.status !== "free" && s.status !== "removed");
     modal({
       title: "Save Fans?",
-      body: `<div class="modal-content-wrapper"><p class="modal-text">Homewind stores the fans and restarts. Fans and sensors come back on.` +
+      body: `<div class="modal-content-wrapper"><p class="modal-text">` +
+        `${unreachable ? esc(`Homewind could not reach ${unreachable}. Save anyway if the fan is off right now. `) : ""}` +
+        `Homewind stores the fans and restarts. Fans and sensors come back on.` +
         `${noIp ? " Homewind looks up the IP of fans without one after the restart." : ""}</p></div>`,
-      buttons: [{ label: "Back", click: closeModal }, { label: "Save", cls: "btn-cta", click: saveSetup }],
+      buttons: [{ label: "Back", click: closeModal }, { label: unreachable ? "Save Anyway" : "Save", cls: "btn-cta", click: saveSetup }],
     });
   };
 

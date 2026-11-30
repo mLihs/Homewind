@@ -15,6 +15,7 @@
 #include <esp_system.h>
 #include "Crc16.h"
 #include "DebugLog.h"
+#include "FanSetupCheck.h"
 #include "FanSetupDraft.h"
 #include "FanSetupLogin.h"
 #include "MaintenanceMode.h"
@@ -187,8 +188,9 @@ void loop(bool staOnline, bool apActive) {
   if (staOnline) s_lastStaMs = now;
   FanSetupDraft::begin(s_fanType);
   FanSetupLogin::loop(staOnline);
-  // A QR code waiting for the phone or a running region scan is no idle session.
-  if (FanSetupLogin::busy()) noteActivity();
+  if (!s_ending) FanSetupCheck::loop(staOnline);
+  // A QR code waiting for the phone, a running region scan or a fan check is no idle session.
+  if (FanSetupLogin::busy() || FanSetupCheck::busy()) noteActivity();
   const char* why = nullptr;
   if (s_saveRequested) {
     why = "save";
@@ -209,6 +211,7 @@ void loop(bool staOnline, bool apActive) {
     s_saving = s_saveRequested;
     if (s_saving) why = "save";
     HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
+    FanSetupCheck::stop();
   }
   // NVS writes only once the login task (PSRAM stack) is gone.
   if (s_done || !FanSetupLogin::shutdown()) return;
