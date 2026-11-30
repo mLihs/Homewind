@@ -611,6 +611,7 @@ void App::advanceBootPhase() {
 
 #if HW_ENABLE_DISPLAY
         if (g_displayManager) {
+          if (fanSetupBoot()) g_displayManager->showSetupScreen("");
 #if HW_WIFI_BACKEND_WML
           if (s_wifiWML.isAP() && !s_wifiWML.isSTA()) {
             g_displayManager->showAPScreen();
@@ -1203,9 +1204,17 @@ void App::loopSubsystems() {
 #if HW_ENABLE_FAN_SETUP
   if (fanSetupBoot()) {
 #if HW_WIFI_BACKEND_WML
-    FanSetupMode::loop(s_wifiWML.isSTA(), s_wifiWML.isAP());
+    const bool sta = s_wifiWML.isSTA();
+    FanSetupMode::loop(sta, s_wifiWML.isAP());
+#if HW_ENABLE_DISPLAY
+    if (g_displayManager) g_displayManager->showSetupScreen(sta ? s_wifiWML.ipString() : "");
+#endif
 #else
-    FanSetupMode::loop(wifi && wifi->isSTA(), wifi && wifi->isAP());
+    const bool sta = wifi && wifi->isSTA();
+    FanSetupMode::loop(sta, wifi && wifi->isAP());
+#if HW_ENABLE_DISPLAY
+    if (g_displayManager) g_displayManager->showSetupScreen(sta ? wifi->ipString() : "");
+#endif
 #endif
   } else if (FanSetupMode::enterPending()) {
     runFanSetupEntry();

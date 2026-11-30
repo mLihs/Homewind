@@ -41,8 +41,8 @@ extern FanModeSettings* g_fanModeSettings;
 #include <HomeWindWSAmoled.h>
 
 static_assert(HOMEWIND_WS_AMOLED_VERSION_MAJOR > 1 ||
-                  (HOMEWIND_WS_AMOLED_VERSION_MAJOR == 1 && HOMEWIND_WS_AMOLED_VERSION_MINOR >= 8),
-              "HomeWindWSAmoled >= 1.8.0 required (HR shift inactive keys)");
+                  (HOMEWIND_WS_AMOLED_VERSION_MAJOR == 1 && HOMEWIND_WS_AMOLED_VERSION_MINOR >= 9),
+              "HomeWindWSAmoled >= 1.9.0 required (fan setup screen)");
 
 namespace {
 constexpr uint32_t kPollMs = 500;   // badges, trainer, fan control
@@ -101,7 +101,9 @@ DisplayManager::DisplayManager()
   , _hrPlusEnabled(true)
   , _hrMinusEnabled(true)
   , _lastPollMs(0)
-  , _lastWakeMs(0) {
+  , _lastWakeMs(0)
+  , _setupScreen(false) {
+  _setupIp[0] = '\0';
   _cachedHRName[0] = '\0';
   _powerName[0] = '\0';
   _cadenceName[0] = '\0';
@@ -477,15 +479,26 @@ void DisplayManager::setUrl(const char* url) {
 }
 
 void DisplayManager::showAPScreen() {
-  if (!_initialized) return;
+  if (!_initialized || _setupScreen) return;
   if (!lcd_lvgl_lock(100)) return;
   homewind_show_ap_screen();
   powersave_lock();
   lcd_lvgl_unlock();
 }
 
+void DisplayManager::showSetupScreen(const char* ip) {
+  if (!_initialized || !ip) return;
+  if (_setupScreen && strcmp(ip, _setupIp) == 0) return;
+  if (!lcd_lvgl_lock(100)) return;
+  homewind_show_setup_screen(ip);
+  powersave_lock();
+  lcd_lvgl_unlock();
+  _setupScreen = true;
+  strlcpy(_setupIp, ip, sizeof(_setupIp));
+}
+
 void DisplayManager::showMainScreen() {
-  if (!_initialized) return;
+  if (!_initialized || _setupScreen) return;
   if (!lcd_lvgl_lock(100)) return;
   homewind_show_main_screen();
   powersave_unlock();

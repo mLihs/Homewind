@@ -46,6 +46,9 @@ public:
 
   void showAPScreen();    /* Switch to AP/Wifisetup screen (Captive Portal) */
   void showMainScreen();  /* Switch to main screen */
+  /** Fan setup mode: shows the setup screen with the IP ("" while offline); then until the
+   *  restart the AP and main screens stay away. Loop task; a repeated IP costs no LVGL call. */
+  void showSetupScreen(const char* ip);
 
   /** Detected board revision ("V1", "V1.1"), nullptr before begin() */
   const char* boardRevision() const;
@@ -115,6 +118,9 @@ private:
 
   /* Cached URL for setUrl */
   char _cachedUrl[64];
+
+  bool _setupScreen;
+  char _setupIp[16];
 };
 
 extern DisplayManager* g_displayManager;

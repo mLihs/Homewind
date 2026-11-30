@@ -227,7 +227,7 @@ public:
 
 **Status**: ✅ **Implemented** – Integrated with HomeWindWSAmoled library (compile-time: `HW_ENABLE_DISPLAY`)
 
-**Purpose**: Bridges Homewind data (HR, power, cadence, badges, fan control, fans, URL) to the AMOLED display. Uses deferred dirty-flag pattern for safe cross-task LVGL updates. Requires HomeWindWSAmoled ≥ 1.7.0.
+**Purpose**: Bridges Homewind data (HR, power, cadence, badges, fan control, fans, URL) to the AMOLED display. Uses deferred dirty-flag pattern for safe cross-task LVGL updates. Requires HomeWindWSAmoled ≥ 1.9.0.
 
 **Architecture**: All `homewind_set_*` (LVGL) calls are centralized in `DisplayManager::loop()` under `lcd_lvgl_lock()`. BLE/Fan callbacks only set dirty flags and cache values – no direct LVGL calls from NimBLE or Arduino tasks.
 

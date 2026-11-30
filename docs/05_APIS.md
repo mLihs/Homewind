@@ -292,7 +292,7 @@ Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay.
 ```
 POST /api/v1/action/fan/setup
 ```
-Switches the fans off and restarts (~1.5 s later) into the fan setup mode: WiFi and the web server only; no BLE, fans, HR adapter, trainer mirror, OTA or WebSocket. `system/info` shows `fan_setup=1` in normal mode and `mode=fan_setup` in the mode. The mode writes to NVS only on `POST /setup/save` and ends with a restart into normal mode: save, `POST /setup/cancel`, 10 min without a session request, running cloud login or connection check, or no station after 60 s (also when wifiMangerLite opens its access point). A crash or power cycle also boots normally.
+Switches the fans off and restarts (~1.5 s later) into the fan setup mode: WiFi and the web server only; no BLE, fans, HR adapter, trainer mirror, OTA or WebSocket. `system/info` shows `fan_setup=1` in normal mode and `mode=fan_setup` in the mode. The mode writes to NVS only on `POST /setup/save` and ends with a restart into normal mode: save, `POST /setup/cancel`, 10 min without a session request, running cloud login or connection check, or no station after 60 s (also when wifiMangerLite opens its access point). A crash or power cycle also boots normally. The Touch display shows "Fan Setup" with a QR code of `http://<IP>` and the IP instead of the main screen and stays on.
 
 Form body `type` = `xiaomi` or `dyson`: required while `fan_type` is not set; the choice stays in RTC RAM for the mode and is not stored. With `fan_type` set, `type` may be left out and must match when given.
 
