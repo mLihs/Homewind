@@ -86,6 +86,8 @@ Decisions 2026-11-16: BBS module behind `BBS_COMPILE_TRAINER=1`, budget raise ac
   connect OK; trainer link held 10.5 h, Zwift auto-reconnected, ERG ride 56 writes, errors
   0 (`logs/m1_psram_20261118-084113.log`). Still internal: the mirrored GATT server at runtime (est. 6–10 KB) and the
   extra link — G7 measures it. M2a diagnostics should log whether the Trainer is external.
+- 2026-11-30 (#26): the Basic build also has PSRAM on (`PSRAM=opi`) and `-DBBS_TRAINER_PSRAM=1`;
+  the Touch-only `static_assert` is gone. Basic static RAM 110,376 → 91,484 B.
 
 ## Task 1 — finish G5 with logs
 Setup: flash the relay (`arduino-cli compile/upload`, FQBN `esp32:esp32:XIAO_ESP32S3`,

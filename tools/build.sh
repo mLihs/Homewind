@@ -10,10 +10,10 @@ CACHE_ROOT="$ROOT/build/.cache"
 
 # Board option ids match the ESP32 Arduino core 3.3.12/3.3.13 menus.
 # Touch: ARDUINO_SETUP.md (PSRAM on, 16MB, USB CDC on boot).
-# Basic: XIAO ESP32-S3. CDCOnBoot=default means Enabled on this board.
+# Basic: XIAO ESP32-S3 (8 MB OPI PSRAM on). CDCOnBoot=default means Enabled on this board.
 TOUCH_FQBN="esp32:esp32:waveshare_esp32_s3_touch_amoled_164:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,PartitionScheme=app3M_fat9M_16MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none"
 TOUCH_DIR="esp32.esp32.waveshare_esp32_s3_touch_amoled_164"
-BASIC_FQBN="esp32:esp32:XIAO_ESP32S3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=default,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=disabled,LoopCore=1,EventsCore=1,EraseFlash=none"
+BASIC_FQBN="esp32:esp32:XIAO_ESP32S3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=default,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none"
 BASIC_DIR="esp32.esp32.XIAO_ESP32S3"
 
 WORKSPACE_LIBS=(
@@ -158,9 +158,8 @@ with open(opt, "w", encoding="utf-8") as fh:
     fh.write("-DBBS_COMPILE_POWER=1\n")
     # Trainer mirror GA from 2.0 (static_assert matches BBS_COMPILE_TRAINER).
     fh.write("-DHW_ENABLE_TRAINER_MIRROR=1\n-DBBS_COMPILE_TRAINER=1\n")
-    # PSRAM only on Touch (static_assert in BLERelayManager.h).
-    if display == "1":
-        fh.write("-DBBS_TRAINER_PSRAM=1\n")
+    # Trainer mirror runtime in PSRAM (both variants have it).
+    fh.write("-DBBS_TRAINER_PSRAM=1\n")
 PY
   # The sketch-folder sdkconfig.h shadow reaches library sources too; "none"
   # when it is missing, so adding or removing it also counts as a change.

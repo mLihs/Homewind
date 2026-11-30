@@ -118,7 +118,7 @@ esp32:esp32:waveshare_esp32_s3_touch_amoled_164:UploadSpeed=921600,USBMode=hwcdc
 | Option | Value |
 | --- | --- |
 | Board | XIAO_ESP32S3 |
-| PSRAM | Disabled |
+| PSRAM | OPI PSRAM (every XIAO ESP32-S3 has 8 MB) |
 | Flash Size | 8MB |
 | Partition Scheme | Default (8MB) |
 | Flash Mode | QIO 80MHz |
@@ -133,7 +133,7 @@ esp32:esp32:waveshare_esp32_s3_touch_amoled_164:UploadSpeed=921600,USBMode=hwcdc
 FQBN:
 
 ```
-esp32:esp32:XIAO_ESP32S3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=default,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=disabled,LoopCore=1,EventsCore=1,EraseFlash=none
+esp32:esp32:XIAO_ESP32S3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=default,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none
 ```
 
 ### 3. Libraries
@@ -213,7 +213,7 @@ Usage:
 ./tools/build.sh touch --no-deploy --trainer  # optional build-id stamp only (-trainer); mirror is on in every 2.0 release build
 ```
 
-From 2.0.0 every release build includes the trainer mirror (`HW_ENABLE_TRAINER_MIRROR` + `BBS_COMPILE_TRAINER`; Touch uses PSRAM for the trainer runtime). Homewind relays a smart trainer to Zwift or Rouvy as a GATT mirror and shows a Trainer row in "Setup Sensors". Trainer firmware updates (DFU) are not mirrored — use Pause first. Besides the heart-rate strap, at most two devices (cadence sensor, power meter, trainer); without a connected power meter, the dashboard, the Touch display and Hybrid use the trainer's power. Design: `docs/TRAINER_PROXY_DESIGN.md`. Website copy: `Website/docs/WEBSITE_TRAINER_MIRROR.md`.
+From 2.0.0 every release build includes the trainer mirror (`HW_ENABLE_TRAINER_MIRROR` + `BBS_COMPILE_TRAINER`; the trainer runtime lies in PSRAM, on Basic since 2.7.0). Homewind relays a smart trainer to Zwift or Rouvy as a GATT mirror and shows a Trainer row in "Setup Sensors". Trainer firmware updates (DFU) are not mirrored — use Pause first. Besides the heart-rate strap, at most two devices (cadence sensor, power meter, trainer); without a connected power meter, the dashboard, the Touch display and Hybrid use the trainer's power. Design: `docs/TRAINER_PROXY_DESIGN.md`. Website copy: `Website/docs/WEBSITE_TRAINER_MIRROR.md`.
 
 What it does per variant:
 

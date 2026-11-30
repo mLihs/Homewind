@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Basic (XIAO) builds with PSRAM on (#26):** every XIAO ESP32-S3 has 8 MB OPI PSRAM, yet the build had it off. `tools/build.sh` now uses `PSRAM=opi` and puts the trainer mirror runtime in PSRAM on both variants (`-DBBS_TRAINER_PSRAM=1`; the Touch-only `static_assert` in `BLERelayManager.h` is gone). Basic static RAM 110,376 → 91,484 B.
+
 ## [2.6.0] - 2026-11-30
 
 Dyson fans in release builds (local MQTT, tested with a TP09): each Homewind drives either Xiaomi or Dyson fans. Devices with stored Xiaomi fans stay Xiaomi after the update; a device without fans asks for the manufacturer at the first "Add Fan". The Homewind name changes once (see Fixed).

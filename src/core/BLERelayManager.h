@@ -48,8 +48,6 @@ static_assert(BBS_MAX_DISCOVERED == BLE_DISCOVERY_MAX, "tools/build.sh must set 
 static_assert(BBS_COMPILE_POWER == 1, "tools/build.sh must set -DBBS_COMPILE_POWER=1");
 static_assert(HW_ENABLE_TRAINER_MIRROR == BBS_COMPILE_TRAINER,
               "tools/build.sh --trainer sets HW_ENABLE_TRAINER_MIRROR and BBS_COMPILE_TRAINER together");
-static_assert(!BBS_TRAINER_PSRAM || HW_ENABLE_DISPLAY, "the Trainer in PSRAM only on Touch");
-
 /**
  * @struct HwSensorInfo
  * @brief Configured sensor as seen by web/display (fixed buffers, no heap)
