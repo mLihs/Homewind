@@ -247,7 +247,7 @@ curl -X POST "http://homewind-XXXXXXXX.local/api/v1/action/fan/add?token=<32-hex
 
 Homewind then discovers and connects the fan on its own. There is no second handshake with the Token App.
 
-##### Dyson fans (`HW_ENABLE_FAN_DYSON`, test builds only)
+##### Dyson fans (`HW_ENABLE_FAN_DYSON`, release builds since 2.6.0)
 
 With the Dyson driver built in, `fan/add` depends on the fan type (`fan_type` in `system/info`):
 
