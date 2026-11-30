@@ -44,6 +44,7 @@
   let failures = 0;
   let lastSig = "";
   let pendingOpen = null;
+  let loopTimer = null;
 
   const errorText = (r) => r.error === "wait" ? `Wait ${r.wait_s} s before requesting another code.`
     : ERRORS[r.error] || `Error ${r.status}`;
@@ -216,7 +217,7 @@
   // ---- Flow: login, fan list, manual entry ----
   // A command is finished once the login task has counted it and is idle again.
   const done = () => flow.seq !== undefined && (L().seq || 0) > flow.seq && !L().busy;
-  const flowTitle = () => flow.slot >= 0 && S.draft.slots[flow.slot].status !== "free"
+  const flowTitle = () => flow.slot >= 0 && !["free", "removed"].includes(S.draft.slots[flow.slot].status)
     ? `Replace Fan in Slot ${flow.slot + 1}` : `Add ${MAKER[flow.kind]} Fan`;
   const TASK_CMD = { dyson_code: "code", dyson_login: "verify", xiaomi_qr: "qr", xiaomi_login: "qr", xiaomi_scan: "region" };
 
@@ -415,7 +416,7 @@
           body: `<img class="setup-qr" src="${esc(l.qr)}" alt="QR code for Mi Home">` +
             `<p class="modal-text">Open Mi Home on your phone, scan the code and confirm the login.</p>` +
             `<p class="modal-text-muted" id="qr-left"></p>` +
-            (l.login_url ? `<a class="setup-link" href="${esc(l.login_url)}" target="_blank" rel="noreferrer">On this phone? Open the login page instead.</a>` : ""),
+            (/^https:\/\//.test(l.login_url || "") ? `<a class="setup-link" href="${esc(l.login_url)}" target="_blank" rel="noreferrer">On this phone? Open the login page instead.</a>` : ""),
           buttons: [{ label: "Cancel", click: stopLogin }],
           onClose: stopLogin,
         });
@@ -585,8 +586,20 @@
 
   async function cancelSetup() {
     restarting("Homewind restarts into normal mode.");
-    await post("/setup/cancel");
-    setTimeout(back, 8000);
+    const r = await post("/setup/cancel");
+    if (r.ok) {
+      setTimeout(back, 8000);
+      return;
+    }
+    ended = false;
+    modal({
+      title: "Not Cancelled",
+      icon: "--icon-error-svg-data",
+      body: `<div class="error-modal"><p class="modal-text-muted">${esc(errorText(r))}</p></div>`,
+      buttons: [{ label: "Close", click: closeModal }],
+    });
+    clearTimeout(loopTimer);
+    loop();
   }
 
   // lost: the state stopped answering; if the mode still runs, it was the network, so reload.
@@ -607,7 +620,7 @@
 
   function otherDevice() {
     ended = true;
-    $("sub").textContent = "Fan setup is running on another device. Cancel Setup ends it without saving.";
+    $("sub").textContent = "This page has no access to the running fan setup: it was started on another device, or the page was reloaded during the start. Cancel Setup ends it without saving.";
     $("slots").textContent = "";
     $("btn-add").hidden = $("btn-save").hidden = true;
   }
@@ -647,7 +660,7 @@
 
   async function loop() {
     await refresh();
-    if (!ended) setTimeout(loop, 1500);
+    if (!ended) loopTimer = setTimeout(loop, 1500);
   }
 
   loop();

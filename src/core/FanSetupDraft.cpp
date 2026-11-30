@@ -109,7 +109,8 @@ bool sameFan(const Fan& a, const Fan& b, uint8_t type) {
 }
 
 bool equalFan(const Fan& a, const Fan& b) {
-  return strcmp(a.name, b.name) == 0 && strcmp(a.model, b.model) == 0 && strcmp(a.id, b.id) == 0 &&
+  return a.enabled == b.enabled && strcmp(a.name, b.name) == 0 && strcmp(a.model, b.model) == 0 &&
+         strcmp(a.id, b.id) == 0 &&
          strcmp(a.product, b.product) == 0 && strcmp(a.ip, b.ip) == 0 && strcmp(a.secret, b.secret) == 0;
 }
 
@@ -143,6 +144,17 @@ int freeSlot(const Fan& f) {
   return -1;
 }
 
+// The same fan in slot k now or before: it keeps its on/off state and, without a new IP,
+// its IP. Any other fan starts enabled.
+void keepStored(Fan& f, int k, bool keepIp) {
+  const Slot& s = s_draft->slots[k];
+  const Fan* old = sameFan(s.cur, f, s_draft->type)    ? &s.cur
+                   : sameFan(s.orig, f, s_draft->type) ? &s.orig
+                                                       : nullptr;
+  f.enabled = old ? old->enabled : true;
+  if (old && keepIp && !f.ip[0]) copyField(f.ip, sizeof(f.ip), old->ip);
+}
+
 void setCur(int k, const Fan& f) {
   Fan& cur = s_draft->slots[k].cur;
   secureZero(&cur, sizeof(cur));
@@ -154,15 +166,13 @@ Result place(Fan& f, int slot) {
   const int k = findSame(f);
   if (k >= 0) {
     if (slot >= 0 && slot != k) return IN_OTHER_SLOT;
-    const Fan& cur = s_draft->slots[k].cur;
-    f.enabled = cur.enabled;
-    if (!f.ip[0]) copyField(f.ip, sizeof(f.ip), cur.ip);  // the Dyson cloud has no IP
+    keepStored(f, k, true);  // the Dyson cloud has no IP
     setCur(k, f);
     return OK;
   }
   const int target = slot >= 0 ? slot : freeSlot(f);
   if (target < 0) return FULL;
-  f.enabled = true;
+  keepStored(f, target, true);
   setCur(target, f);
   return OK;
 }
@@ -172,7 +182,8 @@ bool slotOk(int slot, bool allowAuto) {
 }
 
 Result fromXiaomi(const fansetup::XiaomiFan& x, Fan& f) {
-  if (!validToken(x.token) || strlen(x.model) >= kXiaomiModelMax) return BAD_INPUT;
+  if (!validToken(x.token)) return BAD_INPUT;
+  if (strlen(x.model) >= kXiaomiModelMax) return UNSUPPORTED;  // longer than NVS holds
   f.used = true;
   copyName(f.name, x.name[0] ? x.name : x.model);
   copyField(f.model, sizeof(f.model), x.model);
@@ -373,7 +384,7 @@ Result manual(int slot, const char* ip, const char* secret, const char* serial, 
     if (k >= 0 && k != target) r = IN_OTHER_SLOT;
     else if (target < 0) r = FULL;
     else {
-      f.enabled = base ? base->enabled : true;
+      keepStored(f, target, false);  // the IP field is the user's entry
       setCur(target, f);
     }
   }

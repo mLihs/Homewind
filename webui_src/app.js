@@ -3556,14 +3556,16 @@ window.startRebootMonitoring = function (options) {
       fail(FAN_SETUP_ERRORS[data.error] || "The fan setup could not be started.", data.error || `HTTP ${res.status}`);
       return;
     }
+    // A request sent while Homewind restarts may hang until the browser gives up
+    const signal = () => (AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined);
     const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       try {
-        const info = await fetch("/api/v1/system/info", { cache: "no-store" });
+        const info = await fetch("/api/v1/system/info", { cache: "no-store", signal: signal() });
         if (!info.ok || !/^mode=fan_setup$/m.test(await info.text())) continue;
         const session = await fetch("/setup/session", {
-          method: "POST", headers: window.HW_POST_HEADERS, body: new URLSearchParams({ token: data.token }),
+          method: "POST", headers: window.HW_POST_HEADERS, body: new URLSearchParams({ token: data.token }), signal: signal(),
         });
         if (session.ok) {
           window.location.href = "/";
