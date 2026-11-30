@@ -3117,6 +3117,10 @@ window.startRebootMonitoring = function (options) {
               AppModal.close();
             } else {
               // API call failed
+              if (handleFanTypeNotSet(apiResult.error)) {
+                tokenInput.value = "";
+                return;
+              }
               showError(apiResult.error || 'Failed to add fan');
               updateSaveButtonState();
             }
@@ -3424,6 +3428,19 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
+   * The page still holds a manufacturer the firmware no longer has (e.g. after a
+   * factory or fan reset): switch to the manufacturer choice instead of failing.
+   * @private
+   */
+  function handleFanTypeNotSet(error) {
+    if (error !== "fan_type_not_set") return false;
+    AppModal.close();
+    setFanType("none");
+    openFanTypeModal();
+    return true;
+  }
+
+  /**
    * Fan type not chosen yet: pick the manufacturer, store it, wait for the reboot.
    * @private
    */
@@ -3546,6 +3563,10 @@ window.startRebootMonitoring = function (options) {
         window.ApiV1.addDysonFan(v.serial, v.ptype, v.cred, v.ip).then((apiResult) => {
           saveButton.disabled = false;
           if (!apiResult.ok) {
+            if (handleFanTypeNotSet(apiResult.error)) {
+              field("cred").value = "";
+              return;
+            }
             const messages = {
               fan_exists: "This fan is already added.",
               no_free_slot: "All fan slots are in use.",
