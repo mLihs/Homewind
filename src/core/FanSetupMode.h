@@ -49,7 +49,7 @@ uint32_t idleLeftMs();
 /** Setup mode: end without saving (restart into normal mode). */
 void requestExit();
 
-/** Setup mode, loop task: timeouts and exit. */
+/** Setup mode, loop task: starts the login task, timeouts and exit (wipes the login secrets first). */
 void loop(bool staOnline, bool apActive);
 
 }  // namespace FanSetupMode

@@ -15,6 +15,7 @@
 #include <esp_system.h>
 #include "Crc16.h"
 #include "DebugLog.h"
+#include "FanSetupLogin.h"
 #include "MaintenanceMode.h"
 
 namespace FanSetupMode {
@@ -141,7 +142,9 @@ void noteActivity() {
 }
 
 uint32_t idleLeftMs() {
-  const uint32_t idle = millis() - s_lastActivityMs;
+  // Read the stamp before millis(): a web handler may renew it in between.
+  const uint32_t last = s_lastActivityMs;
+  const uint32_t idle = millis() - last;
   return idle >= HW_FAN_SETUP_IDLE_MS ? 0 : HW_FAN_SETUP_IDLE_MS - idle;
 }
 
@@ -151,8 +154,12 @@ void requestExit() {
 
 void loop(bool staOnline, bool apActive) {
   if (!s_active) return;
+  // Without BLE and fans nothing in loop() blocks. The login task on this core can inherit a
+  // high priority through the lwIP lock, but it only gets scheduled when this task yields.
+  vTaskDelay(1);
   const uint32_t now = millis();
   if (staOnline) s_lastStaMs = now;
+  FanSetupLogin::loop(staOnline);
   const char* why = nullptr;
   if (s_exitRequested) {
     why = "cancel";
@@ -163,13 +170,13 @@ void loop(bool staOnline, bool apActive) {
   } else if (idleLeftMs() == 0) {
     why = "idle";
   }
-  if (!why) return;
-  static bool s_logged = false;
-  if (!s_logged) {
-    s_logged = true;
+  static bool s_ending = false;
+  if (!why && !s_ending) return;
+  if (!s_ending) {
+    s_ending = true;
     HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
   }
-  MaintenanceMode::requestRestart();
+  if (FanSetupLogin::shutdown()) MaintenanceMode::requestRestart();
 }
 
 }  // namespace FanSetupMode

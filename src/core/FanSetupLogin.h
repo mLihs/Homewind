@@ -1,0 +1,43 @@
+/**
+ * @file FanSetupLogin.h
+ * @brief Cloud logins of the fan setup mode (Dyson e-mail code, Xiaomi QR)
+ *
+ * All cloud calls run in one login task; web handlers only queue a command and
+ * read a snapshot. Sessions and results live in PSRAM when the board has it.
+ * Tokens and credentials stay on the device: the snapshot carries list indices,
+ * names and the credential length, never the secret itself.
+ */
+
+#ifndef HOMEWIND_FAN_SETUP_LOGIN_H
+#define HOMEWIND_FAN_SETUP_LOGIN_H
+
+#include <stdint.h>
+
+class String;
+
+namespace FanSetupLogin {
+
+enum Result { OK, BUSY, BAD_INPUT, WAIT, NOT_READY };
+
+/** Loop task, setup mode only: starts the task and SNTP once the station is online. */
+void loop(bool staOnline);
+
+/** Loop task, before the restart out of the setup mode: stops the task, then wipes all secrets.
+ *  Call until it returns true (the task finishes its current request first, at most 20 s). */
+bool shutdown();
+
+/** Web handlers. waitS is set for WAIT. */
+Result dysonCode(const char* email, const char* country, const char* culture, uint32_t& waitS);
+Result dysonVerify(const char* code, const char* password);
+Result xiaomiStart(const char* region);
+/** After a Xiaomi login: look in another region without a new QR code. */
+Result xiaomiRegion(const char* region);
+/** Stops a waiting QR login or a region scan. */
+void cancel();
+
+/** Appends the login snapshot as a JSON object. */
+void appendState(String& out);
+
+}  // namespace FanSetupLogin
+
+#endif  // HOMEWIND_FAN_SETUP_LOGIN_H
