@@ -96,8 +96,9 @@
 // Dyson fan driver (Refactoring/FAN_DRIVER_CONCEPT.md §5, DysonFanAsync). With 1
 // the fan type (NVS fan_type) chooses Xiaomi or Dyson at boot and no driver
 // starts until a type is set; with 0 the device is Xiaomi-only as before.
+// On in release builds from 2.6.0.
 #ifndef HW_ENABLE_FAN_DYSON
-#define HW_ENABLE_FAN_DYSON 0
+#define HW_ENABLE_FAN_DYSON 1
 #endif
 #if HW_ENABLE_FAN_DYSON && !(HW_ENABLE_FANS && HW_ENABLE_NVS)
 #error "HW_ENABLE_FAN_DYSON requires HW_ENABLE_FANS and HW_ENABLE_NVS"

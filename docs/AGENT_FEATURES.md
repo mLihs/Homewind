@@ -19,13 +19,14 @@ Rules
   and must not change the Basic build unless intended.
 - Measure heap (`t`/`h`, `HEAP_BENCHMARK.md`) before and after each feature.
 
-## Current state (verified 2026-11-28, Homewind 2.5.0, BikeSensor 3.3.4)
+## Current state (verified 2026-11-30, Homewind 2.6.0, BikeSensor 3.3.5)
 
 - **Shipped since 1.8.1:** Network identity 2.2.0; Karoo HTTP API 2.3.0
   (`/api/v1/state`, `fan/step`, `fanmode/cycle`); Fan modes Pure/Smart/Hybrid
   (1.8.0); **2.4.0** Fans P1 (FanCommon/SMA 3.0/FanBus) + HR ± inactive at
   50/200 (`HEART_RATE_SETTINGS` flags; HomeWindWSAmoled **1.8.0**); **2.5.0**
-  trainer wheel speed `speed=` in `/api/v1/state` (`TrainerSpeed.h`).
+  trainer wheel speed `speed=` in `/api/v1/state` (`TrainerSpeed.h`); **2.6.0**
+  Dyson fans (`HW_ENABLE_FAN_DYSON`, DysonFanAsync 0.3.0, fan type per device).
 - **Trainer mirror (release builds from 2.0):** Homewind can mirror a smart
   trainer to apps (CPS + Tacx FE-C over BLE as needed). This is **not** an
   FTMS control proxy — apps still do not get ERG/simulation *through*
@@ -46,7 +47,7 @@ Rules
 - NimBLE-Arduino 2.5.2+hw1: connection-handle crash fix; keep re-testing if
   `MAX_CONNECTIONS` rises.
 - **Fans (P1, 2026-11-27):** `FanCommon` + SmartMiFanAsync 3.0 + `FanBus`
-  (Xiaomi). Dyson P2 blocked until real HW (`Refactoring/AGENT_FAN_P1.md`).
+  (Xiaomi); Dyson since 2.6.0 (`Refactoring/AGENT_FAN_P1.md`, `AGENT_DYSON_P2.md`).
 - BBS `src/` line budget: 2,600 non-blank, non-`//` lines (BBS v3 design);
   FTMS client+server still need a budget decision before §2 lands in BBS.
 

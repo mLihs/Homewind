@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-11-30
+
+Dyson fans in release builds (local MQTT, tested with a TP09): each Homewind drives either Xiaomi or Dyson fans. Devices with stored Xiaomi fans stay Xiaomi after the update; a device without fans asks for the manufacturer at the first "Add Fan". The Homewind name changes once (see Fixed).
+
 ### Added
 - **Dyson fans P2 step 2 (behind `HW_ENABLE_FAN_DYSON`, default 0):** `FanBus` drives DysonFanAsync next to Xiaomi; NVS `fan_type` (1 Xiaomi, 2 Dyson) picks the driver at boot; Dyson fans in the `fans_dys` blob (`src/core/DysonFanBlob.h`, credential never leaves NVS and the library); `FanController::addDysonFan`. `tools/build.sh --dyson` for test builds. New `src/core/FanTypeDecision.h` and `tests/fan_type_decision_test.cpp`. See `Refactoring/AGENT_DYSON_P2.md`.
 - **Dyson fans P2 step 3 (same flag):** `POST fan/type?type=xiaomi|dyson` (once, reboots; 409 when set), `POST fan/reset` (maintenance reason `fan_reset`: erases `fan_type`, `fans_data`, `fans_dys`, reboots; nothing erased if stopping fails), `fan/add` with `serial`, `ptype`, `cred`, `ip` for Dyson and `409 fan_type_not_set` while no type is set, Dyson `id` = last 8 serial characters for `fan/control` / `fan/remove`, `system/info` `fan_type=`. See `docs/05_APIS.md`.
@@ -22,8 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dyson (unreleased, review):** `fan/add` checks the characters of `serial`, `ptype` and `cred` and answers `409 fan_exists` / `409 no_free_slot` / `503 busy` instead of `200` / `400`; Fan Reset erases `fan_type` last and does not reboot after a failed erase; removing a Dyson fan no longer switches it on briefly; `FanBus::slot()` reports unused Dyson slots as missing like Xiaomi; `system/info` `fan_type=unknown` until the fan controller has started (WebUI retries).
 
 ### Changed
+- **`HW_ENABLE_FAN_DYSON` is on in release builds** (default 1 in `Config.h`); `tools/build.sh` always compiles DysonFanAsync, `--dyson` is only a test stamp. Verified with a 36-min real ride on the Touch (TP09, HR strap, power meter, trainer mirror, app; 0 errors, free min 35.3 KB, largest block min 19.4 KB) and the 60-min simulated ride on the XIAO (`docs/HEAP_BENCHMARK.md`).
 - **Dyson (same flag):** Homewind's ON and speed commands also switch oscillation off (DysonFanAsync 0.3.0), so a fan left oscillating by its remote or app blows steadily during a ride. Xiaomi unchanged.
-- **Fans:** first boot writes `fan_type = 1` when Xiaomi fans are stored (migration); release builds stay Xiaomi-only. `FanBus::info()` removed, call sites use `FanBus::slot()` / `FanErr`; heap diagnostics print the fan model instead of a token prefix.
+- **Fans:** first boot writes `fan_type = 1` when Xiaomi fans are stored (migration), so an updated Xiaomi setup keeps working without a choice. `FanBus::info()` removed, call sites use `FanBus::slot()` / `FanErr`; heap diagnostics print the fan model instead of a token prefix.
 
 ## [2.5.0] - 2026-11-28
 

@@ -48,7 +48,7 @@ Options:
   --no-deploy       keep the local manifest; do not copy firmware into the website tree
   --clean           delete the object cache before compiling
   --fan-power       test stamp: force HW_ENABLE_FAN_POWER_MODE=1 (needs --no-deploy)
-  --dyson           test stamp: force HW_ENABLE_FAN_DYSON=1 (needs --no-deploy)
+  --dyson           test stamp only (Dyson driver is on in every release build from 2.6.0; needs --no-deploy)
   --fake-hr         test stamp: HW_DEBUG_FAKE_HR=1, built-in 5-min HR profile instead of a strap (needs --no-deploy)
   --no-ble          test stamp: HW_DIAG_NO_BLE=1, no BLE/fans/HR/WebSocket, heap to Serial every 10 s (needs --no-deploy)
   --trainer         test stamp only (trainer mirror is on in every release build from 2.0; needs --no-deploy)
@@ -220,9 +220,6 @@ assert_workspace_libs() {
       die "$variant build compiled the Arduino libraries copy of $name"
     fi
     if [[ "$variant" == "basic" && "$name" == "HomeWindWSAmoled" ]]; then
-      continue
-    fi
-    if [[ "$DYSON" -eq 0 && "$name" == "DysonFanAsync" ]]; then
       continue
     fi
     if ! grep -F "$WORKSPACE/$name/" "$log" >/dev/null; then
