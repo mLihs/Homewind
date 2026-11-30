@@ -13,7 +13,14 @@
 
 #include <stdint.h>
 
+#include <stddef.h>
+
 class String;
+
+namespace fansetup {
+struct XiaomiFan;
+struct DysonDevice;
+}
 
 namespace FanSetupLogin {
 
@@ -35,8 +42,20 @@ Result xiaomiRegion(const char* region);
 /** Stops a waiting QR login or a region scan. */
 void cancel();
 
+/** True while a command runs; the mode counts this as activity. */
+bool busy();
+
+/** Copies a complete list item including its secret, only if it is still the one with this
+ *  did/serial (the list can be rebuilt between the snapshot and the request); nullptr skips
+ *  the check. False past the end of the list. */
+bool copyXiaomi(size_t i, const char* did, fansetup::XiaomiFan& out);
+bool copyDyson(size_t i, const char* serial, fansetup::DysonDevice& out);
+
 /** Appends the login snapshot as a JSON object. */
 void appendState(String& out);
+
+/** Appends s as a JSON string with quotes. */
+void addJsonString(String& out, const char* s);
 
 }  // namespace FanSetupLogin
 

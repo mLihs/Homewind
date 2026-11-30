@@ -707,6 +707,80 @@ bool FanController::loadFansFromNVS() {
   return true;
 }
 
+namespace {
+void formatIp(const uint8_t ip[4], char* out, size_t len) {
+  if (!ip[0] && !ip[1] && !ip[2] && !ip[3]) {
+    out[0] = '\0';
+    return;
+  }
+  snprintf(out, len, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+}
+}  // namespace
+
+uint8_t FanController::readStoredFans(StoredFan* out) {
+  memset(out, 0, sizeof(StoredFan) * MAX_FANS);
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, true)) return hw::kFanTypeNone;
+  const bool hasKey = prefs.isKey(NVS_KEY_TYPE);
+  const uint8_t stored = hasKey ? prefs.getUChar(NVS_KEY_TYPE, hw::kFanTypeNone) : hw::kFanTypeNone;
+
+  NVSFanData x;
+  bool xiaomiOk = prefs.getBytesLength(NVS_KEY_DATA) == sizeof(x) &&
+                  prefs.getBytes(NVS_KEY_DATA, &x, sizeof(x)) == sizeof(x) &&
+                  x.crc16 == Crc16::calcCRC16(reinterpret_cast<const uint8_t*>(&x), sizeof(x) - sizeof(x.crc16)) &&
+                  (x.version == 2 || x.version == NVS_DATA_VERSION) && x.fanCount <= MAX_FANS;
+#if HW_ENABLE_FAN_DYSON
+  hw::DysonFanNvsData d;
+  const bool dysonOk = prefs.getBytesLength(NVS_KEY_DYSON) == sizeof(d) &&
+                       prefs.getBytes(NVS_KEY_DYSON, &d, sizeof(d)) == sizeof(d) &&
+                       hw::dysonFanValidate(reinterpret_cast<const uint8_t*>(&d), sizeof(d)) == hw::DysonFanLoad::OK;
+#endif
+  prefs.end();
+
+  bool xiaomiFans = false;
+  for (uint8_t i = 0; xiaomiOk && i < MAX_FANS; ++i) {
+    const NVSFanEntry& e = x.fans[i];
+    const bool used = e.token[0] && memchr(e.token, '\0', sizeof(e.token)) &&
+                      (x.version == 2 ? i < x.fanCount : e.used != 0);
+    xiaomiFans |= used;
+  }
+  bool persist = false;
+  const uint8_t type = hw::fanTypeResolve(hasKey, stored, xiaomiFans, persist);
+
+  if (type == hw::kFanTypeXiaomi && xiaomiOk) {
+    for (uint8_t i = 0; i < MAX_FANS; ++i) {
+      const NVSFanEntry& e = x.fans[i];
+      if (!e.token[0] || !memchr(e.token, '\0', sizeof(e.token))) continue;
+      if (x.version == 2 ? i >= x.fanCount : !e.used) continue;
+      StoredFan& f = out[i];
+      f.used = true;
+      f.enabled = e.enabled != 0;
+      strlcpy(f.secret, e.token, sizeof(f.secret));
+      formatIp(e.ip, f.ip, sizeof(f.ip));
+      memcpy(f.model, e.model, sizeof(e.model));
+      f.model[sizeof(f.model) - 1] = '\0';
+    }
+  }
+#if HW_ENABLE_FAN_DYSON
+  if (type == hw::kFanTypeDyson && dysonOk) {
+    for (uint8_t i = 0; i < MAX_FANS; ++i) {
+      const hw::DysonFanNvsEntry& e = d.fans[i];
+      if (!e.used) continue;
+      StoredFan& f = out[i];
+      f.used = true;
+      f.enabled = e.enabled != 0;
+      strlcpy(f.secret, e.cred, sizeof(f.secret));
+      formatIp(e.ip, f.ip, sizeof(f.ip));
+      strlcpy(f.serial, e.serial, sizeof(f.serial));
+      strlcpy(f.product, e.product, sizeof(f.product));
+    }
+  }
+  memset(&d, 0, sizeof(d));
+#endif
+  memset(&x, 0, sizeof(x));
+  return type;
+}
+
 bool FanController::saveFansToNVS() {
 #if HW_ENABLE_FAN_DYSON
   if (_type == FanDriverType::Dyson) return saveDysonToNVS();

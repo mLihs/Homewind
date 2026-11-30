@@ -163,7 +163,8 @@ The build system automatically generates headers from `webui_src/`:
 1. Minifies `app.js` (Terser) and `app.css` (Lightning CSS), inlines both into `webui_src/index.html` (`__WEBUI_CSS__`, `__WEBUI_JS__`)
 2. Calculates the content hash (`data-webui-build`)
 3. Generates one GZIP PROGMEM header with ETag (`webui_index_html.h`; compressed with Zopfli, `brew install zopfli`)
-4. Embeds it in flash (no RAM usage)
+4. Builds the fan setup page the same way from `setup.html`, `app.css` and `setup.js` (`webui_setup_html.h`, no `app.js`); fails above 25 KB gzipped
+5. Embeds them in flash (no RAM usage)
 
 ### Manual Build
 

@@ -15,6 +15,7 @@
 #include <esp_system.h>
 #include "Crc16.h"
 #include "DebugLog.h"
+#include "FanSetupDraft.h"
 #include "FanSetupLogin.h"
 #include "MaintenanceMode.h"
 
@@ -25,13 +26,15 @@ struct BootRequest {
   uint32_t magic;
   uint8_t token[16];
   uint16_t crc;
-  uint16_t pad;
+  uint8_t fanType;
+  uint8_t pad;
 };
 constexpr uint32_t kRequestMagic = 0x48574653;  // "HWFS"
 
 RTC_NOINIT_ATTR BootRequest s_rtcRequest;
 
 bool s_active = false;
+uint8_t s_fanType = 0;
 uint8_t s_token[16];
 std::atomic<bool> s_tokenValid{false};
 uint8_t s_session[16];
@@ -42,9 +45,10 @@ std::atomic<uint32_t> s_lastActivityMs{0};
 uint32_t s_lastStaMs = 0;
 
 uint16_t requestCrc(const BootRequest& r) {
-  uint8_t buf[sizeof(r.magic) + sizeof(r.token)];
+  uint8_t buf[sizeof(r.magic) + sizeof(r.token) + sizeof(r.fanType)];
   memcpy(buf, &r.magic, sizeof(r.magic));
   memcpy(buf + sizeof(r.magic), r.token, sizeof(r.token));
+  buf[sizeof(buf) - 1] = r.fanType;
   return Crc16::calcCRC16(buf, sizeof(buf));
 }
 
@@ -85,6 +89,7 @@ void captureBoot() {
   if (esp_reset_reason() == ESP_RST_SW && s_rtcRequest.magic == kRequestMagic &&
       s_rtcRequest.crc == requestCrc(s_rtcRequest)) {
     memcpy(s_token, s_rtcRequest.token, sizeof(s_token));
+    s_fanType = s_rtcRequest.fanType;
     s_tokenValid = true;
     s_active = true;
     s_lastActivityMs = millis();
@@ -97,10 +102,15 @@ bool active() {
   return s_active;
 }
 
-bool arm(char* tokenHex, size_t len) {
+uint8_t fanType() {
+  return s_fanType;
+}
+
+bool arm(char* tokenHex, size_t len, uint8_t type) {
   if (s_active || !tokenHex || len < kTokenHexLen + 1) return false;
   BootRequest r = {};
   r.magic = kRequestMagic;
+  r.fanType = type;
   esp_fill_random(r.token, sizeof(r.token));
   r.crc = requestCrc(r);
   s_rtcRequest = r;
@@ -159,7 +169,10 @@ void loop(bool staOnline, bool apActive) {
   vTaskDelay(1);
   const uint32_t now = millis();
   if (staOnline) s_lastStaMs = now;
+  FanSetupDraft::begin(s_fanType);
   FanSetupLogin::loop(staOnline);
+  // A QR code waiting for the phone or a running region scan is no idle session.
+  if (FanSetupLogin::busy()) noteActivity();
   const char* why = nullptr;
   if (s_exitRequested) {
     why = "cancel";
@@ -176,7 +189,10 @@ void loop(bool staOnline, bool apActive) {
     s_ending = true;
     HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
   }
-  if (FanSetupLogin::shutdown()) MaintenanceMode::requestRestart();
+  if (FanSetupLogin::shutdown()) {
+    FanSetupDraft::wipe();
+    MaintenanceMode::requestRestart();
+  }
 }
 
 }  // namespace FanSetupMode

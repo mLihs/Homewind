@@ -13,61 +13,15 @@
 #include <string.h>
 #include <strings.h>
 #include "../core/DeviceIdentity.h"
+#include "../core/FanSetupDraft.h"
 #include "../core/FanSetupLogin.h"
 #include "../core/FanSetupMode.h"
 #include "../fansetup/FsBuf.h"
+#include "../generated/webui_setup_html.h"
 #include "WebHelpers.h"
 
 namespace FanSetupServer {
 namespace {
-
-// Test page until U4: cloud logins, found devices, Cancel.
-const char kPage[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Homewind fan setup</title>
-<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}button,input,select{font-size:1rem;padding:.4rem .6rem;margin:.2rem 0}
-#e{color:#b00}table{border-collapse:collapse}td{border:1px solid #ccc;padding:.2rem .4rem}img{max-width:14rem}</style>
-</head><body><h1>Fan setup</h1><p id="m">Loading...</p><p id="e"></p>
-<div id="ui" hidden>
-<h2>Dyson</h2><input id="email" type="email" placeholder="E-mail" autocomplete="username">
-<input id="country" value="DE" size="2" title="Country"><input id="culture" value="de-DE" size="5" title="Language">
-<button id="bcode">Request code</button><br>
-<input id="code" placeholder="Code from the e-mail" inputmode="numeric" autocomplete="one-time-code">
-<input id="pw" type="password" placeholder="Dyson password" autocomplete="current-password">
-<button id="bverify">Log in</button><table id="td"></table>
-<h2>Xiaomi</h2><select id="region"><option value="auto">Automatic (all regions)</option><option>de</option><option>us</option>
-<option>sg</option><option>ru</option><option>i2</option><option>in</option><option>tw</option><option>cn</option></select>
-<button id="bqr">Show QR code</button><button id="bregion">Look in this region</button><button id="bstop">Stop</button>
-<div id="qr"></div><table id="tx"></table></div>
-<pre id="s"></pre><button id="c">Cancel fan setup</button>
-<script>
-const H={"X-Homewind":"1"},$=i=>document.getElementById(i);let lastQr="";
-async function post(p,d){const r=await fetch(p,{method:"POST",headers:H,body:new URLSearchParams(d||{})});
-if(!r.ok)$("e").textContent=p+": "+r.status+" "+await r.text();else $("e").textContent=""}
-function table(t,rows){t.textContent="";rows.forEach(r=>{const tr=t.insertRow();r.forEach(c=>{tr.insertCell().textContent=c})})}
-async function poll(){let r=null;try{r=await fetch("/setup/state")}catch(e){}
-if(r&&r.status==403){$("m").textContent="Fan setup is running on another device. Cancel ends it without saving.";return}
-if(r&&r.ok){const s=await r.json(),l=s.login||{};$("ui").hidden=false;
-$("m").textContent=(l.busy?"Working: ":"")+(l.msg||(l.ready?"Ready.":"Waiting for WiFi..."));$("m").style.color=l.error?"#b00":"";
-["bcode","bverify","bqr","bregion"].forEach(b=>$(b).disabled=!!l.busy);
-table($("td"),(l.dyson||[]).map(d=>[d.name,d.model,d.serial,d.mqtt_type,d.support,d.cred_len?"credential "+d.cred_len+" chars":"-"]));
-table($("tx"),(l.xiaomi||[]).map(f=>[f.name,f.model,f.ip,f.server,f.online?"online":"offline"]));
-if((l.qr||"")!=lastQr){lastQr=l.qr||"";$("qr").textContent="";if(lastQr){const i=document.createElement("img");i.src=lastQr;i.alt="QR";
-const a=document.createElement("a");a.href=l.login_url;a.textContent="Or open this link on the phone";a.target="_blank";a.rel="noreferrer";
-$("qr").append(i,document.createElement("br"),a)}}
-const v=Object.assign({},s);delete v.login;["dyson","xiaomi","msg","qr","login_url"].forEach(k=>delete l[k]);v.login=l;
-$("s").textContent=JSON.stringify(v,null,1)}
-setTimeout(poll,1500)}
-async function back(){try{const t=await (await fetch("/api/v1/system/info",{cache:"no-store"})).text();
-if(!t.includes("mode=fan_setup")){location.href="/";return}}catch(e){}setTimeout(back,2000)}
-$("bcode").onclick=()=>post("/setup/dyson/code",{email:$("email").value,country:$("country").value,culture:$("culture").value});
-$("bverify").onclick=()=>{post("/setup/dyson/verify",{code:$("code").value,password:$("pw").value});$("pw").value="";$("code").value=""};
-$("bqr").onclick=()=>post("/setup/xiaomi/start",{region:$("region").value});
-$("bregion").onclick=()=>post("/setup/xiaomi/region",{region:$("region").value});
-$("bstop").onclick=()=>post("/setup/login/cancel");
-$("c").onclick=async()=>{try{await fetch("/setup/cancel",{method:"POST",headers:H})}catch(e){}
-$("m").textContent="Restarting...";$("s").textContent="";$("ui").hidden=true;setTimeout(back,8000)};
-poll();
-</script></body></html>)HTML";
 
 constexpr char kCookieName[] = "hw_setup=";
 
@@ -138,7 +92,8 @@ bool hasSession(AsyncWebServerRequest* request) {
 
 void handlePage(AsyncWebServerRequest* request) {
   if (!admit(request)) return;
-  AsyncWebServerResponse* res = request->beginResponse_P(200, "text/html", kPage);
+  AsyncWebServerResponse* res = request->beginResponse_P(200, "text/html", webui_setup_html_data, webui_setup_html_len);
+  res->addHeader("Content-Encoding", "gzip");
   addPrivacyHeaders(res);
   request->send(res);
 }
@@ -178,6 +133,8 @@ void handleState(AsyncWebServerRequest* request) {
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
   String json(head);
   FanSetupLogin::appendState(json);
+  json += ",\"draft\":";
+  FanSetupDraft::appendState(json);
   json += '}';
   AsyncWebServerResponse* res = request->beginResponse(200, "application/json", json);
   addPrivacyHeaders(res);
@@ -259,6 +216,69 @@ void handleLoginCancel(AsyncWebServerRequest* request) {
   sendJson(request, 202, "{\"ok\":true}");
 }
 
+// Missing slot = first free one; anything but -1..3 fails in the draft.
+int slotParam(AsyncWebServerRequest* request) {
+  const char* s = param(request, "slot");
+  if (!*s) return -1;
+  char* end = nullptr;
+  const long v = strtol(s, &end, 10);
+  return (*end || v < -1 || v > 3) ? -2 : static_cast<int>(v);
+}
+
+void sendDraftResult(AsyncWebServerRequest* request, FanSetupDraft::Result r) {
+  switch (r) {
+    case FanSetupDraft::OK:
+      FanSetupMode::noteActivity();
+      sendJson(request, 200, "{\"ok\":true}");
+      break;
+    case FanSetupDraft::BAD_INPUT: sendJson(request, 400, "{\"ok\":false,\"error\":\"bad_input\"}"); break;
+    case FanSetupDraft::UNSUPPORTED: sendJson(request, 400, "{\"ok\":false,\"error\":\"unsupported\"}"); break;
+    case FanSetupDraft::NOT_FOUND: sendJson(request, 409, "{\"ok\":false,\"error\":\"list_changed\"}"); break;
+    case FanSetupDraft::FULL: sendJson(request, 409, "{\"ok\":false,\"error\":\"full\"}"); break;
+    case FanSetupDraft::IN_OTHER_SLOT: sendJson(request, 409, "{\"ok\":false,\"error\":\"in_other_slot\"}"); break;
+    default: sendJson(request, 503, "{\"ok\":false,\"error\":\"not_ready\"}"); break;
+  }
+}
+
+void handleDraftAdd(AsyncWebServerRequest* request) {
+  if (!admitSession(request)) return;
+  const char* i = param(request, "i");
+  char* end = nullptr;
+  const unsigned long index = strtoul(i, &end, 10);
+  if (!*i || *end) {
+    sendDraftResult(request, FanSetupDraft::BAD_INPUT);
+    return;
+  }
+  sendDraftResult(request, FanSetupDraft::addFromList(index, param(request, "id"), slotParam(request)));
+}
+
+void handleDraftRemove(AsyncWebServerRequest* request) {
+  if (!admitSession(request)) return;
+  sendDraftResult(request, FanSetupDraft::remove(slotParam(request)));
+}
+
+void handleDraftUndo(AsyncWebServerRequest* request) {
+  if (!admitSession(request)) return;
+  sendDraftResult(request, FanSetupDraft::undo(slotParam(request)));
+}
+
+void handleDraftManual(AsyncWebServerRequest* request) {
+  if (!admitSession(request)) {
+    wipeParam(request, "secret");
+    return;
+  }
+  const FanSetupDraft::Result r =
+      FanSetupDraft::manual(slotParam(request), param(request, "ip"), param(request, "secret"),
+                            param(request, "serial"), param(request, "product"), param(request, "model"));
+  wipeParam(request, "secret");
+  sendDraftResult(request, r);
+}
+
+void handleSave(AsyncWebServerRequest* request) {
+  if (!admitSession(request)) return;
+  sendJson(request, 501, "{\"ok\":false,\"error\":\"not_implemented\"}");
+}
+
 // No session needed: writes nothing and ends in normal mode.
 void handleCancel(AsyncWebServerRequest* request) {
   if (!admit(request)) return;
@@ -287,6 +307,11 @@ void registerRoutes(AsyncWebServer* server) {
   server->on("/setup/xiaomi/start", HTTP_POST, handleXiaomiStart);
   server->on("/setup/xiaomi/region", HTTP_POST, handleXiaomiRegion);
   server->on("/setup/login/cancel", HTTP_POST, handleLoginCancel);
+  server->on("/setup/draft/add", HTTP_POST, handleDraftAdd);
+  server->on("/setup/draft/remove", HTTP_POST, handleDraftRemove);
+  server->on("/setup/draft/undo", HTTP_POST, handleDraftUndo);
+  server->on("/setup/draft/manual", HTTP_POST, handleDraftManual);
+  server->on("/setup/save", HTTP_POST, handleSave);
 }
 
 void registerNotFound(AsyncWebServer* server) {

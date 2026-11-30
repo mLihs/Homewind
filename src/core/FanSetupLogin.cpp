@@ -74,6 +74,7 @@ std::atomic<bool> s_busy{false};
 std::atomic<bool> s_cancel{false};
 std::atomic<bool> s_xiaomiLoggedIn{false};
 volatile Command s_cmd = CMD_NONE;
+uint32_t s_seq = 0;  // under s_lock; counts submitted commands so the page can tell its result from an older one
 bool s_started = false;
 bool s_closing = false;  // set under s_lock; no command is accepted afterwards
 bool s_wiped = false;
@@ -400,6 +401,7 @@ Result submit(Command cmd) {
   s_cmd = cmd;
   s_cancel = false;
   s_busy = true;
+  ++s_seq;
   xTaskNotifyGive(s_task);
   return OK;
 }
@@ -416,6 +418,13 @@ bool validText(const char* s, size_t minLen, size_t maxLen) {
 bool validRegion(const char* r) {
   return strcmp(r, "auto") == 0 || xiaomiServerKnown(r);
 }
+
+uint32_t leftS(uint32_t startMs, uint32_t periodMs) {
+  const uint32_t passed = millis() - startMs;
+  return passed >= periodMs ? 0 : (periodMs - passed + 999) / 1000;
+}
+
+}  // namespace
 
 void addJsonString(String& o, const char* s) {
   o += '"';
@@ -434,13 +443,6 @@ void addJsonString(String& o, const char* s) {
   }
   o += '"';
 }
-
-uint32_t leftS(uint32_t startMs, uint32_t periodMs) {
-  const uint32_t passed = millis() - startMs;
-  return passed >= periodMs ? 0 : (periodMs - passed + 999) / 1000;
-}
-
-}  // namespace
 
 void loop(bool staOnline) {
   if (!s_started && staOnline) start();
@@ -526,6 +528,26 @@ void cancel() {
   s_cancel = true;
 }
 
+bool busy() {
+  return s_busy;
+}
+
+bool copyXiaomi(size_t i, const char* did, XiaomiFan& out) {
+  if (!ready()) return false;
+  Lock l;
+  if (i >= s_work->xiaomiShown || (did && strcmp(s_work->xiaomi.items[i].did, did) != 0)) return false;
+  out = s_work->xiaomi.items[i];
+  return true;
+}
+
+bool copyDyson(size_t i, const char* serial, DysonDevice& out) {
+  if (!ready()) return false;
+  Lock l;
+  if (i >= s_work->dysonShown || (serial && strcmp(s_work->dyson.items[i].serial, serial) != 0)) return false;
+  out = s_work->dyson.items[i];
+  return true;
+}
+
 void appendState(String& o) {
   if (!ready()) {
     o += "{\"ready\":false,\"time_ok\":";
@@ -536,6 +558,8 @@ void appendState(String& o) {
   const Work& w = *s_work;
   o += "{\"ready\":true,\"busy\":";
   o += s_busy ? "true" : "false";
+  o += ",\"seq\":";
+  o += static_cast<unsigned>(s_seq);
   o += ",\"task\":";
   addJsonString(o, w.task);
   o += ",\"msg\":";
@@ -590,6 +614,8 @@ void appendState(String& o) {
     if (i) o += ',';
     o += "{\"i\":";
     o += static_cast<unsigned>(i);
+    o += ",\"did\":";
+    addJsonString(o, f.did);
     o += ",\"name\":";
     addJsonString(o, f.name);
     o += ",\"model\":";

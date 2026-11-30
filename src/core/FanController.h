@@ -99,6 +99,19 @@ public:
   /** Fan Reset: erases fan_type and both fan blobs (loop task, maintenance ACKED). */
   static bool eraseFanStorage();
 #endif
+  /** Stored fan as the fan setup mode sees it; secret is the Xiaomi token or the Dyson credential. */
+  struct StoredFan {
+    bool used;
+    bool enabled;
+    char secret[96];
+    char ip[16];      // empty when unknown
+    char model[24];   // Xiaomi
+    char serial[24];  // Dyson
+    char product[8];  // Dyson
+  };
+  /** Reads fan_type and the matching blob without a driver and without writing (no migration).
+   *  Fills out[MAX_FANS] and returns the type (hw::kFanType*). */
+  static uint8_t readStoredFans(StoredFan* out);
   void stopForMaintenance();      // non-blocking, one-way until reboot
   void discardQueue();            // maintenance ACK/FAILED
   bool isStoppedForMaintenance() const { return _maintenanceStopped; }

@@ -19,6 +19,7 @@
 #include "../core/DebugLog.h"
 #include "../core/MaintenanceMode.h"
 #include "../core/FanSetupMode.h"
+#include "../core/FanTypeDecision.h"
 #include "WebHelpers.h"
 
 #if HOMEWIND_ENABLE_WEBSOCKET
@@ -1323,12 +1324,36 @@ void ApiActions::handleFanSetup(AsyncWebServerRequest* request) {
     }
   }
 #endif
+  // The manufacturer is chosen before the mode; it reaches NVS only when the mode saves.
+  uint8_t type = hw::kFanTypeNone;
+#if HW_ENABLE_FANS
+  if (g_fanController) type = static_cast<uint8_t>(g_fanController->fanType());
+#endif
+  const AsyncWebParameter* p = request->getParam("type", true);
+  const char* asked = p ? p->value().c_str() : "";
+  const uint8_t askedType = !strcmp(asked, "xiaomi") ? hw::kFanTypeXiaomi
+                            : !strcmp(asked, "dyson") ? hw::kFanTypeDyson
+                                                      : hw::kFanTypeNone;
+  if (*asked && askedType == hw::kFanTypeNone) {
+    request->send(400, "application/json", "{\"ok\":false,\"error\":\"bad_type\"}");
+    return;
+  }
+  if (!hw::fanTypeValid(type)) {
+    if (askedType == hw::kFanTypeNone) {
+      request->send(400, "application/json", "{\"ok\":false,\"error\":\"type_required\"}");
+      return;
+    }
+    type = askedType;
+  } else if (askedType != hw::kFanTypeNone && askedType != type) {
+    request->send(400, "application/json", "{\"ok\":false,\"error\":\"type_mismatch\"}");
+    return;
+  }
   if (!FanSetupMode::requestEnter()) {
     request->send(409, "application/json", "{\"ok\":false,\"error\":\"maintenance_active\"}");
     return;
   }
   char token[FanSetupMode::kTokenHexLen + 1];
-  FanSetupMode::arm(token, sizeof(token));
+  FanSetupMode::arm(token, sizeof(token), type);
   char json[96];
   snprintf(json, sizeof(json), "{\"ok\":true,\"job\":\"fan_setup\",\"token\":\"%s\"}", token);
   memset(token, 0, sizeof(token));

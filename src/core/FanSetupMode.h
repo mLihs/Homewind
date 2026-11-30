@@ -32,8 +32,12 @@ bool active();
 bool requestEnter();
 bool enterPending();
 
-/** Normal mode, after requestEnter(): store a request with a new token for the next boot. out >= kTokenHexLen + 1. */
-bool arm(char* tokenHex, size_t len);
+/** Normal mode, after requestEnter(): store a request with a new token and the fan type
+ *  (hw::kFanType*) for the next boot. out >= kTokenHexLen + 1. */
+bool arm(char* tokenHex, size_t len, uint8_t fanType);
+
+/** Setup mode: the fan type chosen for this session (hw::kFanType*). */
+uint8_t fanType();
 
 /** Normal mode: drop the stored request (maintenance took over before the restart). */
 void disarm();

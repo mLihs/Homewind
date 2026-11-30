@@ -121,7 +121,7 @@ With `--deploy`, files are also copied to:
 
 ## build_webui.py
 
-Generates the PROGMEM header for the embedded web interface: `app.css` and `app.js` inlined into `index.html`, GZIP-compressed. Needs `npx` (Terser, Lightning CSS) and `zopfli` (`brew install zopfli`); the build fails without them.
+Generates the PROGMEM headers for the embedded web interface: `app.css` and `app.js` inlined into `index.html`, and the fan setup page (`setup.html` with `app.css` and `setup.js`, at most 25 KB), GZIP-compressed. Needs `npx` (Terser, Lightning CSS) and `zopfli` (`brew install zopfli`); the build fails without them.
 
 ## watch_webui.py
 

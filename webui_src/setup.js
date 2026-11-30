@@ -1,0 +1,653 @@
+/**
+ * Fan setup mode page. One manufacturer (chosen before the mode), 4 slots as a draft on
+ * Homewind, login and fan list as a modal flow like Setup Sensors. Secrets stay on
+ * Homewind: the state carries list indices, names and secret lengths only.
+ */
+(() => {
+  "use strict";
+
+  const H = { "X-Homewind": "1" };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const MAKER = { xiaomi: "Xiaomi", dyson: "Dyson" };
+  const REGIONS = [
+    ["auto", "Automatic (all regions, about 40 s)"], ["de", "Europe"], ["us", "United States"],
+    ["sg", "Singapore"], ["ru", "Russia"], ["i2", "India (i2)"], ["in", "India (in)"],
+    ["tw", "Taiwan"], ["cn", "Mainland China"],
+  ];
+  const ERRORS = {
+    bad_input: "Check the values.",
+    unsupported: "Homewind does not support this fan.",
+    list_changed: "The list has changed. Select the fan again.",
+    full: "All 4 slots are in use. Remove a fan first.",
+    in_other_slot: "This fan is already in another slot.",
+    busy: "Homewind is still busy with the last step.",
+    not_ready: "Homewind is not ready for this step yet. Try again in a moment.",
+    network: "No connection to Homewind.",
+  };
+  const BADGE = { new: "New", replaced: "Replaced", updated: "Updated" };
+  // Dyson markets; the Dyson login needs the country of the account
+  const COUNTRIES = [
+    ["AU", "Australia"], ["AT", "Austria"], ["BE", "Belgium"], ["CA", "Canada"], ["CN", "China"],
+    ["CZ", "Czechia"], ["DK", "Denmark"], ["FI", "Finland"], ["FR", "France"], ["DE", "Germany"],
+    ["HK", "Hong Kong"], ["IN", "India"], ["IE", "Ireland"], ["IT", "Italy"], ["JP", "Japan"],
+    ["LU", "Luxembourg"], ["MY", "Malaysia"], ["MX", "Mexico"], ["NL", "Netherlands"], ["NZ", "New Zealand"],
+    ["NO", "Norway"], ["PL", "Poland"], ["PT", "Portugal"], ["SG", "Singapore"], ["KR", "South Korea"],
+    ["ES", "Spain"], ["SE", "Sweden"], ["CH", "Switzerland"], ["TW", "Taiwan"],
+    ["AE", "United Arab Emirates"], ["GB", "United Kingdom"], ["US", "United States"],
+  ];
+  const PICKER_ITEM = 40;  // .picker-item height in app.css
+
+  let S = null;       // last /setup/state
+  let flow = null;    // open modal flow
+  let ended = false;
+  let failures = 0;
+  let lastSig = "";
+
+  const errorText = (r) => r.error === "wait" ? `Wait ${r.wait_s} s before requesting another code.`
+    : ERRORS[r.error] || `Error ${r.status}`;
+
+  async function post(path, data) {
+    try {
+      const r = await fetch(path, { method: "POST", headers: H, body: new URLSearchParams(data || {}) });
+      let j = {};
+      try { j = await r.json(); } catch (e) { /* no JSON body */ }
+      return Object.assign({ status: r.status }, j, { ok: r.ok });
+    } catch (e) {
+      return { ok: false, status: 0, error: "network" };
+    }
+  }
+
+  // ---- Modal: markup and classes of the Homewind WebUI ----
+  const bd = $("app-modal-backdrop");
+  const mTitle = bd.querySelector(".app-modal-title");
+  const mSub = bd.querySelector(".app-modal-subline");
+  const mIcon = bd.querySelector(".app-modal-icon-wrapper");
+  const mBody = $("app-modal-body");
+  const mFoot = bd.querySelector(".app-modal-footer");
+  const mClose = bd.querySelector(".app-modal-close");
+  let onClose = null;
+
+  function modal(o) {
+    mTitle.textContent = o.title || "";
+    mSub.textContent = o.sub || "";
+    mSub.style.display = o.sub ? "block" : "none";
+    mIcon.style.backgroundImage = o.icon ? `var(${o.icon})` : "";
+    mIcon.style.display = o.icon ? "block" : "none";
+    mBody.innerHTML = o.body || "";
+    mFoot.textContent = "";
+    mFoot.classList.toggle("app-modal-footer-vertical", !!o.vertical);
+    const buttons = o.buttons || [];
+    mFoot.style.display = buttons.length ? "" : "none";
+    for (const b of buttons) {
+      const e = document.createElement("button");
+      e.type = "button";
+      e.className = `btn btn-regular ${b.disabled ? "btn-inactive" : b.cls || "btn-tertiary"}`;
+      e.textContent = b.label;
+      e.disabled = !!b.disabled;
+      e.onclick = b.click;
+      mFoot.append(e);
+    }
+    onClose = o.noClose ? null : o.onClose || closeModal;
+    mClose.style.display = o.noClose ? "none" : "";
+    bd.classList.add("is-open");
+    bd.setAttribute("aria-hidden", "false");
+    document.body.classList.add("app-modal-open");
+    $("page").inert = true;
+    const f = o.focus && mBody.querySelector(o.focus);
+    if (f) f.focus();
+  }
+
+  function closeModal() {
+    flow = null;
+    onClose = null;
+    bd.classList.remove("is-open");
+    bd.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("app-modal-open");
+    $("page").inert = false;
+    lastSig = "";
+    render();
+  }
+
+  mClose.onclick = () => onClose && onClose();
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && onClose) onClose(); });
+
+  const errBox = () => `<div class="fan-modal-error" id="merr" aria-live="polite"></div>`;
+  const field = (label, attrs) => `<div class="hr-modal-label">${label}</div>` +
+    `<input class="fan-token-input fan-token-input-full" autocomplete="off" spellcheck="false" ${attrs}>`;
+
+  function showErr(text) {
+    const e = $("merr");
+    if (!e) return;
+    e.textContent = text || "";
+    e.classList.toggle("is-visible", !!text);
+  }
+
+  // ---- Slots ----
+  const type = () => (S && S.draft && S.draft.type) || "none";
+  const L = () => (S && S.login) || {};
+  const fanTitle = (f) => f.name || f.model || (type() === "dyson" && f.product ? `Dyson ${f.product}` : "Fan");
+
+  function fanDetail(f) {
+    const parts = [];
+    if (type() === "dyson") parts.push(f.id);
+    else if (f.model && f.model !== f.name) parts.push(f.model);
+    parts.push(f.ip || (type() === "dyson" ? "IP found automatically" : "No IP"));
+    return parts.filter(Boolean).join(" · ");
+  }
+
+  function render() {
+    const d = S && S.draft;
+    if (!d || !d.ready) return;
+    const sig = JSON.stringify([d, S.idle_left_s < 120 ? S.idle_left_s : 0]);
+    if (sig === lastSig) return;
+    lastSig = sig;
+    $("sub").textContent = `${MAKER[d.type] || "No"} fans · Fans and sensors are off until the setup ends.`;
+    $("slots").innerHTML = d.slots.map((s, k) => {
+      let name = `Slot ${k + 1}: free`;
+      let status = "";
+      let btn = `<button class="btn btn-small btn-cta" type="button" data-add="${k}">Add</button>`;
+      if (s.status !== "free" && s.status !== "removed") {
+        name = esc(fanTitle(s));
+        status = `<span class="sensor-battery">${esc(fanDetail(s))}</span>`;
+        if (BADGE[s.status]) status += `<span class="sensor-badge">${BADGE[s.status]}</span>`;
+        btn = `<button class="btn btn-small btn-tertiary" type="button" data-edit="${k}">Edit</button>`;
+      }
+      return `<div class="sensor-tile"><div class="sensor-info"><div class="sensor-text">` +
+        `<div class="sensor-name">${name}</div>${status ? `<div class="sensor-status">${status}</div>` : ""}</div></div>${btn}</div>`;
+    }).join("");
+    const add = $("btn-add");
+    const save = $("btn-save");
+    add.hidden = save.hidden = false;
+    add.disabled = !d.free;
+    add.className = `btn btn-large ${d.free ? "btn-primary" : "btn-inactive"}`;
+    save.disabled = !d.changed;
+    save.className = `btn btn-large ${d.changed ? "btn-cta" : "btn-inactive"}`;
+    const notes = [];
+    if (d.changed) notes.push("Nothing is stored until you press Save.");
+    if (S.idle_left_s < 120) notes.push(`Without activity the setup ends in ${S.idle_left_s} s.`);
+    $("note").textContent = notes.join(" ");
+  }
+
+  $("slots").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.add) startFlow(+b.dataset.add);
+    else if (b.dataset.edit) openSlot(+b.dataset.edit);
+  };
+  $("btn-add").onclick = () => startFlow(-1);
+
+  function openSlot(k) {
+    const s = S.draft.slots[k];
+    if (s.status === "free" || s.status === "removed") return startFlow(k);
+    flow = { kind: type(), slot: k, sel: new Set(), step: "slot" };
+    const f = s;
+    const dyson = type() === "dyson";
+    const rows = [
+      ["Model", f.model], ["Serial number", dyson ? f.id : ""], ["Product type", f.product],
+      ["IP address", f.ip || (dyson ? "Found automatically" : "")],
+      [dyson ? "MQTT password" : "Token", f.secret_len ? `Set (${f.secret_len} characters)` : ""],
+      ["Replaces", s.status === "replaced" ? fanTitle(s.was) : ""],
+    ].filter((r) => r[1]);
+    const buttons = [
+      { label: "Replace", cls: "btn-primary", click: () => startFlow(k) },
+      { label: "Edit Manually", cls: "btn-secondary", click: () => go("manual") },
+    ];
+    if (s.status !== "stored") buttons.push({ label: "Undo Changes", cls: "btn-secondary", click: () => slotCall("/setup/draft/undo", k) });
+    buttons.push({ label: "Remove", cls: "btn-danger", click: () => slotCall("/setup/draft/remove", k) });
+    buttons.push({ label: "Close", click: closeModal });
+    modal({
+      title: fanTitle(f),
+      sub: `Slot ${k + 1}${BADGE[s.status] ? ` · ${BADGE[s.status]}` : ""}`,
+      body: `<div class="dyson-fan-form">${rows.map(([a, b]) => `<div class="hr-modal-label">${a}</div><p class="modal-text">${esc(b)}</p>`).join("")}</div>${errBox()}`,
+      buttons,
+      vertical: true,
+    });
+  }
+
+  async function slotCall(path, k) {
+    const r = await post(path, { slot: k });
+    if (!r.ok) return showErr(errorText(r));
+    closeModal();
+    refresh();
+  }
+
+  // ---- Flow: login, fan list, manual entry ----
+  // A command is finished once the login task has counted it and is idle again.
+  const done = () => flow.seq !== undefined && (L().seq || 0) > flow.seq && !L().busy;
+  const flowTitle = () => flow.slot >= 0 && S.draft.slots[flow.slot].status !== "free"
+    ? `Replace Fan in Slot ${flow.slot + 1}` : `Add ${MAKER[flow.kind]} Fan`;
+  const TASK_CMD = { dyson_code: "code", dyson_login: "verify", xiaomi_qr: "qr", xiaomi_login: "qr", xiaomi_scan: "region" };
+
+  function startFlow(slot) {
+    const kind = type();
+    if (!MAKER[kind]) return;
+    flow = { kind, slot, sel: new Set() };
+    const l = L();
+    if (l.busy && TASK_CMD[l.task]) {
+      flow.seq = (l.seq || 1) - 1;
+      flow.cmd = TASK_CMD[l.task];
+      return go("run");
+    }
+    if (kind === "xiaomi") go(l.xiaomi_logged_in && (l.xiaomi || []).length ? "list" : "region");
+    else go((l.dyson || []).length ? "list" : l.dyson_code_sent ? "code" : "email");
+  }
+
+  function go(step, msg) {
+    flow.step = step;
+    flow.msg = msg || "";
+    flow.sig = "";
+    ({ region: drawRegion, email: drawEmail, code: drawCode, run: drawRun, list: drawList, manual: drawManual })[step]();
+  }
+
+  function flowUpdate() {
+    if (flow.step === "run") {
+      if (done()) finish();
+      else drawRun();
+    } else if (flow.step === "list") {
+      drawList();
+    } else if (flow.step === "region" && !flow.msg) {
+      showErr(regionWait());
+    }
+  }
+
+  function finish() {
+    const l = L();
+    const cmd = flow.cmd;
+    flow.seq = undefined;
+    if (flow.kind === "xiaomi") {
+      if (!l.error) go("list", l.msg);
+      else go(l.xiaomi_logged_in ? "list" : "region", l.msg);
+    } else if (cmd === "code") {
+      go(l.error ? "email" : "code", l.error ? l.msg : "");
+    } else if (l.error) {
+      go(l.dyson_code_sent ? "code" : "email", l.msg);
+    } else {
+      go("list");
+    }
+  }
+
+  async function command(path, data, cmd) {
+    const seq = L().seq || 0;
+    const r = await post(path, data);
+    if (!flow) return;
+    if (!r.ok) return showErr(errorText(r));
+    flow.seq = seq;
+    flow.cmd = cmd;
+    go("run");
+  }
+
+  function stopLogin() {
+    post("/setup/login/cancel");
+    closeModal();
+  }
+
+  function regionWait() {
+    const l = L();
+    if (!l.ready) return "Homewind is connecting to the internet…";
+    if (!l.time_ok) return "Homewind is setting its clock. Xiaomi needs the correct time.";
+    return "";
+  }
+
+  function drawRegion() {
+    const loggedIn = !!L().xiaomi_logged_in;
+    const opts = REGIONS.map(([v, n]) =>
+      `<option value="${v}"${v === (flow.region || "auto") ? " selected" : ""}>${n}</option>`).join("");
+    modal({
+      title: flowTitle(),
+      sub: loggedIn ? "Search another region" : "Step 1 of 3 · Region",
+      body: `<div class="dyson-fan-form"><p class="modal-text">${loggedIn
+        ? "Homewind searches your Mi Home account in the chosen region."
+        : "Homewind logs in to your Mi Home account with a QR code. Choose the region of your Mi Home account."}</p>` +
+        `<div class="hr-modal-label">Region</div><select id="f-region" class="fan-token-input fan-token-input-full">${opts}</select></div>${errBox()}`,
+      buttons: [
+        { label: "Cancel", click: closeModal },
+        { label: loggedIn ? "Search" : "Show QR Code", cls: "btn-cta", click: () => {
+          flow.region = $("f-region").value;
+          command(loggedIn ? "/setup/xiaomi/region" : "/setup/xiaomi/start", { region: flow.region }, loggedIn ? "region" : "qr");
+        } },
+      ],
+    });
+    showErr(flow.msg || regionWait());
+  }
+
+  // Scroll wheel like the heart rate range picker of the WebUI; sets flow.country.
+  function countryPicker() {
+    const win = $("f-country");
+    const items = [...win.querySelectorAll(".picker-item")];
+    const mark = (idx) => {
+      items.forEach((el, j) => el.classList.toggle("active", j === idx));
+      flow.country = items[idx].dataset.v;
+    };
+    const scrollTo = (idx, smooth) => win.scrollTo({
+      top: items[idx].offsetTop + PICKER_ITEM / 2 - win.clientHeight / 2, behavior: smooth ? "smooth" : "auto",
+    });
+    const start = Math.max(0, COUNTRIES.findIndex(([c]) => c === flow.country));
+    mark(start);
+    scrollTo(start, false);
+    let timer = null;
+    win.addEventListener("scroll", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const center = win.scrollTop + win.clientHeight / 2;
+        let best = 0;
+        items.forEach((el, j) => {
+          if (Math.abs(el.offsetTop + PICKER_ITEM / 2 - center) < Math.abs(items[best].offsetTop + PICKER_ITEM / 2 - center)) best = j;
+        });
+        mark(best);
+        scrollTo(best, true);
+      }, 80);
+    });
+    win.addEventListener("click", (e) => {
+      const idx = items.indexOf(e.target.closest(".picker-item"));
+      if (idx >= 0) scrollTo(idx, true);
+    });
+  }
+
+  function drawEmail() {
+    const lang = navigator.language || "";
+    const local = /^[a-z]{2}-[A-Z]{2}$/.test(lang);
+    flow.lang = local ? lang.slice(0, 2) : "en";
+    if (!flow.country) flow.country = local && COUNTRIES.some(([c]) => c === lang.slice(3)) ? lang.slice(3) : "DE";
+    const items = COUNTRIES.map(([c, n]) => `<div class="picker-item" data-v="${c}">${n}</div>`).join("");
+    modal({
+      title: flowTitle(),
+      sub: "Step 1 of 3 · E-mail",
+      body: `<div class="dyson-fan-form"><p class="modal-text">Homewind logs in to your Dyson account. Dyson sends a code to your e-mail address.</p>` +
+        field("E-mail address", `id="f-email" type="email" autocomplete="username" maxlength="127" value="${esc(flow.email || "")}"`) +
+        `<div class="hr-modal-label">Country of the account</div><div class="picker-wrapper"><div class="picker-window" id="f-country">` +
+        `<div class="picker-spacer"></div>${items}<div class="picker-spacer"></div></div><div class="picker-highlight"></div></div>` +
+        `</div>${errBox()}`,
+      buttons: [{ label: "Cancel", click: closeModal }, { label: "Request Code", cls: "btn-cta", click: dysonCode }],
+      focus: "#f-email",
+    });
+    countryPicker();
+    showErr(flow.msg);
+  }
+
+  function dysonCode() {
+    flow.email = $("f-email").value.trim();
+    if (!flow.email.includes("@")) return showErr("Enter your e-mail address.");
+    command("/setup/dyson/code", { email: flow.email, country: flow.country, culture: `${flow.lang}-${flow.country}` }, "code");
+  }
+
+  function drawCode() {
+    modal({
+      title: flowTitle(),
+      sub: "Step 2 of 3 · Log in",
+      body: `<div class="dyson-fan-form"><p class="modal-text">Dyson sent a code to ${esc(flow.email || "your e-mail address")}. Enter it with your Dyson password.</p>` +
+        field("Code from the e-mail", `id="f-code" inputmode="numeric" autocomplete="one-time-code" maxlength="15"`) +
+        field("Dyson password", `id="f-pw" type="password" autocomplete="current-password" maxlength="127"`) +
+        `<p class="modal-text-muted">Homewind uses the password once for this login and does not store it.</p></div>${errBox()}`,
+      buttons: [{ label: "Back", click: () => go("email") }, { label: "Log In", cls: "btn-cta", click: dysonVerify }],
+      focus: "#f-code",
+    });
+    showErr(flow.msg);
+  }
+
+  function dysonVerify() {
+    const code = $("f-code").value.trim();
+    const pw = $("f-pw");
+    if (!code || !pw.value) return showErr("Enter the code and your password.");
+    const data = { code, password: pw.value };
+    pw.value = "";
+    command("/setup/dyson/verify", data, "verify");
+  }
+
+  function runSub() {
+    const t = L().task;
+    if (flow.kind === "xiaomi") {
+      if (flow.cmd === "region") return "Searching";
+      return t === "xiaomi_qr" ? "Step 2 of 3 · Log in" : "Step 3 of 3 · Fans";
+    }
+    return flow.cmd === "code" ? "Step 1 of 3 · E-mail" : "Step 2 of 3 · Log in";
+  }
+
+  function drawRun() {
+    const l = L();
+    if (flow.kind === "xiaomi" && l.qr) {
+      if (flow.sig !== `qr${l.qr}`) {
+        flow.sig = `qr${l.qr}`;
+        modal({
+          title: flowTitle(),
+          sub: "Step 2 of 3 · Log in",
+          body: `<img class="setup-qr" src="${esc(l.qr)}" alt="QR code for Mi Home">` +
+            `<p class="modal-text">Open Mi Home on your phone, scan the code and confirm the login.</p>` +
+            `<p class="modal-text-muted" id="qr-left"></p>` +
+            (l.login_url ? `<a class="setup-link" href="${esc(l.login_url)}" target="_blank" rel="noreferrer">On this phone? Open the login page instead.</a>` : ""),
+          buttons: [{ label: "Cancel", click: stopLogin }],
+          onClose: stopLogin,
+        });
+      }
+      $("qr-left").textContent = `The code expires in ${l.qr_left_s} s.`;
+      return;
+    }
+    const sub = runSub();
+    if (flow.sig !== `run${sub}`) {
+      flow.sig = `run${sub}`;
+      modal({
+        title: flowTitle(),
+        sub,
+        body: `<div class="discover-modal"><div class="discover-icon"></div><p class="modal-text" id="run-msg"></p>` +
+          `<p class="modal-text-muted" id="run-found"></p></div>`,
+        buttons: [{ label: flow.cmd === "region" || L().task === "xiaomi_scan" ? "Stop" : "Cancel", click: stopLogin }],
+        onClose: stopLogin,
+      });
+    }
+    $("run-msg").textContent = l.msg || "Please wait…";
+    const found = flow.kind === "xiaomi" ? (l.xiaomi || []).length : 0;
+    $("run-found").textContent = found ? `${found} ${found === 1 ? "fan" : "fans"} found so far` : "";
+  }
+
+  const listItems = () => (flow.kind === "xiaomi" ? L().xiaomi : L().dyson) || [];
+  const supported = (it) => flow.kind === "xiaomi" || it.support === "ok" || it.support === "experimental";
+
+  function drawList() {
+    const items = listItems();
+    const inSlot = S.draft.in_slot || [];
+    const sig = JSON.stringify([items, inSlot, [...flow.sel]]);
+    if (flow.sig === sig) return;
+    flow.sig = sig;
+    const single = flow.slot >= 0;
+    const rows = items.map((it) => {
+      const k = inSlot[it.i] == null ? -1 : inSlot[it.i];
+      const off = !supported(it) || (single && k >= 0 && k !== flow.slot);
+      const detail = flow.kind === "xiaomi"
+        ? [it.model, it.ip || "No IP", it.online ? "" : "Offline"]
+        : [it.model, it.serial, !supported(it) ? "Not supported" : it.support === "experimental" ? "Experimental" : ""];
+      const sel = flow.sel.has(it.i);
+      return `<div class="sensor-item${sel ? " selected" : ""}${off ? " is-off" : ""}" data-i="${it.i}"><div class="sensor-text">` +
+        `<div class="sensor-name">${esc(it.name || it.model)}</div><span class="sensor-battery">${esc(detail.filter(Boolean).join(" · "))}</span></div>` +
+        `${k >= 0 ? `<span class="sensor-badge">Slot ${k + 1}</span>` : ""}${sel ? `<div class="sensor-check"></div>` : ""}</div>`;
+    }).join("");
+    const xiaomi = flow.kind === "xiaomi";
+    const empty = items.length ? "" : `<p class="modal-text-muted">${xiaomi
+      ? "No fans found. Try another region." : "No fans in this Dyson account."}</p>`;
+    const scroll = mBody.scrollTop;
+    modal({
+      title: `Found ${MAKER[flow.kind]} Fans`,
+      sub: single ? `Select the fan for slot ${flow.slot + 1}` : "Select the fans for Homewind",
+      body: `${flow.msg ? `<p class="modal-text-muted">${esc(flow.msg)}</p>` : ""}` +
+        `<div class="select-sensor"><div class="sensor-list" id="f-list">${rows}</div></div>${empty}${errBox()}` +
+        `<button type="button" class="setup-link" id="f-manual">Enter manually</button>`,
+      buttons: [
+        { label: xiaomi ? "Search Region" : "Log In Again", click: () => go(xiaomi ? "region" : "email") },
+        { label: single ? "Use" : "Add", cls: "btn-cta", disabled: !flow.sel.size, click: addSelected },
+      ],
+    });
+    mBody.scrollTop = scroll;
+    $("f-manual").onclick = () => { flow.fromList = true; go("manual"); };
+    $("f-list").onclick = (e) => {
+      const row = e.target.closest(".sensor-item");
+      if (!row || row.classList.contains("is-off")) return;
+      const i = +row.dataset.i;
+      if (flow.sel.has(i)) {
+        flow.sel.delete(i);
+      } else {
+        if (single) flow.sel.clear();
+        flow.sel.add(i);
+        const fresh = [...flow.sel].filter((j) => (inSlot[j] == null ? -1 : inSlot[j]) < 0).length;
+        if (!single && fresh > S.draft.free) {
+          flow.sel.delete(i);
+          return showErr(`Only ${S.draft.free} free ${S.draft.free === 1 ? "slot" : "slots"}.`);
+        }
+      }
+      drawList();
+    };
+  }
+
+  async function addSelected() {
+    const items = listItems();
+    for (const i of flow.sel) {
+      const it = items.find((x) => x.i === i);
+      if (!it) continue;
+      const r = await post("/setup/draft/add", { i, id: flow.kind === "xiaomi" ? it.did : it.serial, slot: flow.slot });
+      if (!flow) return;
+      if (!r.ok) {
+        flow.sel.clear();
+        await refresh();
+        if (!flow) return;
+        flow.sig = "";
+        drawList();
+        return showErr(`${it.name || it.model}: ${errorText(r)}`);
+      }
+    }
+    closeModal();
+    refresh();
+  }
+
+  function drawManual() {
+    const s = flow.slot >= 0 ? S.draft.slots[flow.slot] : null;
+    const f = s && s.status !== "free" && s.status !== "removed" ? s : null;
+    const keep = (n) => f ? `placeholder="Unchanged (${f.secret_len} characters)"` : `placeholder="${n}"`;
+    const v = (x) => `value="${esc(f ? x : "")}"`;
+    const body = flow.kind === "xiaomi"
+      ? field("Token", `id="f-secret" maxlength="32" ${keep("32 characters")}`) +
+        field("IP address", `id="f-ip" maxlength="15" inputmode="decimal" placeholder="e.g. 192.168.1.50" ${v(f && f.ip)}`) +
+        field("Model (optional)", `id="f-model" maxlength="23" placeholder="e.g. dmaker.fan.p5" ${v(f && f.model)}`)
+      : field("Serial number", `id="f-serial" maxlength="23" placeholder="e.g. K3G-EU-ABC1234A" ${v(f && f.id)}`) +
+        field("Product type", `id="f-product" maxlength="7" placeholder="e.g. 438E" ${v(f && f.product)}`) +
+        field("MQTT password", `id="f-secret" maxlength="89" ${keep("88 characters from the Dyson account")}`) +
+        field("IP address (optional)", `id="f-ip" maxlength="15" inputmode="decimal" placeholder="Found automatically when empty" ${v(f && f.ip)}`);
+    modal({
+      title: f ? `Edit Fan in Slot ${flow.slot + 1}` : `Add ${MAKER[flow.kind]} Fan`,
+      sub: "Manual entry",
+      body: `<div class="dyson-fan-form">${body}</div>${errBox()}`,
+      buttons: [
+        { label: flow.fromList ? "Back" : "Cancel", click: () => flow.fromList ? go("list") : closeModal() },
+        { label: "Apply", cls: "btn-cta", click: applyManual },
+      ],
+    });
+  }
+
+  async function applyManual() {
+    const v = (id) => ($(id) ? $(id).value.trim() : "");
+    const r = await post("/setup/draft/manual", {
+      slot: flow.slot, ip: v("f-ip"), secret: v("f-secret"), serial: v("f-serial"), product: v("f-product"), model: v("f-model"),
+    });
+    if (!flow) return;
+    if (!r.ok) return showErr(errorText(r));
+    closeModal();
+    refresh();
+  }
+
+  // ---- Save, cancel, end ----
+  $("btn-save").onclick = async () => {
+    const r = await post("/setup/save");
+    if (r.ok) return;
+    modal({
+      title: "Not Saved",
+      icon: "--icon-error-svg-data",
+      body: `<div class="error-modal"><p class="modal-text-muted">${r.status === 501
+        ? "Saving comes with the next firmware step. Your changes stay a draft." : esc(errorText(r))}</p></div>`,
+      buttons: [{ label: "Close", click: closeModal }],
+    });
+  };
+
+  $("btn-cancel").onclick = () => modal({
+    title: "Cancel Setup?",
+    body: `<div class="modal-content-wrapper"><p class="modal-text">${S && S.draft && S.draft.changed ? "Your changes will be lost. " : ""}` +
+      "Homewind restarts and turns fans and sensors back on.</p></div>",
+    buttons: [{ label: "Back", click: closeModal }, { label: "Cancel Setup", cls: "btn-danger", click: cancelSetup }],
+  });
+
+  function restarting(text) {
+    ended = true;
+    flow = null;
+    modal({
+      title: "Restarting…",
+      icon: "--icon-spinner-svg-data",
+      body: `<div class="modal-content-centered"><p class="modal-text">${text} The page will reload automatically.</p></div>`,
+      noClose: true,
+    });
+  }
+
+  async function cancelSetup() {
+    restarting("Homewind restarts into normal mode.");
+    await post("/setup/cancel");
+    setTimeout(back, 8000);
+  }
+
+  // lost: the state stopped answering; if the mode still runs, it was the network, so reload.
+  async function back(lost) {
+    try {
+      const t = await (await fetch("/api/v1/system/info", { cache: "no-store" })).text();
+      if (!t.includes("mode=fan_setup")) {
+        location.href = "/";
+        return;
+      }
+      if (lost) {
+        location.reload();
+        return;
+      }
+    } catch (e) { /* restarting */ }
+    setTimeout(() => back(lost), 2000);
+  }
+
+  function otherDevice() {
+    ended = true;
+    $("sub").textContent = "Fan setup is running on another device. Cancel Setup ends it without saving.";
+    $("slots").textContent = "";
+    $("btn-add").hidden = $("btn-save").hidden = true;
+  }
+
+  // WebUI entry: #add opens the flow, #slot=N the slot.
+  function intent() {
+    const h = location.hash;
+    if (!h || !S.draft || !S.draft.ready) return;
+    history.replaceState(null, "", location.pathname);
+    const m = /^#slot=([0-3])$/.exec(h);
+    if (h === "#add") startFlow(-1);
+    else if (m) openSlot(+m[1]);
+  }
+
+  async function refresh() {
+    let r;
+    try {
+      r = await fetch("/setup/state", { cache: "no-store" });
+    } catch (e) {
+      r = null;
+    }
+    if (ended) return;
+    if (r && r.status === 403) return otherDevice();
+    if (!r || !r.ok) {
+      if (++failures >= 3) {
+        restarting("The fan setup has ended.");
+        back(true);
+      }
+      return;
+    }
+    failures = 0;
+    S = await r.json();
+    render();
+    if (flow) flowUpdate();
+    intent();
+  }
+
+  async function loop() {
+    await refresh();
+    if (!ended) setTimeout(loop, 1500);
+  }
+
+  loop();
+})();
