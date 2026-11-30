@@ -43,6 +43,7 @@
   let ended = false;
   let failures = 0;
   let lastSig = "";
+  let pendingOpen = null;
 
   const errorText = (r) => r.error === "wait" ? `Wait ${r.wait_s} s before requesting another code.`
     : ERRORS[r.error] || `Error ${r.status}`;
@@ -611,14 +612,14 @@
     $("btn-add").hidden = $("btn-save").hidden = true;
   }
 
-  // WebUI entry: #add opens the flow, #slot=N the slot.
+  // WebUI entry: the state reports once what to open ("add" or a slot).
   function intent() {
-    const h = location.hash;
-    if (!h || !S.draft || !S.draft.ready) return;
-    history.replaceState(null, "", location.pathname);
-    const m = /^#slot=([0-3])$/.exec(h);
-    if (h === "#add") startFlow(-1);
-    else if (m) openSlot(+m[1]);
+    if (S.open !== undefined) pendingOpen = S.open;
+    if (pendingOpen === null || !S.draft || !S.draft.ready) return;
+    const o = pendingOpen;
+    pendingOpen = null;
+    if (o === "add") startFlow(-1);
+    else if (Number.isInteger(o) && o >= 0 && o < 4) openSlot(o);
   }
 
   async function refresh() {

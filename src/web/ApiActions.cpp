@@ -1147,6 +1147,16 @@ void ApiActions::handleFanRemove(AsyncWebServerRequest* request) {
 #endif
 }
 
+// Optional POST type=xiaomi|dyson; false on any other value. Absent: kFanTypeNone.
+[[maybe_unused]] static bool fanTypeParam(AsyncWebServerRequest* request, uint8_t& type) {
+  const AsyncWebParameter* p = request->getParam("type", true);
+  const char* asked = p ? p->value().c_str() : "";
+  type = !strcmp(asked, "xiaomi") ? hw::kFanTypeXiaomi
+         : !strcmp(asked, "dyson") ? hw::kFanTypeDyson
+                                   : hw::kFanTypeNone;
+  return !*asked || type != hw::kFanTypeNone;
+}
+
 #if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON
 static void sendAdmitResult(AsyncWebServerRequest* request, hw::MaintAdmit admit, const char* job);
 
@@ -1297,8 +1307,14 @@ void ApiActions::handleFanType(AsyncWebServerRequest* request) {
 
 void ApiActions::handleFanReset(AsyncWebServerRequest* request) {
   // Whitelisted like factory_reset; erase and reboot run in loop() after the maintenance ACK.
+  // type= switches the manufacturer: the job stores it instead of clearing fan_type.
+  uint8_t type;
+  if (!fanTypeParam(request, type)) {
+    request->send(400, "application/json", "{\"ok\":false,\"error\":\"bad_type\"}");
+    return;
+  }
   HW_DEBUG_PRINTLN("[Reset] Fan reset requested");
-  sendAdmitResult(request, MaintenanceMode::request(hw::MaintReason::FAN_RESET), "fan_reset");
+  sendAdmitResult(request, MaintenanceMode::requestFanReset(type), "fan_reset");
 }
 #endif
 
@@ -1329,12 +1345,8 @@ void ApiActions::handleFanSetup(AsyncWebServerRequest* request) {
 #if HW_ENABLE_FANS
   if (g_fanController) type = static_cast<uint8_t>(g_fanController->fanType());
 #endif
-  const AsyncWebParameter* p = request->getParam("type", true);
-  const char* asked = p ? p->value().c_str() : "";
-  const uint8_t askedType = !strcmp(asked, "xiaomi") ? hw::kFanTypeXiaomi
-                            : !strcmp(asked, "dyson") ? hw::kFanTypeDyson
-                                                      : hw::kFanTypeNone;
-  if (*asked && askedType == hw::kFanTypeNone) {
+  uint8_t askedType;
+  if (!fanTypeParam(request, askedType)) {
     request->send(400, "application/json", "{\"ok\":false,\"error\":\"bad_type\"}");
     return;
   }
@@ -1348,12 +1360,24 @@ void ApiActions::handleFanSetup(AsyncWebServerRequest* request) {
     request->send(400, "application/json", "{\"ok\":false,\"error\":\"type_mismatch\"}");
     return;
   }
+  // What the setup page opens first; an unknown fan opens the overview.
+  uint8_t open = FanSetupMode::kOpenNone;
+  const AsyncWebParameter* openParam = request->getParam("open", true);
+  const AsyncWebParameter* fanParam = request->getParam("fan", true);
+  if (openParam && openParam->value() == "add") {
+    open = FanSetupMode::kOpenAdd;
+  } else if (fanParam) {
+#if HW_ENABLE_FANS
+    const int slot = g_fanController ? g_fanController->slotOf(fanParam->value()) : -1;
+    if (slot >= 0) open = static_cast<uint8_t>(slot);
+#endif
+  }
   if (!FanSetupMode::requestEnter()) {
     request->send(409, "application/json", "{\"ok\":false,\"error\":\"maintenance_active\"}");
     return;
   }
   char token[FanSetupMode::kTokenHexLen + 1];
-  FanSetupMode::arm(token, sizeof(token), type);
+  FanSetupMode::arm(token, sizeof(token), type, open);
   char json[96];
   snprintf(json, sizeof(json), "{\"ok\":true,\"job\":\"fan_setup\",\"token\":\"%s\"}", token);
   memset(token, 0, sizeof(token));

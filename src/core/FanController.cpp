@@ -636,16 +636,20 @@ bool FanController::setFanType(FanDriverType type) {
   return ok;
 }
 
-bool FanController::eraseFanStorage() {
+bool FanController::eraseFanStorage(uint8_t newType) {
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) return false;
   // fan_type last: a failed blob erase must not leave fans behind a fresh type choice.
   bool ok = true;
-  for (const char* key : {NVS_KEY_DATA, NVS_KEY_DYSON, NVS_KEY_TYPE}) {
+  for (const char* key : {NVS_KEY_DATA, NVS_KEY_DYSON}) {
     if (prefs.isKey(key) && !prefs.remove(key)) {
       ok = false;
       break;
     }
+  }
+  if (ok) {
+    ok = hw::fanTypeValid(newType) ? prefs.putUChar(NVS_KEY_TYPE, newType) == 1
+                                   : !prefs.isKey(NVS_KEY_TYPE) || prefs.remove(NVS_KEY_TYPE);
   }
   prefs.end();
   return ok;

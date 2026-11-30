@@ -55,6 +55,7 @@ uint32_t s_restartAtMs = 0;
 bool s_restartArmed = false;
 bool s_factoryResetDone = false;
 bool s_fanResetDone = false;
+std::atomic<uint8_t> s_fanResetType{0};
 
 void (*s_wifiResetHook)() = nullptr;
 bool (*s_clearSettings)() = nullptr;
@@ -157,6 +158,12 @@ hw::MaintAdmit request(hw::MaintReason reason) {
     HW_DEBUG_PRINTF("[MaintenanceMode] Admitted: %s\n", reasonString());
   }
   return r;
+}
+
+hw::MaintAdmit requestFanReset(uint8_t newType) {
+  // Admission runs only in web handlers (one task); loop() never leaves IDLE by itself.
+  if (s_lc.state() == hw::MaintState::IDLE) s_fanResetType = newType;
+  return request(hw::MaintReason::FAN_RESET);
 }
 
 hw::MaintAdmit requestDownload(std::atomic<uint8_t>& fwPhase) {
@@ -332,7 +339,7 @@ void loop() {
   if (after == hw::MaintState::ACKED && s_lc.reason() == hw::MaintReason::FAN_RESET &&
       !s_fanResetDone) {
     s_fanResetDone = true;
-    if (FanController::eraseFanStorage()) {
+    if (FanController::eraseFanStorage(s_fanResetType)) {
       HW_DEBUG_PRINTLN("[MaintenanceMode] Fan reset erased, rebooting");
       s_restartRequested = true;
     } else {

@@ -1094,6 +1094,19 @@
     display: block;
   }
 
+  .setup-link {
+    display: block;
+    margin: var(--spc-lg) auto 0;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-size: var(--font-size-body-small);
+    color: var(--accent-pink);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
   .modal-content-wrapper {
     padding: var(--spc-md) 0;
   }

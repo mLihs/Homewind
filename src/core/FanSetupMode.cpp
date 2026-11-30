@@ -27,7 +27,7 @@ struct BootRequest {
   uint8_t token[16];
   uint16_t crc;
   uint8_t fanType;
-  uint8_t pad;
+  uint8_t open;
 };
 constexpr uint32_t kRequestMagic = 0x48574653;  // "HWFS"
 
@@ -35,6 +35,7 @@ RTC_NOINIT_ATTR BootRequest s_rtcRequest;
 
 bool s_active = false;
 uint8_t s_fanType = 0;
+std::atomic<uint8_t> s_open{kOpenNone};
 uint8_t s_token[16];
 std::atomic<bool> s_tokenValid{false};
 uint8_t s_session[16];
@@ -45,10 +46,11 @@ std::atomic<uint32_t> s_lastActivityMs{0};
 uint32_t s_lastStaMs = 0;
 
 uint16_t requestCrc(const BootRequest& r) {
-  uint8_t buf[sizeof(r.magic) + sizeof(r.token) + sizeof(r.fanType)];
+  uint8_t buf[sizeof(r.magic) + sizeof(r.token) + sizeof(r.fanType) + sizeof(r.open)];
   memcpy(buf, &r.magic, sizeof(r.magic));
   memcpy(buf + sizeof(r.magic), r.token, sizeof(r.token));
-  buf[sizeof(buf) - 1] = r.fanType;
+  buf[sizeof(buf) - 2] = r.fanType;
+  buf[sizeof(buf) - 1] = r.open;
   return Crc16::calcCRC16(buf, sizeof(buf));
 }
 
@@ -90,6 +92,7 @@ void captureBoot() {
       s_rtcRequest.crc == requestCrc(s_rtcRequest)) {
     memcpy(s_token, s_rtcRequest.token, sizeof(s_token));
     s_fanType = s_rtcRequest.fanType;
+    s_open = s_rtcRequest.open;
     s_tokenValid = true;
     s_active = true;
     s_lastActivityMs = millis();
@@ -106,11 +109,16 @@ uint8_t fanType() {
   return s_fanType;
 }
 
-bool arm(char* tokenHex, size_t len, uint8_t type) {
+uint8_t takeOpen() {
+  return s_open.exchange(kOpenNone);
+}
+
+bool arm(char* tokenHex, size_t len, uint8_t type, uint8_t open) {
   if (s_active || !tokenHex || len < kTokenHexLen + 1) return false;
   BootRequest r = {};
   r.magic = kRequestMagic;
   r.fanType = type;
+  r.open = open;
   esp_fill_random(r.token, sizeof(r.token));
   r.crc = requestCrc(r);
   s_rtcRequest = r;

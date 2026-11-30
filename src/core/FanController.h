@@ -91,13 +91,16 @@ public:
   bool ready() const { return initialized; }
   /** None until a type is chosen (only possible with HW_ENABLE_FAN_DYSON). */
   FanDriverType fanType() const { return _type; }
+  /** Slot of a stored fan by Xiaomi token or Dyson serial, -1 if none. */
+  int slotOf(const String& token) const { return findFanIndex(token); }
   bool fanTypeResolved() const { return _typeResolved; }
 #if HW_ENABLE_FAN_DYSON
   /** Writes NVS fan_type once while the type is None; takes effect after a reboot. */
   bool setFanType(FanDriverType type);
   bool fanTypePending() const { return _typePending; }
-  /** Fan Reset: erases fan_type and both fan blobs (loop task, maintenance ACKED). */
-  static bool eraseFanStorage();
+  /** Fan Reset: erases both fan blobs, then stores newType (hw::kFanType*) or erases
+   *  fan_type for kFanTypeNone (loop task, maintenance ACKED). */
+  static bool eraseFanStorage(uint8_t newType);
 #endif
   /** Stored fan as the fan setup mode sees it; secret is the Xiaomi token or the Dyson credential. */
   struct StoredFan {

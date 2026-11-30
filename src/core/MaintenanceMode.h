@@ -28,6 +28,10 @@ namespace MaintenanceMode {
    */
   hw::MaintAdmit request(hw::MaintReason reason);
 
+  /** Fan Reset that stores newType (hw::kFanType*) after the erase; kFanTypeNone clears
+   *  fan_type. A reset already running keeps its type. */
+  hw::MaintAdmit requestFanReset(uint8_t newType);
+
   /**
    * OTA download admission: lifecycle IDLE→REQUESTED and firmware
    * READY_TO_UPDATE→QUIESCING in one critical section.

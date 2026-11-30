@@ -135,6 +135,13 @@ void handleState(AsyncWebServerRequest* request) {
   FanSetupLogin::appendState(json);
   json += ",\"draft\":";
   FanSetupDraft::appendState(json);
+  const uint8_t open = FanSetupMode::takeOpen();
+  if (open == FanSetupMode::kOpenAdd) {
+    json += ",\"open\":\"add\"";
+  } else if (open != FanSetupMode::kOpenNone) {
+    json += ",\"open\":";
+    json += open;
+  }
   json += '}';
   AsyncWebServerResponse* res = request->beginResponse(200, "application/json", json);
   addPrivacyHeaders(res);

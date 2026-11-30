@@ -32,12 +32,19 @@ bool active();
 bool requestEnter();
 bool enterPending();
 
-/** Normal mode, after requestEnter(): store a request with a new token and the fan type
- *  (hw::kFanType*) for the next boot. out >= kTokenHexLen + 1. */
-bool arm(char* tokenHex, size_t len, uint8_t fanType);
+/** What the setup page opens first: nothing, the add flow or a slot (0..3). */
+constexpr uint8_t kOpenNone = 0xFF;
+constexpr uint8_t kOpenAdd = 0xFE;
+
+/** Normal mode, after requestEnter(): store a request with a new token, the fan type
+ *  (hw::kFanType*) and kOpen* or a slot for the next boot. out >= kTokenHexLen + 1. */
+bool arm(char* tokenHex, size_t len, uint8_t fanType, uint8_t open);
 
 /** Setup mode: the fan type chosen for this session (hw::kFanType*). */
 uint8_t fanType();
+
+/** Setup mode: kOpen* or a slot once, then kOpenNone. */
+uint8_t takeOpen();
 
 /** Normal mode: drop the stored request (maintenance took over before the restart). */
 void disarm();
