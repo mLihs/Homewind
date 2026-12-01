@@ -574,6 +574,7 @@
   async function saveSetup() {
     const r = await post("/setup/save");
     if (r.ok) {
+      try { sessionStorage.setItem("hw_fan_setup_saved", "1"); } catch (e) { /* no result dialog then */ }
       restarting("Homewind saves the fans and restarts.");
       setTimeout(back, 8000);
       return;

@@ -3420,6 +3420,7 @@ window.startRebootMonitoring = function (options) {
         return r.text();
       })
       .then((text) => {
+        showFanSetupResult(text);
         const m = /^fan_type=(none|xiaomi|dyson|unknown)$/m.exec(text);
         if (m && m[1] === "unknown") {
           retry();
@@ -3429,6 +3430,31 @@ window.startRebootMonitoring = function (options) {
         setFanType(m ? m[1] : null);
       })
       .catch(retry);
+  }
+
+  // Once after Save on the setup page, which leaves the flag: how storing the fans went.
+  function showFanSetupResult(text) {
+    try {
+      if (sessionStorage.getItem("hw_fan_setup_saved") !== "1") return;
+      sessionStorage.removeItem("hw_fan_setup_saved");
+    } catch (e) {
+      return;
+    }
+    const m = /^fan_setup_result=(saved|unchanged|failed)$/m.exec(text);
+    if (!m) return;
+    if (m[1] === "failed") {
+      window.showErrorModal("Homewind could not store the fans. Check them and open Fan Setup again.", { title: "Fans Not Saved" });
+      return;
+    }
+    const saved = m[1] === "saved";
+    AppModal.open({
+      title: saved ? "Fans Saved" : "Fan Setup Done",
+      icon: "--icon-checked-filled-svg-data",
+      content: `<div class="modal-content-centered"><p class="modal-text">${saved
+        ? "Homewind stored the fans. Fans and sensors are back on."
+        : "Nothing changed. Fans and sensors are back on."}</p></div>`,
+      buttons: [{ type: "save", label: "OK", className: "btn btn-regular btn-cta", closeOnClick: true }],
+    });
   }
 
   /**

@@ -11,8 +11,10 @@
 #include <Arduino.h>
 #include <atomic>
 #include <string.h>
+#include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <esp_system.h>
+#include "../fansetup/FsBuf.h"
 #include "Crc16.h"
 #include "DebugLog.h"
 #include "FanSetupCheck.h"
@@ -34,6 +36,17 @@ constexpr uint32_t kRequestMagic = 0x48574653;  // "HWFS"
 
 RTC_NOINIT_ATTR BootRequest s_rtcRequest;
 
+// How the mode ended, for the next boot.
+struct EndReport {
+  uint32_t magic;
+  uint8_t result;
+  uint8_t inverted;
+};
+constexpr uint32_t kReportMagic = 0x48574645;  // "HWFE"
+
+RTC_NOINIT_ATTR EndReport s_rtcReport;
+
+Result s_lastResult = RESULT_NONE;
 bool s_active = false;
 uint8_t s_fanType = 0;
 std::atomic<uint8_t> s_open{kOpenNone};
@@ -87,11 +100,38 @@ bool hexEquals(const char* hex, const uint8_t* bytes, size_t n) {
   return valid && diff == 0;
 }
 
+// A software restart keeps the PSRAM, and a cloud request that outlived the close wait may have
+// left secrets there. Takes every free block once, zeroes it and frees it again.
+void wipeFreePsram() {
+  void* head = nullptr;
+  for (;;) {
+    const size_t n = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    if (n < sizeof(void*)) break;
+    void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    if (!p) break;
+    fansetup::secureZero(p, n);
+    *static_cast<void**>(p) = head;
+    head = p;
+  }
+  while (head) {
+    void* next = *static_cast<void**>(head);
+    heap_caps_free(head);
+    head = next;
+  }
+}
+
 }  // namespace
 
 void captureBoot() {
   // Only a software restart carries the request; a panic or power cycle boots normally.
-  if (esp_reset_reason() == ESP_RST_SW && s_rtcRequest.magic == kRequestMagic &&
+  const bool sw = esp_reset_reason() == ESP_RST_SW;
+  if (sw && s_rtcReport.magic == kReportMagic && s_rtcReport.result == static_cast<uint8_t>(~s_rtcReport.inverted) &&
+      s_rtcReport.result <= RESULT_FAILED) {
+    s_lastResult = static_cast<Result>(s_rtcReport.result);
+  }
+  memset(&s_rtcReport, 0, sizeof(s_rtcReport));
+  if (s_lastResult != RESULT_NONE) wipeFreePsram();
+  if (sw && s_rtcRequest.magic == kRequestMagic &&
       s_rtcRequest.crc == requestCrc(s_rtcRequest)) {
     memcpy(s_token, s_rtcRequest.token, sizeof(s_token));
     s_fanType = s_rtcRequest.fanType;
@@ -106,6 +146,10 @@ void captureBoot() {
 
 bool active() {
   return s_active;
+}
+
+Result lastResult() {
+  return s_lastResult;
 }
 
 uint8_t fanType() {
@@ -218,9 +262,18 @@ void loop(bool staOnline, bool apActive) {
   // NVS writes only once the login task is idle and its secrets are wiped, or its close wait ran out.
   if (s_done || !FanSetupLogin::shutdown()) return;
   s_done = true;
-  if (s_saving && !FanSetupDraft::save()) {
-    HW_ERROR_PRINTLN("[FanSetup] Save failed");
+  Result result = RESULT_ENDED;
+  if (s_saving) {
+    switch (FanSetupDraft::save()) {
+      case FanSetupDraft::SAVE_WRITTEN: result = RESULT_SAVED; break;
+      case FanSetupDraft::SAVE_UNCHANGED: result = RESULT_UNCHANGED; break;
+      default:
+        result = RESULT_FAILED;
+        HW_ERROR_PRINTLN("[FanSetup] Save failed");
+        break;
+    }
   }
+  s_rtcReport = {kReportMagic, static_cast<uint8_t>(result), static_cast<uint8_t>(~result)};
   FanSetupDraft::wipe();
   MaintenanceMode::requestRestart();
 }

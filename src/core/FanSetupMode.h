@@ -22,11 +22,16 @@ namespace FanSetupMode {
 constexpr size_t kTokenHexLen = 32;    // 16 random bytes
 constexpr size_t kSessionHexLen = 32;  // 16 random bytes
 
-/** Call once at boot before any subsystem starts. Reads and clears the RTC request. */
+/** Call once at boot before any subsystem starts. Reads and clears the RTC request and the end
+ *  report; after the mode it zeroes the free PSRAM once. */
 void captureBoot();
 
 /** This boot runs the fan setup path. */
 bool active();
+
+/** Normal mode: how the fan setup mode before this boot ended (RESULT_NONE: no mode). */
+enum Result : uint8_t { RESULT_NONE, RESULT_ENDED, RESULT_UNCHANGED, RESULT_SAVED, RESULT_FAILED };
+Result lastResult();
 
 /** Normal mode: true once; App then switches the fans off and restarts (see enterPending). */
 bool requestEnter();

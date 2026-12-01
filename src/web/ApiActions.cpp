@@ -1612,6 +1612,11 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
   if (!truncated && !appendf(out, OUT_BUF_SIZE, used, FanSetupMode::active() ? "mode=fan_setup\n" : "fan_setup=1\n")) {
     truncated = true;
   }
+  static const char* const kSetupResult[] = {nullptr, "ended", "unchanged", "saved", "failed"};
+  const char* setupResult = kSetupResult[FanSetupMode::lastResult()];
+  if (!truncated && setupResult && !appendf(out, OUT_BUF_SIZE, used, "fan_setup_result=%s\n", setupResult)) {
+    truncated = true;
+  }
 #endif
 
 #if HW_ENABLE_FANS && HW_ENABLE_FAN_DYSON

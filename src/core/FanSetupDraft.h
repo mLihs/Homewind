@@ -43,8 +43,9 @@ void begin(uint8_t rtcType);
 /** The stored fans are read. */
 bool ready();
 /** Loop task, after the login task ended: writes the draft to the NVS when it differs from the
- *  stored fans (FanController::writeSetupFans). False on a write error. */
-bool save();
+ *  stored fans (FanController::writeSetupFans). */
+enum SaveResult : uint8_t { SAVE_FAILED, SAVE_UNCHANGED, SAVE_WRITTEN };
+SaveResult save();
 /** Loop task, before the restart: zeroes and frees the draft. */
 void wipe();
 

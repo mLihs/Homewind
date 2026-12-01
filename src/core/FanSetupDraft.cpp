@@ -327,15 +327,15 @@ bool ready() {
   return s_draft != nullptr;
 }
 
-bool save() {
-  if (!s_lock) return false;
+SaveResult save() {
+  if (!s_lock) return SAVE_FAILED;
   FanController::StoredFan out[kSlots];
   memset(out, 0, sizeof(out));
   uint8_t type;
   bool changed = false;
   {
     Lock l;
-    if (!s_draft || blockLocked() != SAVE_OK) return false;
+    if (!s_draft || blockLocked() != SAVE_OK) return SAVE_FAILED;
     type = s_draft->type;
     for (uint8_t k = 0; k < kSlots; ++k) {
       const Slot& s = s_draft->slots[k];
@@ -361,7 +361,7 @@ bool save() {
   // Written outside the lock: a web handler waits at most for the copy above.
   const bool ok = !changed || FanController::writeSetupFans(type, out);
   secureZero(out, sizeof(out));
-  return ok;
+  return !ok ? SAVE_FAILED : changed ? SAVE_WRITTEN : SAVE_UNCHANGED;
 }
 
 void wipe() {
