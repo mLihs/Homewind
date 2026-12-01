@@ -1,6 +1,7 @@
 /**
  * Fan setup mode page. One manufacturer (chosen before the mode), 4 slots as a draft on
- * Homewind, login and fan list as a modal flow like Setup Sensors. Secrets stay on
+ * Homewind, login and fan list as a modal flow like Setup Sensors. Each change is stored as
+ * soon as its connection check passed; Done ends the mode. Secrets stay on
  * Homewind: the state carries list indices, names and secret lengths only.
  */
 (() => {
@@ -26,11 +27,11 @@
     network: "No connection to Homewind.",
     ending: "The fan setup is ending already.",
     checking: "Homewind is checking a fan. Try again in a moment.",
-    rejected: "A fan rejected its key. Change or remove that fan first.",
     secret_required: "A new IP address needs the MQTT password again.",
     no_session: "This browser has no fan setup session. Use the browser that started the setup.",
   };
-  const BADGE = { new: "New", replaced: "Replaced", updated: "Updated" };
+  const BADGE = { new: "Not saved", replaced: "Not saved", updated: "Not saved" };
+  const pending = (s) => !!BADGE[s.status];
   const checking = (s) => s.check === "pending" || s.check === "running";
   const checkText = (s) => checking(s) ? "Checking…"
     : ({ ok: "Connected", unreachable: "Not reachable", no_ip: "No IP found",
@@ -59,6 +60,7 @@
   let lastSig = "";
   let pendingOpen = null;
   let loopTimer = null;
+  let failShown = false;
 
   const errorText = (r) => r.error === "wait" ? `Wait ${r.wait_s} s before requesting another code.`
     : ERRORS[r.error] || `Error ${r.status}`;
@@ -177,17 +179,8 @@
       return `<div class="sensor-tile"><div class="sensor-info"><div class="sensor-text">` +
         `<div class="sensor-name">${name}</div>${status ? `<div class="sensor-status">${status}</div>` : ""}</div></div>${btn}</div>`;
     }).join("");
-    const add = $("btn-add");
-    const save = $("btn-save");
-    add.hidden = save.hidden = false;
-    add.disabled = !d.free;
-    add.className = `btn btn-large ${d.free ? "btn-primary" : "btn-inactive"}`;
-    const busy = d.slots.some(checking);
-    save.disabled = !d.changed || busy;
-    save.className = `btn btn-large ${save.disabled ? "btn-inactive" : "btn-cta"}`;
     const notes = [];
-    if (busy) notes.push("Homewind connects to the new fans once before you can save.");
-    else if (d.changed) notes.push("Nothing is stored until you press Save.");
+    if (d.slots.some(checking)) notes.push("Homewind connects to the new fan once before it stores it.");
     if (S.idle_left_s < 120) notes.push(`Without activity the setup ends in ${S.idle_left_s} s.`);
     $("note").textContent = notes.join(" ");
   }
@@ -198,7 +191,6 @@
     if (b.dataset.add) startFlow(+b.dataset.add);
     else if (b.dataset.edit) openSlot(+b.dataset.edit);
   };
-  $("btn-add").onclick = () => startFlow(-1);
 
   function openSlot(k) {
     const s = S.draft.slots[k];
@@ -213,12 +205,14 @@
       ["Replaces", s.status === "replaced" ? fanTitle(s.was) : ""],
       ["Check", [checkText(s), CHECK_HINT[s.check]].filter(Boolean).join(". ")],
     ].filter((r) => r[1]);
-    const buttons = [
-      { label: "Replace", cls: "btn-primary", click: () => startFlow(k) },
-      { label: "Edit Manually", cls: "btn-secondary", click: () => go("manual") },
-    ];
-    if (s.status !== "stored") buttons.push({ label: "Undo Changes", cls: "btn-secondary", click: () => slotCall("/setup/draft/undo", k) });
-    buttons.push({ label: "Remove", cls: "btn-danger", click: () => slotCall("/setup/draft/remove", k) });
+    const buttons = [];
+    if (s.check === "unreachable" || s.check === "no_ip") {
+      if (pending(s)) buttons.push({ label: "Save Anyway", cls: "btn-cta", click: () => slotCall("/setup/draft/accept", k) });
+    }
+    buttons.push({ label: "Replace", cls: "btn-primary", click: () => startFlow(k) });
+    buttons.push({ label: "Edit Manually", cls: "btn-secondary", click: () => go("manual") });
+    if (pending(s)) buttons.push({ label: "Discard Change", cls: "btn-secondary", click: () => slotCall("/setup/draft/undo", k) });
+    buttons.push({ label: "Remove", cls: "btn-danger", click: () => confirmRemove(k) });
     buttons.push({ label: "Close", click: closeModal });
     modal({
       title: fanTitle(f),
@@ -226,6 +220,15 @@
       body: `<div class="dyson-fan-form">${rows.map(([a, b]) => `<div class="hr-modal-label">${a}</div><p class="modal-text">${esc(b)}</p>`).join("")}</div>${errBox()}`,
       buttons,
       vertical: true,
+    });
+  }
+
+  function confirmRemove(k) {
+    const s = S.draft.slots[k];
+    modal({
+      title: "Remove Fan?",
+      body: `<div class="modal-content-wrapper"><p class="modal-text">${esc(fanTitle(s))} is removed from slot ${k + 1} and Homewind stores this at once.</p></div>`,
+      buttons: [{ label: "Back", click: () => openSlot(k) }, { label: "Remove", cls: "btn-danger", click: () => slotCall("/setup/draft/remove", k) }],
     });
   }
 
@@ -475,19 +478,23 @@
     if (flow.sig === sig) return;
     flow.sig = sig;
     const single = flow.slot >= 0;
-    const rows = items.map((it) => {
-      const k = inSlot[it.i] == null ? -1 : inSlot[it.i];
-      const off = !supported(it) || (single && k >= 0 && k !== flow.slot);
+    const slotOf = (it) => (inSlot[it.i] == null ? -1 : inSlot[it.i]);
+    // Fans already in another slot are not offered; the fan of the slot being replaced is marked
+    const shown = items.filter((it) => slotOf(it) < 0 || slotOf(it) === flow.slot);
+    const rows = shown.map((it) => {
+      const k = slotOf(it);
+      const off = !supported(it);
       const detail = flow.kind === "xiaomi"
         ? [it.model, it.ip || "No IP", it.online ? "" : "Offline"]
         : [it.model, it.serial, !supported(it) ? "Not supported" : it.support === "experimental" ? "Experimental" : ""];
       const sel = flow.sel.has(it.i);
       return `<div class="sensor-item${sel ? " selected" : ""}${off ? " is-off" : ""}" data-i="${it.i}"><div class="sensor-text">` +
         `<div class="sensor-name">${esc(it.name || it.model)}</div><span class="sensor-battery">${esc(detail.filter(Boolean).join(" · "))}</span></div>` +
-        `${k >= 0 ? `<span class="sensor-badge">Slot ${k + 1}</span>` : ""}${sel ? `<div class="sensor-check"></div>` : ""}</div>`;
+        `${k >= 0 ? `<span class="sensor-badge">Current</span>` : ""}${sel ? `<div class="sensor-check"></div>` : ""}</div>`;
     }).join("");
     const xiaomi = flow.kind === "xiaomi";
-    const empty = items.length ? "" : `<p class="modal-text-muted">${xiaomi
+    const empty = shown.length ? "" : `<p class="modal-text-muted">${items.length
+      ? "All fans of this account are in Homewind already." : xiaomi
       ? "No fans found. Try another region." : "No fans in this Dyson account."}</p>`;
     const scroll = mBody.scrollTop;
     modal({
@@ -551,26 +558,49 @@
   function drawCheck() {
     const added = flow.watch.map((k) => ({ s: S.draft.slots[k], k }))
       .filter(({ s }) => s && s.status !== "free" && s.status !== "removed");
-    const running = added.some(({ s }) => checking(s));
-    if (!running && added.every(({ s }) => s.check === "ok" || s.check === "none")) return closeModal();
+    if (!flow.since) flow.since = Date.now();
+    // A Xiaomi check takes a fraction of a second: the spinner stays 1 s, so the step is visible
+    const held = Date.now() - flow.since < 1000;
+    if (held) setTimeout(() => { if (flow && flow.step === "check") drawCheck(); }, 1000 - (Date.now() - flow.since));
+    const passed = (s) => s.check === "ok" || s.check === "none";
+    const running = held || added.some(({ s }) => checking(s) || (s.check === "ok" && pending(s)));
+    const several = added.length > 1;
+    if (!running && added.every(({ s }) => passed(s))) {
+      if (!added.some(({ s }) => s.check === "ok")) return closeModal();
+      if (flow.sig === "saved") return;
+      flow.sig = "saved";
+      const f = flow;
+      setTimeout(() => { if (flow === f) closeModal(); }, 1500);
+      return modal({
+        title: several ? "Fans Saved" : "Fan Saved",
+        icon: "--icon-checked-filled-svg-data",
+        body: `<div class="modal-content-centered"><p class="modal-text">${esc(added.map(({ s }) => fanTitle(s)).join(", "))} connected and stored.</p></div>`,
+        buttons: [{ label: "OK", cls: "btn-cta", click: closeModal }],
+      });
+    }
     const sig = running ? "running" : added.map(({ s }) => s.check).join();
     if (flow.sig === sig) return;
     flow.sig = sig;
-    const several = added.length > 1;
     if (running) {
       return modal({
         title: "Connecting…",
         icon: "--icon-spinner-svg-data",
         body: `<div class="modal-content-centered"><p class="modal-text">Homewind connects to the ${several ? "fans" : "fan"} once ` +
-          `to check the ${type() === "dyson" ? "password" : "token"}.</p></div>`,
+          `to check the ${type() === "dyson" ? "password" : "token"}, then stores ${several ? "them" : "it"}.</p></div>`,
         buttons: [{ label: "Continue in Background", click: closeModal }],
       });
     }
-    const rejected = added.find(({ s }) => s.check === "rejected");
-    const lines = added.filter(({ s }) => s.check !== "ok" && s.check !== "none")
-      .map(({ s, k }) => `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s)}. ${CHECK_HINT[s.check] || ""}`)}</p>`);
-    const buttons = [{ label: "OK", cls: rejected ? "btn-tertiary" : "btn-cta", click: closeModal }];
+    const failed = added.filter(({ s }) => s.check !== "ok" && s.check !== "none");
+    const rejected = failed.find(({ s }) => s.check === "rejected");
+    const lines = failed.map(({ s, k }) => `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s)}. ${CHECK_HINT[s.check] || ""}`)}</p>`);
+    const each = async (path, list) => {
+      for (const { k } of list) await post(path, { slot: k });
+      closeModal();
+      refresh();
+    };
+    const buttons = [{ label: "Discard", click: () => each("/setup/draft/undo", failed) }];
     if (rejected) buttons.push({ label: "Edit Manually", cls: "btn-cta", click: () => { openSlot(rejected.k); go("manual"); } });
+    else buttons.push({ label: "Save Anyway", cls: "btn-cta", click: () => each("/setup/draft/accept", failed) });
     modal({
       title: rejected ? "Key Rejected" : `${several ? "Fans" : "Fan"} Not Reached`,
       icon: "--icon-error-svg-data",
@@ -618,55 +648,18 @@
     go("check");
   }
 
-  // ---- Save, cancel, end ----
-  async function saveSetup() {
-    const r = await post("/setup/save");
-    if (r.ok) {
-      try { sessionStorage.setItem("hw_fan_setup_saved", "1"); } catch (e) { /* no result dialog then */ }
-      restarting("Homewind saves the fans and restarts.");
-      setTimeout(back, 8000);
-      return;
-    }
+  // ---- Done ----
+  $("btn-done").onclick = () => {
+    const open = S && S.draft && S.draft.ready ? S.draft.slots.map((s, k) => ({ s, k })).filter(({ s }) => pending(s)) : [];
+    if (!open.length) return finishSetup();
     modal({
-      title: "Not Saved",
-      icon: "--icon-error-svg-data",
-      body: `<div class="error-modal"><p class="modal-text-muted">${esc(errorText(r))}</p></div>`,
-      buttons: [{ label: "Close", click: closeModal }],
-    });
-  }
-
-  $("btn-save").onclick = () => {
-    const slots = S.draft.slots;
-    const names = (c) => slots.map((s, k) => s.check === c ? `Slot ${k + 1} (${fanTitle(s)})` : "").filter(Boolean).join(", ");
-    const rejected = names("rejected");
-    if (rejected) {
-      return modal({
-        title: "Not Saved",
-        icon: "--icon-error-svg-data",
-        body: `<div class="error-modal"><p class="modal-text-muted">${esc(`${rejected}: ${CHECK_HINT.rejected}`)}</p></div>`,
-        buttons: [{ label: "Close", click: closeModal }],
-      });
-    }
-    const unreachable = names("unreachable");
-    const noIp = S.draft.type === "dyson" && slots.some((s) => s.ip === "" && s.status !== "free" && s.status !== "removed");
-    // Asks only when a fan was not reached; otherwise Save saves
-    if (!unreachable && !noIp) return saveSetup();
-    modal({
-      title: "Save Fans?",
-      body: `<div class="modal-content-wrapper"><p class="modal-text">` +
-        `${unreachable ? esc(`Homewind could not reach ${unreachable}. Save anyway if the fan is off right now. `) : ""}` +
-        `Homewind stores the fans and restarts. Fans and sensors come back on.` +
-        `${noIp ? " Homewind looks up the IP of fans without one after the restart." : ""}</p></div>`,
-      buttons: [{ label: "Back", click: closeModal }, { label: unreachable ? "Save Anyway" : "Save", cls: "btn-cta", click: saveSetup }],
+      title: "Not Saved Yet",
+      body: `<div class="modal-content-wrapper">${open.map(({ s, k }) =>
+        `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s) || "not saved"}.`)}</p>`).join("")}` +
+        `<p class="modal-text">Done ends the fan setup without ${open.length > 1 ? "these fans" : "this fan"}.</p></div>`,
+      buttons: [{ label: "Back", click: closeModal }, { label: "Done Anyway", cls: "btn-cta", click: finishSetup }],
     });
   };
-
-  $("btn-cancel").onclick = () => modal({
-    title: "Cancel Setup?",
-    body: `<div class="modal-content-wrapper"><p class="modal-text">${S && S.draft && S.draft.changed ? "Your changes will be lost. " : ""}` +
-      "Homewind restarts and turns fans and sensors back on.</p></div>",
-    buttons: [{ label: "Back", click: closeModal }, { label: "Cancel Setup", cls: "btn-danger", click: cancelSetup }],
-  });
 
   function restarting(text) {
     ended = true;
@@ -679,16 +672,17 @@
     });
   }
 
-  async function cancelSetup() {
-    restarting("Homewind restarts into normal mode.");
-    const r = await post("/setup/cancel");
+  async function finishSetup() {
+    try { sessionStorage.setItem("hw_fan_setup_saved", "1"); } catch (e) { /* no result dialog then */ }
+    restarting("Homewind restarts into normal mode. Fans and sensors come back on.");
+    const r = await post("/setup/done");
     if (r.ok) {
       setTimeout(back, 8000);
       return;
     }
     ended = false;
     modal({
-      title: "Not Cancelled",
+      title: "Not Ended",
       icon: "--icon-error-svg-data",
       body: `<div class="error-modal"><p class="modal-text-muted">${esc(errorText(r))}</p></div>`,
       buttons: [{ label: "Close", click: closeModal }],
@@ -715,9 +709,8 @@
 
   function otherDevice() {
     ended = true;
-    $("sub").textContent = "This page has no access to the running fan setup: it was started on another device, or the page was reloaded during the start. Cancel Setup ends it without saving.";
+    $("sub").textContent = "This page has no access to the running fan setup: it was started on another device, or the page was reloaded during the start. Done ends it.";
     $("slots").textContent = "";
-    $("btn-add").hidden = $("btn-save").hidden = true;
   }
 
   // WebUI entry: the state reports once what to open ("add" or a slot).
@@ -749,6 +742,16 @@
     failures = 0;
     S = await r.json();
     render();
+    if (S.save_failed && !failShown) {
+      failShown = true;
+      flow = null;
+      modal({
+        title: "Not Saved",
+        icon: "--icon-error-svg-data",
+        body: `<div class="error-modal"><p class="modal-text-muted">Homewind could not store the fans. Press Done and open Fan Setup again.</p></div>`,
+        buttons: [{ label: "Close", click: closeModal }],
+      });
+    }
     if (flow) flowUpdate();
     intent();
   }

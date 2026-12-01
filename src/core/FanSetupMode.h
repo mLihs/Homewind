@@ -6,7 +6,8 @@
  * App switch the fans off and restart. The next boot reads and clears the flag
  * (captureBoot) and runs the setup path without BLE, fans, OTA and WebSocket.
  * The browser that sent fan/setup trades the token for a session cookie once;
- * the mode ends with a restart into normal mode (cancel, idle or WiFi timeout).
+ * each ready change is stored at once; the mode ends with a restart into normal mode (Done,
+ * idle or WiFi timeout).
  *
  * Web handlers (AsyncTCP task) and loop() (loop task) share only atomics.
  */
@@ -62,11 +63,11 @@ bool sessionMatches(const char* sessionHex);
 void noteActivity();
 uint32_t idleLeftMs();
 
-/** Setup mode: end without saving (restart into normal mode). */
+/** Setup mode: end (restart into normal mode); ready changes are stored before. */
 void requestExit();
 
-/** Setup mode: end with saving the draft; false once the mode is ending anyway. */
-bool requestSave();
+/** Setup mode: storing a change failed; nothing is stored after that. */
+bool saveFailed();
 
 /** Setup mode, loop task: starts the login task, timeouts and exit (wipes the login secrets first). */
 void loop(bool staOnline, bool apActive);

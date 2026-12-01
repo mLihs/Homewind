@@ -56,7 +56,8 @@ uint8_t s_session[16];
 std::atomic<bool> s_sessionOpen{false};
 std::atomic<bool> s_enterRequested{false};
 std::atomic<bool> s_exitRequested{false};
-std::atomic<bool> s_saveRequested{false};
+std::atomic<bool> s_saveFailed{false};
+bool s_wrote = false;  // loop task
 std::atomic<bool> s_ending{false};
 std::atomic<uint32_t> s_lastActivityMs{0};
 uint32_t s_lastStaMs = 0;
@@ -224,11 +225,32 @@ void requestExit() {
   s_exitRequested = true;
 }
 
-// Set, then check (loop() does the reverse): either loop() sees the request or this sees the end.
-bool requestSave() {
-  s_saveRequested = true;
-  return !s_ending;
+bool saveFailed() {
+  return s_saveFailed;
 }
+
+namespace {
+
+// Loop task. The RTC report follows, so a crash after a stored change still reports it.
+void commitReady() {
+  if (s_saveFailed) return;
+  switch (FanSetupDraft::commit()) {
+    case FanSetupDraft::SAVE_WRITTEN:
+      s_wrote = true;
+      s_rtcReport = {kReportMagic, static_cast<uint8_t>(RESULT_SAVED), static_cast<uint8_t>(~RESULT_SAVED)};
+      HW_DEBUG_PRINTLN("[FanSetup] Fans stored");
+      break;
+    case FanSetupDraft::SAVE_FAILED:
+      s_saveFailed = true;
+      s_rtcReport = {kReportMagic, static_cast<uint8_t>(RESULT_FAILED), static_cast<uint8_t>(~RESULT_FAILED)};
+      HW_ERROR_PRINTLN("[FanSetup] Storing the fans failed");
+      break;
+    default:
+      break;
+  }
+}
+
+}  // namespace
 
 void loop(bool staOnline, bool apActive) {
   if (!s_active) return;
@@ -241,14 +263,14 @@ void loop(bool staOnline, bool apActive) {
   if (!s_ending) {
     FanSetupLogin::loop(staOnline);
     FanSetupCheck::loop(staOnline);
+    // No NVS write while a cloud request or a check runs
+    if (!FanSetupLogin::busy() && !FanSetupCheck::busy() && FanSetupDraft::commitPending()) commitReady();
   }
   // A QR code waiting for the phone, a running region scan or a fan check is no idle session.
   if (FanSetupLogin::busy() || FanSetupCheck::busy()) noteActivity();
   const char* why = nullptr;
-  if (s_saveRequested) {
-    why = "save";
-  } else if (s_exitRequested) {
-    why = "cancel";
+  if (s_exitRequested) {
+    why = "done";
   } else if (apActive) {
     why = "access point";
   } else if (!staOnline && now - s_lastStaMs >= HW_FAN_SETUP_WIFI_MS) {
@@ -256,30 +278,22 @@ void loop(bool staOnline, bool apActive) {
   } else if (idleLeftMs() == 0) {
     why = "idle";
   }
-  static bool s_saving = false;
   static bool s_done = false;
   if (!why && !s_ending) return;
   if (!s_ending) {
     s_ending = true;
-    s_saving = s_saveRequested;
-    if (s_saving) why = "save";
     HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
     FanSetupCheck::stop();
+    FanSetupDraft::freeze();
   }
-  // NVS writes only once the login task is idle and its secrets are wiped, or its close wait ran out.
+  // The last write only once the login task is idle and its secrets are wiped, or its close wait ran out.
   if (s_done || !FanSetupLogin::shutdown()) return;
   s_done = true;
-  Result result = RESULT_ENDED;
-  if (s_saving) {
-    switch (FanSetupDraft::save()) {
-      case FanSetupDraft::SAVE_WRITTEN: result = RESULT_SAVED; break;
-      case FanSetupDraft::SAVE_UNCHANGED: result = RESULT_UNCHANGED; break;
-      default:
-        result = RESULT_FAILED;
-        HW_ERROR_PRINTLN("[FanSetup] Save failed");
-        break;
-    }
-  }
+  commitReady();
+  const Result result = s_saveFailed ? RESULT_FAILED
+                        : s_wrote    ? RESULT_SAVED
+                        : s_exitRequested ? RESULT_UNCHANGED
+                                          : RESULT_ENDED;
   s_rtcReport = {kReportMagic, static_cast<uint8_t>(result), static_cast<uint8_t>(~result)};
   FanSetupDraft::wipe();
   MaintenanceMode::requestRestart();

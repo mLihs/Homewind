@@ -50,8 +50,9 @@ static_assert(sizeof(CheckJob::product) >= hw::kDysonProductMax && sizeof(CheckJ
 struct Slot {
   Fan orig;
   Fan cur;
-  uint8_t check;  // Check of cur
-  uint32_t gen;   // counts connection changes of cur, so a late check result is dropped
+  uint8_t check;   // Check of cur
+  bool accepted;   // store cur although the check did not reach the fan
+  uint32_t gen;    // counts connection changes of cur, so a late check result is dropped
 };
 
 struct Draft {
@@ -61,7 +62,7 @@ struct Draft {
 
 Draft* s_draft = nullptr;
 SemaphoreHandle_t s_lock = nullptr;
-bool s_frozen = false;  // under s_lock; set once Save is accepted, no change after that
+bool s_frozen = false;  // under s_lock; set when the mode ends, no change after that
 
 struct Lock {
   Lock() { xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -177,6 +178,7 @@ void setCur(int k, const Fan& f) {
   s.cur = f;
   if (same) return;
   ++s.gen;
+  s.accepted = false;
   s.check = !f.used || (s.orig.used && sameConnection(s.orig, f, s_draft->type)) ? CHECK_NONE : CHECK_PENDING;
 }
 
@@ -208,14 +210,27 @@ Result place(Fan& f, int slot) {
   return OK;
 }
 
-// Caller holds the lock.
-SaveBlock blockLocked() {
-  SaveBlock b = SAVE_OK;
-  for (const Slot& s : s_draft->slots) {
-    if (s.check == CHECK_REJECTED) return SAVE_REJECTED;
-    if (s.check == CHECK_PENDING || s.check == CHECK_RUNNING) b = SAVE_CHECKING;
+// A changed slot whose change may be stored now. Caller holds the lock.
+bool slotReady(const Slot& s, uint8_t type) {
+  const char* st = status(s, type);
+  if (strcmp(st, "stored") == 0 || strcmp(st, "free") == 0) return false;
+  if (!s.cur.used || s.check == CHECK_NONE || s.check == CHECK_OK) return true;
+  return s.accepted && (s.check == CHECK_UNREACHABLE || s.check == CHECK_NO_IP);
+}
+
+// The slots to store now. A fan still stored in a slot that is not ready waits, so the NVS
+// never holds it twice. Caller holds the lock.
+bool pickReady(bool take[kSlots]) {
+  const uint8_t type = s_draft->type;
+  for (uint8_t k = 0; k < kSlots; ++k) take[k] = slotReady(s_draft->slots[k], type);
+  bool any = false;
+  for (uint8_t k = 0; k < kSlots; ++k) {
+    for (uint8_t j = 0; j < kSlots && take[k]; ++j) {
+      if (j != k && !take[j] && sameFan(s_draft->slots[j].orig, s_draft->slots[k].cur, type)) take[k] = false;
+    }
+    any |= take[k];
   }
-  return b;
+  return any;
 }
 
 bool slotOk(int slot, bool allowAuto) {
@@ -327,41 +342,60 @@ bool ready() {
   return s_draft != nullptr;
 }
 
-SaveResult save() {
+bool commitPending() {
+  if (!s_lock) return false;
+  Lock l;
+  if (!s_draft || s_frozen) return false;
+  bool take[kSlots];
+  return pickReady(take);
+}
+
+// Holds the lock across the write, so no change slips in between writing and marking stored;
+// a web handler waits for one NVS write at most.
+SaveResult commit() {
   if (!s_lock) return SAVE_FAILED;
+  Lock l;
+  if (!s_draft) return SAVE_FAILED;
+  const uint8_t type = s_draft->type;
+  bool take[kSlots];
+  if (!pickReady(take)) return SAVE_UNCHANGED;
   FanController::StoredFan out[kSlots];
   memset(out, 0, sizeof(out));
-  uint8_t type;
-  bool changed = false;
-  {
-    Lock l;
-    if (!s_draft || blockLocked() != SAVE_OK) return SAVE_FAILED;
-    type = s_draft->type;
-    for (uint8_t k = 0; k < kSlots; ++k) {
-      const Slot& s = s_draft->slots[k];
-      const char* st = status(s, type);
-      changed |= strcmp(st, "stored") != 0 && strcmp(st, "free") != 0;
-      const Fan& f = s.cur;
-      if (!f.used) continue;
-      FanController::StoredFan& o = out[k];
-      o.used = true;
-      o.enabled = f.enabled;
-      copyField(o.secret, sizeof(o.secret), f.secret);
-      copyField(o.ip, sizeof(o.ip), f.ip);
-      copyField(o.name, sizeof(o.name), f.name[0] ? f.name : f.model);
-      if (type == hw::kFanTypeDyson) {
-        copyField(o.serial, sizeof(o.serial), f.id);
-        copyField(o.product, sizeof(o.product), f.product);
-      } else {
-        copyField(o.model, sizeof(o.model), f.model);
-        copyField(o.did, sizeof(o.did), f.id);
-      }
+  for (uint8_t k = 0; k < kSlots; ++k) {
+    const Slot& s = s_draft->slots[k];
+    const Fan& f = take[k] ? s.cur : s.orig;
+    if (!f.used) continue;
+    FanController::StoredFan& o = out[k];
+    o.used = true;
+    o.enabled = f.enabled;
+    copyField(o.secret, sizeof(o.secret), f.secret);
+    copyField(o.ip, sizeof(o.ip), f.ip);
+    copyField(o.name, sizeof(o.name), f.name[0] ? f.name : f.model);
+    if (type == hw::kFanTypeDyson) {
+      copyField(o.serial, sizeof(o.serial), f.id);
+      copyField(o.product, sizeof(o.product), f.product);
+    } else {
+      copyField(o.model, sizeof(o.model), f.model);
+      copyField(o.did, sizeof(o.did), f.id);
     }
   }
-  // Written outside the lock: a web handler waits at most for the copy above.
-  const bool ok = !changed || FanController::writeSetupFans(type, out);
+  const bool ok = FanController::writeSetupFans(type, out);
   secureZero(out, sizeof(out));
-  return !ok ? SAVE_FAILED : changed ? SAVE_WRITTEN : SAVE_UNCHANGED;
+  if (!ok) return SAVE_FAILED;
+  for (uint8_t k = 0; k < kSlots; ++k) {
+    if (!take[k]) continue;
+    Slot& s = s_draft->slots[k];
+    secureZero(&s.orig, sizeof(s.orig));
+    s.orig = s.cur;
+    s.accepted = false;
+  }
+  return SAVE_WRITTEN;
+}
+
+void freeze() {
+  if (!s_lock) return;
+  Lock l;
+  s_frozen = true;
 }
 
 void wipe() {
@@ -419,14 +453,6 @@ void finishCheck(const CheckJob& job, Check result) {
   if (s.gen == job.gen && s.check == CHECK_RUNNING) s.check = result;
 }
 
-SaveBlock freezeForSave() {
-  if (!s_lock) return SAVE_OK;
-  Lock l;
-  if (!s_draft) return SAVE_OK;
-  const SaveBlock b = blockLocked();
-  if (b == SAVE_OK) s_frozen = true;
-  return b;
-}
 
 Result addFromList(size_t i, const char* id, int slot) {
   if (!s_lock || !slotOk(slot, true) || !id || !*id) return s_lock ? BAD_INPUT : NOT_READY;
@@ -469,6 +495,18 @@ Result undo(int slot) {
   const int k = s.orig.used ? findSame(s.orig) : -1;
   if (k >= 0 && k != slot) return IN_OTHER_SLOT;
   setCur(slot, s.orig);
+  return OK;
+}
+
+Result accept(int slot) {
+  if (!s_lock) return NOT_READY;
+  if (!slotOk(slot, false)) return BAD_INPUT;
+  Lock l;
+  if (!s_draft) return NOT_READY;
+  if (s_frozen) return ENDING;
+  Slot& s = s_draft->slots[slot];
+  if (!s.cur.used || (s.check != CHECK_UNREACHABLE && s.check != CHECK_NO_IP)) return BAD_INPUT;
+  s.accepted = true;
   return OK;
 }
 

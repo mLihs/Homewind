@@ -2,9 +2,10 @@
  * @file FanSetupDraft.h
  * @brief Fan slots of the fan setup mode as a draft in RAM
  *
- * Holds the stored fans and the changes of the session until Save. Only begin()
- * (reads) and save() touch the NVS, both from the loop task. The snapshot carries
- * the secret length, never the secret.
+ * Holds the stored fans and the changes of the session. A change is stored as soon as it is
+ * ready (removed, check passed, or an unreachable fan accepted). Only begin() (reads) and
+ * commit() touch the NVS, both from the loop task. The snapshot carries the secret length,
+ * never the secret.
  */
 
 #ifndef HOMEWIND_FAN_SETUP_DRAFT_H
@@ -35,17 +36,19 @@ struct CheckJob {
   char secret[96];
 };
 
-enum SaveBlock { SAVE_OK, SAVE_CHECKING, SAVE_REJECTED };
-
 /** Loop task, setup mode: reads the stored fans on the first call. rtcType is the type chosen
  *  before the mode; it counts only while the NVS has none. */
 void begin(uint8_t rtcType);
 /** The stored fans are read. */
 bool ready();
-/** Loop task, after the login task ended: writes the draft to the NVS when it differs from the
- *  stored fans (FanController::writeSetupFans). */
+/** A changed slot is ready to be stored. */
+bool commitPending();
+/** Loop task, while no cloud request or check runs: writes the ready slots (the others as
+ *  stored) with FanController::writeSetupFans; they count as stored afterwards. */
 enum SaveResult : uint8_t { SAVE_FAILED, SAVE_UNCHANGED, SAVE_WRITTEN };
-SaveResult save();
+SaveResult commit();
+/** Loop task, when the mode ends: every change after it answers ENDING. */
+void freeze();
 /** Loop task, before the restart: zeroes and frees the draft. */
 void wipe();
 
@@ -57,14 +60,13 @@ bool takeCheck(CheckJob& job);
 void setCheckIp(const CheckJob& job);
 /** Loop task: ignored once the slot changed. */
 void finishCheck(const CheckJob& job, Check result);
-/** Save waits for running checks and refuses a rejected key. SAVE_OK freezes the draft: every
- *  change after it answers ENDING, so nothing unchecked reaches save(). */
-SaveBlock freezeForSave();
-
 /** Web handlers. slot -1 = first free slot. i and the id (Xiaomi did, Dyson serial) name a list item. */
 Result addFromList(size_t i, const char* id, int slot);
 Result remove(int slot);
+/** Back to the stored fan of the slot (drops a change that is not stored). */
 Result undo(int slot);
+/** Stores a fan that was not reached (unreachable or no IP) anyway. */
+Result accept(int slot);
 /** Empty secret keeps the current one when the slot holds the same fan. */
 Result manual(int slot, const char* ip, const char* secret, const char* serial, const char* product,
               const char* model);

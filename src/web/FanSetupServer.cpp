@@ -129,8 +129,8 @@ void handleState(AsyncWebServerRequest* request) {
   }
   char head[192];
   snprintf(head, sizeof(head),
-           "{\"ok\":true,\"idle_left_s\":%lu,\"heap\":%u,\"heap_min\":%u,\"block\":%u,\"psram\":%u,\"login\":",
-           static_cast<unsigned long>(FanSetupMode::idleLeftMs() / 1000),
+           "{\"ok\":true,\"idle_left_s\":%lu,\"save_failed\":%s,\"heap\":%u,\"heap_min\":%u,\"block\":%u,\"psram\":%u,\"login\":",
+           static_cast<unsigned long>(FanSetupMode::idleLeftMs() / 1000), FanSetupMode::saveFailed() ? "true" : "false",
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
            static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
@@ -290,31 +290,13 @@ void handleDraftManual(AsyncWebServerRequest* request) {
   sendDraftResult(request, r);
 }
 
-void handleSave(AsyncWebServerRequest* request) {
+void handleDraftAccept(AsyncWebServerRequest* request) {
   if (!admitSession(request)) return;
-  if (!FanSetupDraft::ready()) {
-    sendJson(request, 503, "{\"ok\":false,\"error\":\"not_ready\"}");
-    return;
-  }
-  if (FanSetupLogin::busy()) {
-    sendJson(request, 409, "{\"ok\":false,\"error\":\"busy\"}");
-    return;
-  }
-  switch (FanSetupDraft::freezeForSave()) {
-    case FanSetupDraft::SAVE_CHECKING: sendJson(request, 409, "{\"ok\":false,\"error\":\"checking\"}"); return;
-    case FanSetupDraft::SAVE_REJECTED: sendJson(request, 409, "{\"ok\":false,\"error\":\"rejected\"}"); return;
-    default: break;
-  }
-  // loop() writes after the login task has ended, then restarts into normal mode.
-  if (!FanSetupMode::requestSave()) {
-    sendJson(request, 409, "{\"ok\":false,\"error\":\"ending\"}");
-    return;
-  }
-  sendJson(request, 202, "{\"ok\":true,\"job\":\"save\"}");
+  sendDraftResult(request, FanSetupDraft::accept(slotParam(request)));
 }
 
-// No session needed: writes nothing and ends in normal mode.
-void handleCancel(AsyncWebServerRequest* request) {
+// No session needed: ends in normal mode; only changes that are ready get stored before.
+void handleDone(AsyncWebServerRequest* request) {
   if (!admit(request)) return;
   FanSetupMode::requestExit();
   sendJson(request, 202, "{\"ok\":true,\"job\":\"restart\"}");
@@ -335,7 +317,7 @@ void registerRoutes(AsyncWebServer* server) {
   server->on("/", HTTP_GET, handlePage);
   server->on("/setup/session", HTTP_POST, handleSession);
   server->on("/setup/state", HTTP_GET, handleState);
-  server->on("/setup/cancel", HTTP_POST, handleCancel);
+  server->on("/setup/done", HTTP_POST, handleDone);
   server->on("/setup/dyson/code", HTTP_POST, handleDysonCode);
   server->on("/setup/dyson/verify", HTTP_POST, handleDysonVerify);
   server->on("/setup/xiaomi/start", HTTP_POST, handleXiaomiStart);
@@ -345,7 +327,7 @@ void registerRoutes(AsyncWebServer* server) {
   server->on("/setup/draft/remove", HTTP_POST, handleDraftRemove);
   server->on("/setup/draft/undo", HTTP_POST, handleDraftUndo);
   server->on("/setup/draft/manual", HTTP_POST, handleDraftManual);
-  server->on("/setup/save", HTTP_POST, handleSave);
+  server->on("/setup/draft/accept", HTTP_POST, handleDraftAccept);
 }
 
 void registerNotFound(AsyncWebServer* server) {
