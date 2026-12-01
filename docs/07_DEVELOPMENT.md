@@ -124,7 +124,7 @@ Edit `src/app/BuildInfo.h`:
 
 ```cpp
 #define FW_NAME "Homewind"
-#define FW_VERSION "2.7.0"
+#define FW_VERSION "3.0.0"
 #define FW_BUILD_ID "dev"  // Or use git commit hash
 ```
 

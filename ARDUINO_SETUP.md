@@ -74,7 +74,7 @@ Symptom im Serial Monitor – danach kommt nichts mehr:
 
 ```
 [Heap] BOOT_RAW @00:00:00: free=..., largest=...
-[App] Boot orchestrator started (Homewind v2.7.0)
+[App] Boot orchestrator started (Homewind v3.0.0)
 [App] Initializing core...
 ```
 

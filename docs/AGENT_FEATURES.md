@@ -19,7 +19,7 @@ Rules
   and must not change the Basic build unless intended.
 - Measure heap (`t`/`h`, `HEAP_BENCHMARK.md`) before and after each feature.
 
-## Current state (verified 2026-11-30, Homewind 2.7.0, BikeSensor 3.3.5)
+## Current state (verified 2026-12-02, Homewind 3.0.0, BikeSensor 3.3.5)
 
 - **Shipped since 1.8.1:** Network identity 2.2.0; Karoo HTTP API 2.3.0
   (`/api/v1/state`, `fan/step`, `fanmode/cycle`); Fan modes Pure/Smart/Hybrid
@@ -27,7 +27,9 @@ Rules
   50/200 (`HEART_RATE_SETTINGS` flags; HomeWindWSAmoled **1.8.0**); **2.5.0**
   trainer wheel speed `speed=` in `/api/v1/state` (`TrainerSpeed.h`); **2.6.0**
   Dyson fans (`HW_ENABLE_FAN_DYSON`, DysonFanAsync 0.3.0, fan type per device); **2.7.0**
-  Basic builds with PSRAM on (OPI 8 MB, trainer runtime in PSRAM on both variants).
+  Basic builds with PSRAM on (OPI 8 MB, trainer runtime in PSRAM on both variants); **3.0.0**
+  fan setup mode (`HW_ENABLE_FAN_SETUP`: Xiaomi QR and Dyson email login on the device, fan API locked
+  in normal mode, no fan keys in the browser; HomeWindWSAmoled **1.12.0**).
 - **Trainer mirror (release builds from 2.0):** Homewind can mirror a smart
   trainer to apps (CPS + Tacx FE-C over BLE as needed). This is **not** an
   FTMS control proxy — apps still do not get ERG/simulation *through*

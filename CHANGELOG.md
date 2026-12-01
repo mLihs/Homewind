@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-02
+
+Fans are set up on Homewind itself: Setup Fans restarts into Fan Setup (Wi-Fi and the setup page only; fans and sensors off), where Xiaomi fans come from a QR-code login with Mi Home and Dyson fans from an email-code login. Homewind checks each fan before it stores it. No Token Extractor or opendyson needed; manual entry stays. One wording across WebUI, setup page and Touch.
+
+**Why a major version:** `fan/add`, `fan/update`, `fan/remove` and `fan/type` answer `409 fan_setup_required` in normal mode, `fan/control` takes `slot=` only, `FANS_SNAPSHOT` carries no fan key and `GET fan/info` is gone. Scripts or apps that managed fans over the API must use Fan Setup. The WebUI and the Karoo 3 app (1.1.11 or newer shows "Fan setup running") are not affected. Stored fans and settings stay across the update; Touch needs HomeWindWSAmoled 1.12.0.
+
 ### Added
 - **Fan setup mode, start path (#27, U2):** `POST /api/v1/action/fan/setup` switches the fans off and restarts into a mode with WiFi and web server only (no BLE, fans, OTA, WebSocket). One-time token → session cookie, host check, `503` for the normal API, end by cancel, 10 min idle or no WiFi; see `docs/05_APIS.md`.
 - **Fan setup mode, cloud logins (#27, U1):** in the mode a background task (`src/core/FanSetupLogin.*`, cloud code in `src/fansetup/`) logs in to Dyson (e-mail code and password) and Xiaomi (QR code with Mi Home) and lists the found fans with name, model, IP or serial; credentials and tokens stay on the device, the state shows only their length. HTTPS with certificate check only, fixed buffers, task stack and TLS memory in PSRAM, nothing stored yet. A crypto self-test and SNTP run at the start; ending the mode wipes all login secrets. A temporary test page drove the logins until the setup page (U4). Host tests against a fake cloud in `tools/fan_setup_host/`.
