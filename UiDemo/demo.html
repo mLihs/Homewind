@@ -1,70 +1,62 @@
 <!DOCTYPE html>
-<html lang="de" data-webui-build="DEMO-LOCAL">
+<html lang="en" data-webui-build="DEMO-LOCAL">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="webui-version" content="DEMO-LOCAL" />
 <title>Homewind UI Demo (Local)</title>
-<!-- Link to CSS in parent webui_src folder -->
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="../webui_src/app.css">
 <style>
-  /* Demo Toolbar Styles */
   .demo-toolbar {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    background: #16161f;
     color: #fff;
-    padding: 8px 16px;
+    padding: 6px 10px;
     z-index: 10000;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12px;
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px;
     align-items: center;
     box-shadow: 0 2px 10px rgba(0,0,0,0.3);
   }
   .demo-toolbar-title {
     font-weight: 600;
     color: #F00F66;
-    margin-right: 16px;
+    margin-right: 6px;
   }
   .demo-toolbar button {
     background: #F00F66;
-    color: white;
+    color: #fff;
     border: none;
-    padding: 4px 10px;
+    padding: 3px 7px;
     border-radius: 4px;
     cursor: pointer;
+    font: inherit;
     font-size: 11px;
-    transition: background 0.2s;
+    line-height: 1.3;
   }
-  .demo-toolbar button:hover {
-    background: #d10d58;
-  }
-  .demo-toolbar button.secondary {
-    background: #516682;
-  }
-  .demo-toolbar button.secondary:hover {
-    background: #3d4f66;
-  }
+  .demo-toolbar button:hover { background: #d10d58; }
+  .demo-toolbar button.secondary { background: #516682; }
+  .demo-toolbar button.secondary:hover { background: #3d4f66; }
+  .demo-toolbar button.is-on { background: #0a8f4d; }
   .demo-toolbar-divider {
     width: 1px;
-    height: 24px;
+    height: 18px;
     background: rgba(255,255,255,0.2);
-    margin: 0 8px;
+    margin: 0 4px;
   }
   .demo-toolbar-label {
     color: #aaa;
     font-size: 10px;
+    margin-left: 2px;
   }
-  /* Push content down to make room for toolbar */
-  body {
-    padding-top: 50px !important;
-  }
-  /* Console output */
+  body { padding-top: 96px !important; }
   .demo-console {
     position: fixed;
     bottom: 0;
@@ -73,19 +65,15 @@
     height: 120px;
     background: #1a1a2e;
     color: #0f0;
-    font-family: monospace;
+    font-family: ui-monospace, monospace;
     font-size: 11px;
     padding: 8px;
     overflow-y: auto;
     z-index: 9999;
     display: none;
   }
-  .demo-console.visible {
-    display: block;
-  }
-  .demo-console-line {
-    margin: 2px 0;
-  }
+  .demo-console.visible { display: block; }
+  .demo-console-line { margin: 2px 0; }
   .demo-console-line.error { color: #f66; }
   .demo-console-line.warn { color: #ff0; }
   .demo-console-line.info { color: #6cf; }
@@ -93,48 +81,63 @@
 </head>
 <body>
 
-<!-- Demo Toolbar -->
 <div class="demo-toolbar">
-  <span class="demo-toolbar-title">🏠 Homewind UI Demo</span>
-  
-  <span class="demo-toolbar-label">HR:</span>
-  <button onclick="Demo.setHR(75)">75</button>
-  <button onclick="Demo.setHR(95)">95</button>
-  <button onclick="Demo.setHR(120)">120</button>
-  <button onclick="Demo.setHR(0)">OFF</button>
-  <button id="btn-hr-sim" onclick="Demo.toggleHRSim()" class="secondary" title="Simuliert realistischen HR-Verlauf">▶ Sim</button>
-  
-  <div class="demo-toolbar-divider"></div>
-  
-  <span class="demo-toolbar-label">Sensors:</span>
-  <button onclick="Demo.connectSensor('hr')">HR ✓</button>
-  <button onclick="Demo.disconnectSensor('hr')">HR ✗</button>
-  <button onclick="Demo.connectSensor('csc')">CSC ✓</button>
-  
-  <div class="demo-toolbar-divider"></div>
-  
-  <span class="demo-toolbar-label">Fans:</span>
-  <button onclick="Demo.addFan()">+ Fan</button>
-  <button onclick="Demo.setFanState(0, 'ACTIVE')" title="Set Fan 1 to ACTIVE (green)">Active</button>
-  <button onclick="Demo.setFanState(0, 'INACTIVE')" title="Set Fan 1 to INACTIVE">Inactive</button>
-  <button onclick="Demo.setFanState(0, 'ERROR')" title="Set Fan 1 to ERROR (red)">Error</button>
-  <button onclick="Demo.toggleFan(0)" class="secondary" title="Toggle Fan 1">Toggle</button>
-  
-  <div class="demo-toolbar-divider"></div>
-  
-  <button class="secondary" onclick="Demo.toggleConsole()">Console</button>
-  <button class="secondary" onclick="Demo.resetState()">Reset</button>
+  <span class="demo-toolbar-title">Homewind demo</span>
+
+  <span class="demo-toolbar-label">HR</span>
+  <button type="button" onclick="Demo.setHR(75)">75</button>
+  <button type="button" onclick="Demo.setHR(95)">95</button>
+  <button type="button" onclick="Demo.setHR(120)">120</button>
+  <button type="button" onclick="Demo.setHR(0)">OFF</button>
+  <button type="button" id="btn-hr-sim" class="secondary" onclick="Demo.toggleHRSim()" title="Heart-rate workout">Sim</button>
+
+  <span class="demo-toolbar-divider"></span>
+  <span class="demo-toolbar-label">Sensors</span>
+  <button type="button" onclick="Demo.connectSensor('hr')">HR on</button>
+  <button type="button" onclick="Demo.disconnectSensor('hr')">HR off</button>
+  <button type="button" onclick="Demo.connectSensor('csc')" title="Cadence sensor, shows the bike card">CSC</button>
+  <button type="button" onclick="Demo.connectSensor('pwr')" title="Power sensor, shows the bike card">PWR</button>
+
+  <span class="demo-toolbar-divider"></span>
+  <span class="demo-toolbar-label">Fans</span>
+  <button type="button" onclick="Demo.addFan('xiaomi')">+ Xiaomi</button>
+  <button type="button" onclick="Demo.addFan('dyson')">+ Dyson</button>
+  <button type="button" onclick="Demo.setFanState(0, 'ACTIVE')" title="First fan active">Active</button>
+  <button type="button" onclick="Demo.setFanState(0, 'INACTIVE')" title="First fan inactive">Inactive</button>
+  <button type="button" onclick="Demo.setFanState(0, 'ERROR')" title="First fan error">Error</button>
+  <button type="button" onclick="Demo.setFanRejected(0)" title="First fan rejected the token or password">Rejected</button>
+  <button type="button" class="secondary" onclick="Demo.toggleFan(0)">Toggle</button>
+
+  <span class="demo-toolbar-divider"></span>
+  <span class="demo-toolbar-label">Maker</span>
+  <button type="button" id="btn-type-none" onclick="Demo.setFanType('none')">None</button>
+  <button type="button" id="btn-type-xiaomi" onclick="Demo.setFanType('xiaomi')">Xiaomi</button>
+  <button type="button" id="btn-type-dyson" onclick="Demo.setFanType('dyson')">Dyson</button>
+
+  <span class="demo-toolbar-divider"></span>
+  <button type="button" id="btn-fw-update" class="secondary" onclick="Demo.toggleFirmwareUpdate()" title="Next firmware check finds 2.8.0">FW: current</button>
+  <button type="button" class="secondary" onclick="Demo.showFanSetupFailed()" title="Reload and show Fans Not Saved once">Setup failed</button>
+  <button type="button" class="secondary" onclick="Demo.toggleConsole()">Console</button>
+  <button type="button" class="secondary" onclick="Demo.resetState()">Reset</button>
 </div>
 
-<!-- Console Output -->
 <div id="demo-console" class="demo-console"></div>
 
-<!-- ========== MAIN APP CONTENT (same as index.html) ========== -->
+<!-- Page markup from webui_src/index.html (build placeholders resolved: CSS/JS are linked, not inlined) -->
 <div class="app">
 
   <!-- Heart Rate Card -->
   <div id="hr-card" class="card">
     <div class="hr-bg">
+
+      <!-- Fan mode selector (shown once the firmware sends FAN_CONTROL) -->
+      <div class="fanmode-head" hidden>
+        <div class="fanmode-seg" role="group" aria-label="Fan mode">
+          <button type="button" data-mode="pure">Pure</button>
+          <button type="button" data-mode="smart">Smart</button>
+          <button type="button" data-mode="hybrid">Hybrid</button>
+        </div>
+      </div>
 
       <div class="hr-header"></div>
 
@@ -159,7 +162,7 @@
         <div class="hr-value" id="hr-value">--</div>
         <div class="hr-source">
           <div class="hr-source-icon"></div>
-          <span id="hr-sensor-name">No HR Sensor</span>
+          <span id="hr-sensor-name">No HR sensor</span>
         </div>
       </div>
 
@@ -168,7 +171,7 @@
     
 
     <div class="hr-range-row">
-      <div class="hr-range" data-type="min">
+      <div class="hr-range" data-type="min" role="button" tabindex="0">
         <div class="hr-range-label">Min Heart Rate</div>
         <div class="hr-range-value-row">
           <div class="hr-value-number" id="hr-min-value">80</div>
@@ -176,49 +179,86 @@
         </div>
       </div>
 
-      <div class="hr-range" data-type="max">
+      <div class="hr-range" data-type="max" role="button" tabindex="0">
         <div class="hr-range-label">Max Heart Rate</div>
         <div class="hr-range-value-row">
           <div class="hr-value-number" id="hr-max-value">160</div>
           <div class="icon-edit"><div class="icon-edit-inner"></div></div>
         </div>
       </div>
+
+      <div class="hr-range hr-range-ftp" data-type="ftp" id="fanmode-ftp" role="button" tabindex="0">
+        <div class="hr-range-label">FTP (W)</div>
+        <div class="hr-range-value-row">
+          <div class="hr-value-number" id="fanmode-ftp-value">200</div>
+          <div class="icon-edit"></div>
+        </div>
+      </div>
 </div>
+    <div class="fanmode-cool">
+      <div class="fanmode-cool-label" id="fanmode-cool-label">Cool-down</div>
+      <div class="fanmode-cool-seg" role="group" aria-labelledby="fanmode-cool-label">
+        <button type="button" data-cool="-2" aria-pressed="false" aria-label="Shortest cool-down">XS</button>
+        <button type="button" data-cool="-1" aria-pressed="false" aria-label="Short cool-down">S</button>
+        <button type="button" data-cool="0" aria-pressed="false" aria-label="Medium cool-down">M</button>
+        <button type="button" data-cool="1" aria-pressed="false" aria-label="Long cool-down">L</button>
+        <button type="button" data-cool="2" aria-pressed="false" aria-label="Longest cool-down">XL</button>
+      </div>
+    </div>
+    <div id="fanmode-hint" class="bike-hint" aria-live="polite" hidden></div>
 
   </div>
 
+  <!-- Power & Cadence Card (shown with a cadence or power sensor) -->
+  <div id="bike-card" class="card bike-card" hidden>
+    <div class="hr-range-row">
+      <div class="bike-metric">
+        <div class="hr-range-label">Cadence</div>
+        <div class="hr-value-number"><span id="bike-cadence">–</span><span class="bike-unit">rpm</span></div>
+      </div>
+      <div id="bike-power-metric" class="bike-metric bike-metric-inactive">
+        <div class="hr-range-label">Power</div>
+        <div class="hr-value-number"><span id="bike-power">–</span><span class="bike-unit">W</span></div>
+      </div>
+    </div>
+    <div id="bike-cadence-hint" class="bike-hint" hidden>Cadence from power meter</div>
+  </div>
   <!-- Fan Grid -->
+  <div id="fan-maker" class="fan-maker" hidden></div>
   <div class="fan-grid">
 
     
+
 
   </div>
 
   <!-- System Settings -->
   <div class="system-wrapper">
     <div class="system-title">System Settings</div>
-    <div id="firmware-version" class="system-subline">Firmware: 1.4.0 (Demo)</div>
+    <div class="system-subline system-status-row">
+      <span id="firmware-version">Firmware: --</span>
+      <span id="ws-connection-indicator"></span>
+    </div>
 
     <div class="system-actions">
-      <button id="btn-add-fan" class="btn btn-large btn-primary">Add Fan</button>
+      <button id="btn-add-fan" class="btn btn-large btn-primary">Setup Fans</button>
       <button id="btn-setup-sensors" class="btn btn-large btn-primary">Setup Sensors</button>
       <button id="btn-firmware-update" class="btn btn-large btn-secondary" type="button">Update Firmware</button>
-      <button id="btn-reset" class="btn btn-large btn-danger">Reset All Settings</button>
+      <button id="btn-reset" class="btn btn-large btn-danger">Restart &amp; Reset</button>
     </div>
   </div>
 
 </div>
 
-<!-- Heart Rate Picker Modal -->
 <div id="app-modal-backdrop" class="app-modal-backdrop" aria-hidden="true">
-  <div class="app-modal" role="dialog" aria-modal="true">
+  <div class="app-modal" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
     <div class="app-modal-header">
       <div class="app-modal-header-content">
         <div class="app-modal-icon-wrapper"></div>
         <h2 class="app-modal-title" id="app-modal-title"></h2>
         <div class="app-modal-subline"></div>
       </div>
-      <button type="button" class="app-modal-close" aria-label="Close">&times;</button>
+      <button type="button" class="app-modal-close" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg></button>
     </div>
 
     <div class="app-modal-body" id="app-modal-body">
@@ -232,410 +272,1138 @@
   </div>
 </div>
 
-<!-- ========== DEMO MOCK SCRIPTS (before app.js) ========== -->
+<!-- Mock layer. Must run before app.js so WebSocket and fetch are already replaced. -->
 <script>
-/**
- * Demo Mock System
- * Provides fake WebSocket and API responses for local UI testing
- */
 window.DEMO_MODE = true;
 
-// Demo state
+/* file:// has origin "null", and app.js builds action URLs with new URL(path, location.origin). */
+(function () {
+  const NativeURL = window.URL;
+  function DemoURL(url, base) {
+    if (arguments.length > 1 && (base == null || base === "null" || (typeof base === "string" && base.indexOf("file:") === 0))) {
+      base = "http://192.168.1.50";
+    }
+    return arguments.length > 1 ? new NativeURL(url, base) : new NativeURL(url);
+  }
+  DemoURL.prototype = NativeURL.prototype;
+  DemoURL.createObjectURL = function (obj) { return NativeURL.createObjectURL(obj); };
+  DemoURL.revokeObjectURL = function (url) { return NativeURL.revokeObjectURL(url); };
+  window.URL = DemoURL;
+  window.DemoNativeURL = NativeURL;
+})();
+
+(function () {
+  const desc = Object.getOwnPropertyDescriptor(Location.prototype, "href");
+  if (!desc || !desc.configurable || typeof desc.set !== "function" || typeof desc.get !== "function") return;
+  const get = desc.get;
+  const set = desc.set;
+  try {
+    Object.defineProperty(Location.prototype, "href", {
+      configurable: true,
+      enumerable: desc.enumerable,
+      get: function () { return get.call(this); },
+      set: function (value) {
+        let next = value;
+        try {
+          const current = get.call(this);
+          const u = new URL(String(value), current);
+          if (u.origin === new URL(current).origin && (u.pathname === "/" || u.pathname === "")) {
+            next = new URL("setup-demo.html", current).href;
+          }
+        } catch (e) { /* keep the original assignment */ }
+        set.call(this, next);
+      },
+    });
+    window.__hwHrefPatched = true;
+  } catch (e) { /* the session handler navigates itself */ }
+})();
+
+const DEMO_STORE = "hw_ui_demo_v1";
+const DEMO_FW = "2.7.0";
+const enc = new TextEncoder();
+let activeSocket = null;
+let fwTimer = null;
+let factoryReport = null;
+const bootMs = Date.now();
+
+function defaultFanControl() {
+  return { mode: 0, effective: 0, reason: 0, targetOn: false, targetPct: 0, ftpW: 200, cooldown: 0 };
+}
+function defaultTrainer() {
+  return { state: 0, flags: 0, setup: 0xFF, name: "" };
+}
+
 const DemoState = {
   hr: 0,
   hrMin: 80,
   hrMax: 160,
-  sensors: {
-    hr: { name: 'Polar H10 Demo', connected: false, battery: 85, configured: true },
-    csc: { name: 'Wahoo Speed', connected: false, battery: 72, configured: false },
-    pwr: { name: '', connected: false, battery: 0, configured: false }
-  },
-  fans: [], // Empty - fans are added via toolbar
-  firmware: { version: '1.4.0', hasUpdate: false, remoteVersion: '1.4.1' }
+  sensors: [],
+  fans: [],
+  fanType: "xiaomi",
+  fanControl: defaultFanControl(),
+  firmware: { version: DEMO_FW, board: "V1", hasUpdate: false },
+  trainer: defaultTrainer(),
+  apps: 0,
+  discovery: { generation: 1, type: "HR", results: [] },
+  nextMac: 1,
+  fanSetupUntil: 0,
+  fanSetupResult: "",
+  fwState: "idle",
+  fwProgress: 0,
 };
 
-// Console logging
+(function loadDemo() {
+  try {
+    const raw = sessionStorage.getItem(DEMO_STORE);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object") return;
+    ["hr", "hrMin", "hrMax", "sensors", "fans", "fanType", "fanControl", "firmware", "trainer", "apps", "discovery", "nextMac", "fanSetupResult"].forEach((key) => {
+      if (data[key] !== undefined) DemoState[key] = data[key];
+    });
+  } catch (e) { /* keep defaults */ }
+  if (["none", "xiaomi", "dyson"].indexOf(DemoState.fanType) < 0) DemoState.fanType = "xiaomi";
+  DemoState.fanSetupUntil = 0;
+  DemoState.fwState = "idle";
+  DemoState.fwProgress = 0;
+})();
+
+function saveDemo() {
+  try {
+    const copy = {
+      hr: DemoState.hr,
+      hrMin: DemoState.hrMin,
+      hrMax: DemoState.hrMax,
+      sensors: DemoState.sensors,
+      fans: DemoState.fans,
+      fanType: DemoState.fanType,
+      fanControl: DemoState.fanControl,
+      firmware: DemoState.firmware,
+      trainer: DemoState.trainer,
+      apps: DemoState.apps,
+      discovery: DemoState.discovery,
+      nextMac: DemoState.nextMac,
+      fanSetupResult: DemoState.fanSetupResult || "",
+    };
+    sessionStorage.setItem(DEMO_STORE, JSON.stringify(copy));
+  } catch (e) { /* private mode */ }
+}
+
 const DemoConsole = {
   lines: [],
-  maxLines: 50,
-  
-  log(msg, type = 'log') {
-    const time = new Date().toLocaleTimeString();
-    this.lines.push({ time, msg, type });
+  maxLines: 80,
+  log(msg, type) {
+    const kind = type || "log";
+    this.lines.push({ time: new Date().toLocaleTimeString(), msg: String(msg), type: kind });
     if (this.lines.length > this.maxLines) this.lines.shift();
     this.render();
-    console.log(`[Demo ${type}] ${msg}`);
+    const fn = kind === "error" ? console.error : kind === "warn" ? console.warn : console.log;
+    fn.call(console, "[Demo] " + msg);
   },
-  
   render() {
-    const el = document.getElementById('demo-console');
+    const el = document.getElementById("demo-console");
     if (!el) return;
-    el.innerHTML = this.lines.map(l => 
-      `<div class="demo-console-line ${l.type}">[${l.time}] ${l.msg}</div>`
-    ).join('');
+    el.textContent = "";
+    this.lines.forEach((line) => {
+      const row = document.createElement("div");
+      row.className = "demo-console-line " + line.type;
+      row.textContent = "[" + line.time + "] " + line.msg;
+      el.appendChild(row);
+    });
     el.scrollTop = el.scrollHeight;
-  }
+  },
 };
 
-// Mock WebSocket
+function clip(text, maxBytes) {
+  let out = "";
+  for (const ch of String(text || "")) {
+    if (enc.encode(out + ch).length > maxBytes) break;
+    out += ch;
+  }
+  return out;
+}
+
+function emit(frame) {
+  const sock = activeSocket;
+  if (!sock || sock.readyState !== MockWebSocket.OPEN || typeof sock.onmessage !== "function") return;
+  sock.onmessage({ data: frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength) });
+}
+
+function writeFixed(buf, offset, text, len) {
+  const bytes = enc.encode(String(text || ""));
+  buf.set(bytes.subarray(0, len), offset);
+}
+
+function macFor(n) {
+  const hex = (n & 255).toString(16).toUpperCase().padStart(2, "0");
+  return "DE:AD:BE:EF:00:" + hex;
+}
+
+function sensorTypeByte(type) {
+  return type === "CSC" ? 1 : type === "PWR" ? 2 : 0;
+}
+
+function hybridBlock() {
+  const types = DemoState.sensors.map((s) => s.type);
+  if (types.indexOf("HR") < 0) return "no_hr_sensor";
+  const flags = DemoState.trainer.flags | 0;
+  const trainerPower = (flags & 0x02) !== 0 || ((flags & 0x04) !== 0 && (flags & 0x08) !== 0);
+  if (types.indexOf("PWR") < 0 && !trainerPower) return "no_power_source";
+  if (DemoState.hrMax - DemoState.hrMin < 30) return "hr_span_too_small";
+  return "";
+}
+
+function syncFanControl() {
+  const fc = DemoState.fanControl;
+  if (fc.mode !== 2) {
+    fc.effective = fc.mode;
+    fc.reason = 0;
+  } else {
+    const block = hybridBlock();
+    if (block === "hr_span_too_small") {
+      fc.effective = 1;
+      fc.reason = 2;
+    } else if (block) {
+      fc.effective = 1;
+      fc.reason = 1;
+    } else {
+      fc.effective = 2;
+      fc.reason = 0;
+    }
+  }
+  const hr = DemoState.hr;
+  if (!(hr > 0) || hr < DemoState.hrMin) {
+    fc.targetOn = false;
+    fc.targetPct = 0;
+    return;
+  }
+  const span = Math.max(1, DemoState.hrMax - DemoState.hrMin);
+  fc.targetPct = Math.max(0, Math.min(95, Math.round((hr - DemoState.hrMin) / span * 95)));
+  fc.targetOn = fc.targetPct > 0;
+}
+
+function frameSystem() {
+  const buf = new Uint8Array(13);
+  const up = (3600000 + (Date.now() - bootMs)) >>> 0;
+  const view = new DataView(buf.buffer);
+  buf[0] = 0x01;
+  view.setUint32(1, up, true);
+  view.setUint32(5, 180000, true);
+  view.setUint32(9, 120000, true);
+  return buf;
+}
+
+function frameFirmwareVersion() {
+  const version = enc.encode(DemoState.firmware.version || DEMO_FW);
+  const board = enc.encode(DemoState.firmware.board || "V1");
+  const buf = new Uint8Array(1 + 1 + version.length + 1 + board.length);
+  buf[0] = 0x08;
+  buf[1] = version.length;
+  buf.set(version, 2);
+  const at = 2 + version.length;
+  buf[at] = board.length;
+  buf.set(board, at + 1);
+  return buf;
+}
+
+function frameHrSettings() {
+  const buf = new Uint8Array(6);
+  const view = new DataView(buf.buffer);
+  buf[0] = 0x0B;
+  view.setUint16(1, DemoState.hrMin & 65535, true);
+  view.setUint16(3, DemoState.hrMax & 65535, true);
+  let flags = 0;
+  if (DemoState.hrMin < 55) flags |= 1;
+  if (DemoState.hrMax + 5 > 200) flags |= 2;
+  buf[5] = flags;
+  return buf;
+}
+
+function frameHeart() {
+  const buf = new Uint8Array(3);
+  const view = new DataView(buf.buffer);
+  buf[0] = 0x06;
+  view.setUint16(1, DemoState.hr & 65535, true);
+  return buf;
+}
+
+function frameFanControl() {
+  syncFanControl();
+  const fc = DemoState.fanControl;
+  const buf = new Uint8Array(11);
+  const view = new DataView(buf.buffer);
+  buf[0] = 0x0E;
+  buf[1] = fc.mode & 255;
+  buf[2] = fc.effective & 255;
+  buf[3] = fc.reason & 255;
+  buf[4] = fc.targetOn ? 1 : 0;
+  buf[5] = fc.targetPct & 255;
+  buf[6] = 0;
+  buf[7] = fc.targetOn && DemoState.sensors.some((s) => s.type === "PWR" && s.connected) ? 2 : 0;
+  view.setUint16(8, fc.ftpW & 65535, true);
+  view.setInt8(10, fc.cooldown | 0);
+  return buf;
+}
+
+function frameSensors() {
+  const list = DemoState.sensors.slice(0, 3);
+  const buf = new Uint8Array(2 + list.length * 84 + list.length);
+  buf[0] = 0x02;
+  buf[1] = list.length;
+  list.forEach((sensor, i) => {
+    const off = 2 + i * 84;
+    writeFixed(buf, off, sensor.name, 64);
+    buf[off + 64] = sensorTypeByte(sensor.type);
+    writeFixed(buf, off + 65, sensor.mac, 17);
+    buf[off + 82] = sensor.connected ? 1 : 0;
+    buf[off + 83] = sensor.battery == null ? 255 : (sensor.battery & 255);
+  });
+  const statusAt = 2 + list.length * 84;
+  list.forEach((sensor, i) => { buf[statusAt + i] = sensor.duplicate ? 1 : 0; });
+  return buf;
+}
+
+function frameFans() {
+  const list = DemoState.fans.slice().sort((a, b) => a.slot - b.slot).slice(0, 4);
+  const buf = new Uint8Array(2 + list.length * 35 + list.length * 32);
+  buf[0] = 0x07;
+  buf[1] = list.length;
+  list.forEach((fan, i) => {
+    const off = 2 + i * 35;
+    buf[off] = fan.slot & 255;
+    String(fan.ip || "0.0.0.0").split(".").forEach((part, p) => { buf[off + 1 + p] = Number(part) & 255; });
+    writeFixed(buf, off + 5, fan.label, 27);
+    buf[off + 32] = fan.connected ? 1 : 0;
+    buf[off + 33] = fan.controlActive ? 1 : 0;
+    buf[off + 34] = fan.recovery & 255;
+  });
+  const namesAt = 2 + list.length * 35;
+  list.forEach((fan, i) => writeFixed(buf, namesAt + i * 32, fan.name, 32));
+  return buf;
+}
+
+function frameBike() {
+  const pwrOn = DemoState.sensors.some((s) => s.type === "PWR" && s.connected);
+  const cscOn = DemoState.sensors.some((s) => s.type === "CSC" && s.connected);
+  let flags = 0;
+  let power = 0;
+  let cadence = 0;
+  if (pwrOn) {
+    flags |= 1;
+    power = DemoState.hr > 0 ? Math.max(0, Math.round((DemoState.hr - 50) * 1.5)) : 120;
+  }
+  if (cscOn || pwrOn) {
+    flags |= 2;
+    cadence = DemoState.hr > 0 ? Math.max(0, Math.round(40 + (DemoState.hr - 60) * 0.35)) : 80;
+  }
+  if ((flags & 2) && pwrOn && !cscOn) flags |= 4;
+  const buf = new Uint8Array(6);
+  const view = new DataView(buf.buffer);
+  buf[0] = 0x0D;
+  view.setInt16(1, power, true);
+  view.setUint16(3, cadence & 65535, true);
+  buf[5] = flags;
+  return buf;
+}
+
+function frameTrainer() {
+  const name = enc.encode(clip(DemoState.trainer.name, 31));
+  const buf = new Uint8Array(5 + name.length);
+  buf[0] = 0x0F;
+  buf[1] = DemoState.trainer.state & 255;
+  buf[2] = DemoState.trainer.flags & 255;
+  buf[3] = DemoState.trainer.setup & 255;
+  buf[4] = name.length;
+  buf.set(name, 5);
+  return buf;
+}
+
+function frameDiscovery() {
+  const results = DemoState.discovery.results || [];
+  const parts = [Uint8Array.of(0x05, results.length)];
+  results.forEach((result) => {
+    const name = enc.encode(clip(result.name, 40));
+    const part = new Uint8Array(2 + name.length);
+    part[0] = result.index & 255;
+    part[1] = name.length;
+    part.set(name, 2);
+    parts.push(part);
+  });
+  const gen = new Uint8Array(4);
+  new DataView(gen.buffer).setUint32(0, DemoState.discovery.generation >>> 0, true);
+  parts.push(gen);
+  const len = parts.reduce((sum, part) => sum + part.length, 0);
+  const buf = new Uint8Array(len);
+  let at = 0;
+  parts.forEach((part) => { buf.set(part, at); at += part.length; });
+  return buf;
+}
+
+function frameSearchResult(hasUpdate) {
+  if (!hasUpdate) return Uint8Array.of(0x0A, 0);
+  const version = enc.encode("2.8.0");
+  const notes = enc.encode("Demo release. Nothing is installed.");
+  const buf = new Uint8Array(3 + version.length + 2 + notes.length);
+  buf[0] = 0x0A;
+  buf[1] = 1;
+  buf[2] = version.length;
+  buf.set(version, 3);
+  const at = 3 + version.length;
+  buf[at] = notes.length & 255;
+  buf[at + 1] = (notes.length >> 8) & 255;
+  buf.set(notes, at + 2);
+  return buf;
+}
+
+function pushAll() {
+  emit(Uint8Array.of(0x0C, 1, 0, 0, 0));
+  emit(frameSystem());
+  emit(frameFirmwareVersion());
+  emit(frameHrSettings());
+  emit(frameFanControl());
+  emit(frameSensors());
+  emit(frameFans());
+  if (DemoState.hr > 0 && DemoState.sensors.some((s) => s.type === "HR" && s.connected)) emit(frameHeart());
+  emit(frameBike());
+  emit(frameTrainer());
+  emit(Uint8Array.of(0x10, DemoState.apps & 255));
+}
+
+function pushLive() {
+  emit(frameSensors());
+  emit(frameFans());
+  emit(frameHrSettings());
+  emit(frameFanControl());
+  emit(frameBike());
+  if (DemoState.hr > 0 && DemoState.sensors.some((s) => s.type === "HR" && s.connected)) emit(frameHeart());
+}
+
 class MockWebSocket {
   constructor(url) {
-    this.url = url;
-    this.readyState = WebSocket.CONNECTING;
+    this.url = String(url || "");
+    this.readyState = MockWebSocket.CONNECTING;
+    this.binaryType = "blob";
     this.onopen = null;
     this.onmessage = null;
-    this.onclose = null;
     this.onerror = null;
-    
-    DemoConsole.log(`WebSocket connecting to ${url}`, 'info');
-    
-    // Simulate connection delay
+    this.onclose = null;
+    activeSocket = this;
+    DemoConsole.log("WebSocket connecting", "info");
     setTimeout(() => {
-      this.readyState = WebSocket.OPEN;
-      DemoConsole.log('WebSocket connected (mock)', 'info');
-      if (this.onopen) this.onopen({ target: this });
-      
-      // Send initial state
-      this.sendMockFrame();
-    }, 100);
+      if (activeSocket !== this) return;
+      this.readyState = MockWebSocket.OPEN;
+      if (typeof this.onopen === "function") this.onopen({ target: this });
+      pushAll();
+      DemoConsole.log("WebSocket open, telemetry sent", "info");
+    }, 30);
   }
-  
   send(data) {
-    DemoConsole.log(`WS Send: ${data.byteLength || data.length} bytes`, 'info');
+    const size = data && data.byteLength != null ? data.byteLength : String(data || "").length;
+    DemoConsole.log("WS send " + size + " bytes", "info");
   }
-  
   close() {
-    this.readyState = WebSocket.CLOSED;
-    if (this.onclose) this.onclose({ code: 1000, reason: 'Demo close' });
+    if (this.readyState === MockWebSocket.CLOSED) return;
+    this.readyState = MockWebSocket.CLOSED;
+    if (activeSocket === this) activeSocket = null;
+    if (typeof this.onclose === "function") this.onclose({ code: 1000, reason: "Demo close", target: this });
   }
-  
-  sendMockFrame() {
-    // This would send binary telemetry frames
-    // For demo, we'll trigger UI updates directly via Demo.* functions
+}
+MockWebSocket.CONNECTING = 0;
+MockWebSocket.OPEN = 1;
+MockWebSocket.CLOSING = 2;
+MockWebSocket.CLOSED = 3;
+window.WebSocket = MockWebSocket;
+
+function textResponse(body, status, type) {
+  return new Response(body, {
+    status: status || 200,
+    headers: { "Content-Type": type || "text/plain; charset=utf-8" },
+  });
+}
+function jsonResponse(obj, status) {
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function systemInfoText() {
+  const lines = [
+    "name=Homewind",
+    "version=" + (DemoState.firmware.version || DEMO_FW),
+    "build_id=demo270",
+    "uptime_ms=" + ((3600000 + (Date.now() - bootMs)) >>> 0),
+    "free_heap=180000",
+    "largest_free_block=120000",
+    "ready=1",
+    "device_id=deadbeef0001",
+    "hostname=homewind-beef0001",
+  ];
+  if (Date.now() < DemoState.fanSetupUntil) {
+    lines.push("mode=fan_setup");
+  } else {
+    lines.push("fan_setup=1");
+    try {
+      if (DemoState.fanSetupResult === "failed" && sessionStorage.getItem("hw_fan_setup_saved") === "1") {
+        lines.push("fan_setup_result=failed");
+        DemoState.fanSetupResult = "";
+        saveDemo();
+      }
+    } catch (e) { /* ignore */ }
+    lines.push("fan_type=" + DemoState.fanType);
+  }
+  lines.push("board=V1", "te_pulses=0");
+  return lines.join("\n") + "\n";
+}
+
+function firmwareStatusText() {
+  let body = "state=" + DemoState.fwState + "\nprogress=" + (DemoState.fwProgress | 0) + "\n";
+  if (DemoState.firmware.hasUpdate || DemoState.fwState === "ready_to_update") body += "remote_version=2.8.0\n";
+  return body;
+}
+
+function maintenanceStatus() {
+  const body = { state: "idle", reason: "none", result: "ack", restart_required: false };
+  if (factoryReport) body.factory_reset = factoryReport;
+  return body;
+}
+
+function stopFwTimer() {
+  if (fwTimer) {
+    clearInterval(fwTimer);
+    fwTimer = null;
   }
 }
 
-// Replace real WebSocket with mock
-window.RealWebSocket = window.WebSocket;
-window.WebSocket = MockWebSocket;
+function upsertSensor(type, name, connected) {
+  const kind = String(type || "HR").toUpperCase();
+  let sensor = DemoState.sensors.find((item) => item.type === kind);
+  if (!sensor) {
+    if (DemoState.sensors.length >= 3) return false;
+    sensor = {
+      name: name || "Demo Sensor",
+      type: kind,
+      mac: macFor(DemoState.nextMac),
+      connected: !!connected,
+      battery: kind === "HR" ? 85 : kind === "CSC" ? 72 : 64,
+      duplicate: false,
+    };
+    DemoState.nextMac += 1;
+    DemoState.sensors.push(sensor);
+    return true;
+  }
+  let changed = false;
+  if (name && sensor.name !== name) {
+    sensor.name = name;
+    changed = true;
+  }
+  if (sensor.connected !== !!connected) {
+    sensor.connected = !!connected;
+    changed = true;
+  }
+  return changed;
+}
 
-// Mock fetch for API calls
+function hrSensorOn() {
+  return DemoState.sensors.some((sensor) => sensor.type === "HR" && sensor.connected);
+}
+
+async function readParams(query, options) {
+  const params = Object.assign({}, query);
+  const body = options && options.body;
+  if (!body) return params;
+  let text = "";
+  if (typeof body === "string") text = body;
+  else if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) text = body.toString();
+  else if (typeof body.text === "function") text = await body.text();
+  if (!text) return params;
+  new URLSearchParams(text).forEach((value, key) => { params[key] = value; });
+  return params;
+}
+
+function handleFanControl(params) {
+  const slot = parseInt(params.slot, 10);
+  const fan = DemoState.fans.find((item) => item.slot === slot);
+  if (!fan) return textResponse("Fan not found", 404);
+  const active = params.controlState === "ACTIVE" || params.controlState === "active" || params.controlState === "1";
+  fan.connected = true;
+  fan.controlActive = active;
+  fan.recovery = 0;
+  saveDemo();
+  emit(frameFans());
+  DemoConsole.log("Fan slot " + slot + " " + (active ? "ACTIVE" : "INACTIVE"), "info");
+  return textResponse("OK");
+}
+
+function handleFanMode(params) {
+  const fc = DemoState.fanControl;
+  if (params.mode) {
+    const mode = { pure: 0, smart: 1, hybrid: 2 }[String(params.mode).toLowerCase()];
+    if (mode === undefined) return textResponse("Invalid mode", 400);
+    if (mode === 2) {
+      const block = hybridBlock();
+      if (block) return jsonResponse({ ok: false, error: block }, 409);
+    }
+    fc.mode = mode;
+  }
+  if (params.ftp != null && params.ftp !== "") {
+    const ftp = parseInt(params.ftp, 10);
+    if (!(ftp >= 100 && ftp <= 500)) return textResponse("Invalid ftp", 400);
+    fc.ftpW = ftp;
+  }
+  if (params.cooldown != null && params.cooldown !== "") {
+    const cooldown = parseInt(params.cooldown, 10);
+    if (!(cooldown >= -2 && cooldown <= 2)) return textResponse("Invalid cooldown", 400);
+    fc.cooldown = cooldown;
+  }
+  saveDemo();
+  emit(frameFanControl());
+  return jsonResponse({ ok: true });
+}
+
+function handleHeartRate(path, params) {
+  const value = parseInt(params.value, 10);
+  if (!Number.isFinite(value)) return textResponse("Invalid value", 400);
+  const clamped = Math.max(50, Math.min(200, value));
+  if (path.endsWith("/setmin")) DemoState.hrMin = Math.min(clamped, DemoState.hrMax - 10);
+  else DemoState.hrMax = Math.max(clamped, DemoState.hrMin + 10);
+  saveDemo();
+  emit(frameHrSettings());
+  emit(frameFanControl());
+  return jsonResponse({ min: DemoState.hrMin, max: DemoState.hrMax });
+}
+
+function handleDiscovery(params) {
+  const type = String(params.type || "HR").toUpperCase();
+  const catalog = {
+    HR: ["Polar H10 Demo", "Wahoo TICKR Demo"],
+    CSC: ["Wahoo Cadence Demo"],
+    PWR: ["Assioma Demo", "Kickr Core Demo"],
+  };
+  DemoState.discovery.generation = (DemoState.discovery.generation + 1) >>> 0;
+  DemoState.discovery.type = type;
+  DemoState.discovery.results = (catalog[type] || ["Demo Sensor"]).map((name, index) => ({ index: index, name: name }));
+  saveDemo();
+  setTimeout(() => {
+    emit(Uint8Array.of(0x04, 1, sensorTypeByte(type), 0));
+    emit(frameDiscovery());
+    emit(Uint8Array.of(0x04, 0, sensorTypeByte(type), 0));
+  }, 700);
+  DemoConsole.log("Discovery " + type + " (" + DemoState.discovery.results.length + " found)", "info");
+  return textResponse("OK");
+}
+
+function handleSetSensor(params) {
+  const generation = parseInt(params.generation, 10);
+  const index = parseInt(params.index, 10);
+  if (generation !== DemoState.discovery.generation) return textResponse("Discovery result no longer valid", 409);
+  const found = (DemoState.discovery.results || []).find((item) => item.index === index);
+  if (!found) return textResponse("Sensor not found", 404);
+  const kind = DemoState.discovery.type || "HR";
+  DemoState.sensors = DemoState.sensors.filter((sensor) => sensor.type !== kind);
+  upsertSensor(kind, found.name, true);
+  if (kind === "HR") DemoState.hr = 0;
+  saveDemo();
+  pushLive();
+  DemoConsole.log("Sensor saved: " + found.name + " (" + kind + ")", "info");
+  return textResponse("OK");
+}
+
+function handleSensorByName(path, params) {
+  const name = params.name || "";
+  const sensor = DemoState.sensors.find((item) => item.name === name);
+  if (!name || !sensor) return textResponse("Sensor not found", 404);
+  if (path.endsWith("/delete")) {
+    DemoState.sensors = DemoState.sensors.filter((item) => item !== sensor);
+    if (sensor.type === "HR") DemoState.hr = 0;
+    DemoConsole.log("Sensor removed: " + name, "info");
+  } else {
+    sensor.connected = path.endsWith("/connect");
+    if (sensor.type === "HR" && !sensor.connected) DemoState.hr = 0;
+    DemoConsole.log("Sensor " + name + (sensor.connected ? " connected" : " disconnected"), "info");
+  }
+  saveDemo();
+  pushLive();
+  return textResponse("OK");
+}
+
+function finishTrainer(name) {
+  DemoState.trainer = { state: 6, flags: 0, setup: 0xFE, name: name };
+  emit(frameTrainer());
+  setTimeout(() => {
+    DemoState.trainer = { state: 0, flags: 0x0C, setup: 0, name: name };
+    saveDemo();
+    emit(frameTrainer());
+    DemoConsole.log("Trainer read: " + name + " (the UI restarts to apply it)", "info");
+  }, 800);
+}
+
+function handleTrainerSetup(params) {
+  if (params.mac) {
+    finishTrainer(clip(params.name || "Trainer Demo", 31));
+    return textResponse("OK");
+  }
+  const generation = parseInt(params.generation, 10);
+  const index = parseInt(params.index, 10);
+  if (generation !== DemoState.discovery.generation) return textResponse("Discovery result no longer valid", 409);
+  const found = (DemoState.discovery.results || []).find((item) => item.index === index);
+  if (!found) return textResponse("Sensor not found", 404);
+  finishTrainer(clip(found.name, 31));
+  return textResponse("OK");
+}
+
+function handleTrainerEnable(params) {
+  if ((DemoState.trainer.flags & 0x08) === 0) return textResponse("Trainer not set up", 409);
+  const on = params.on === "true" || params.on === "1";
+  if (on) DemoState.trainer.flags |= 0x04;
+  else DemoState.trainer.flags &= ~0x04;
+  saveDemo();
+  emit(frameTrainer());
+  return textResponse("OK");
+}
+
+function handleTrainerForget() {
+  DemoState.trainer = { state: 0, flags: 0, setup: 0, name: "" };
+  saveDemo();
+  emit(frameTrainer());
+  DemoConsole.log("Trainer removed", "info");
+  return textResponse("OK");
+}
+
+function startDownloadProgress() {
+  stopFwTimer();
+  DemoState.fwState = "downloading";
+  DemoState.fwProgress = 0;
+  fwTimer = setInterval(() => {
+    if (DemoState.fwState !== "downloading") {
+      stopFwTimer();
+      return;
+    }
+    DemoState.fwProgress = Math.min(100, DemoState.fwProgress + 34);
+    emit(Uint8Array.of(0x09, DemoState.fwProgress));
+    if (DemoState.fwProgress >= 100) {
+      stopFwTimer();
+      DemoState.fwState = "installing";
+      DemoState.firmware.hasUpdate = false;
+      saveDemo();
+      if (window.Demo) window.Demo.paintToolbar();
+      setTimeout(() => {
+        if (DemoState.fwState === "installing") {
+          DemoState.fwState = "idle";
+          DemoState.fwProgress = 0;
+        }
+      }, 1200);
+    }
+  }, 600);
+}
+
 const originalFetch = window.fetch;
-window.fetch = function(url, options = {}) {
-  const method = options.method || 'GET';
-  DemoConsole.log(`API ${method} ${url}`, 'info');
-  
-  // Mock API responses
-  if (url.includes('/api/v1/system/info')) {
-    const body = [
-      'name=Homewind',
-      `version=${DemoState.firmware.version}`,
-      'build_id=demo',
-      'uptime_ms=3600000',
-      'free_heap=180000',
-      'largest_free_block=65536',
-      'ready=1',
-      'device_id=aabbccddeeff',
-      'hostname=homewind-ccddeeff',
-      'board=V1',
-      'te_pulses=0',
-    ].join('\n') + '\n';
-    return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/plain' } }));
+window.fetch = async function (input, options) {
+  const opts = options || {};
+  const raw = input && typeof input === "object" && input.url ? input.url : String(input);
+  let path = raw;
+  const query = {};
+  try {
+    const parsed = new window.DemoNativeURL(raw, "http://192.168.1.50");
+    path = parsed.pathname;
+    parsed.searchParams.forEach((value, key) => {
+      if (key !== "_ts") query[key] = value;
+    });
+  } catch (e) {
+    const cut = raw.indexOf("?");
+    path = cut >= 0 ? raw.slice(0, cut) : raw;
   }
-  
-  if (url.includes('/api/v1/sensors')) {
-    return Promise.resolve(new Response(JSON.stringify({
-      sensors: Object.entries(DemoState.sensors).map(([type, s]) => ({
-        type, name: s.name, connected: s.connected, battery: s.battery, configured: s.configured
-      }))
-    })));
+  if (path.indexOf("/api/") !== 0 && path !== "/setup/session") {
+    return originalFetch.apply(this, arguments);
   }
-  
-  if (url.includes('/api/v1/fans')) {
-    return Promise.resolve(new Response(JSON.stringify({
-      fans: DemoState.fans
-    })));
+  if (opts.signal && opts.signal.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
   }
-  
-  if (url.includes('/api/v1/action/firmware/search')) {
-    DemoConsole.log('Firmware search triggered', 'warn');
-    return Promise.resolve(new Response(JSON.stringify({ success: true })));
+  const quiet = path.endsWith("/firmware/status") || path.endsWith("/maintenance/status");
+  const method = (opts.method || "GET").toUpperCase();
+  if (!quiet) DemoConsole.log(method + " " + path, "info");
+  const params = await readParams(query, opts);
+
+  if (path === "/api/v1/system/info") return textResponse(systemInfoText());
+  if (path === "/api/v1/action/firmware/status") return textResponse(firmwareStatusText());
+  if (path === "/api/v1/action/system/maintenance/status") return jsonResponse(maintenanceStatus());
+  if (path === "/api/v1/action/fan/setup") {
+    if (params.type === "xiaomi" || params.type === "dyson") DemoState.fanType = params.type;
+    const open = params.open ? String(params.open) : (params.fan != null && params.fan !== "" ? String(params.fan) : "");
+    try { sessionStorage.setItem("hw_setup_open", open); } catch (e) { /* ignore */ }
+    DemoState.fanSetupUntil = Date.now() + 20000;
+    saveDemo();
+    const token = "0123456789abcdef0123456789abcdef";
+    DemoConsole.log("Fan setup accepted (" + DemoState.fanType + (open ? ", open " + open : "") + ").", "info");
+    return jsonResponse({ ok: true, job: "fan_setup", token: token });
   }
-  
-  // Default: return empty success
-  DemoConsole.log(`Unhandled API: ${url}`, 'warn');
-  return Promise.resolve(new Response(JSON.stringify({ success: true })));
+  if (path === "/setup/session") {
+    if (params.token !== "0123456789abcdef0123456789abcdef") {
+      return jsonResponse({ ok: false, error: "session_rejected" }, 403);
+    }
+    try {
+      sessionStorage.setItem("hw_setup_session", "1");
+      sessionStorage.removeItem("hw_setup_demo");
+    } catch (e) { /* ignore */ }
+    DemoConsole.log("Fan setup session opened.", "info");
+    if (!window.__hwHrefPatched) {
+      location.href = "setup-demo.html";
+      return new Promise(() => {});
+    }
+    return jsonResponse({ ok: true });
+  }
+  if (path === "/api/v1/action/fan/control") return handleFanControl(params);
+  if (path === "/api/v1/action/fan/reset") {
+    DemoState.fans = [];
+    DemoState.fanType = "none";
+    saveDemo();
+    emit(frameFans());
+    DemoConsole.log("Fan reset accepted. The page reloads after the reboot check.", "warn");
+    return jsonResponse({ ok: true, job: "fan_reset" }, 202);
+  }
+  if (path === "/api/v1/action/fanmode/set") return handleFanMode(params);
+  if (path === "/api/v1/action/heartrate/setmin" || path === "/api/v1/action/heartrate/setmax") return handleHeartRate(path, params);
+  if (path === "/api/v1/action/firmware/search") {
+    DemoState.fwState = "searching";
+    const hasUpdate = !!DemoState.firmware.hasUpdate;
+    setTimeout(() => {
+      if (DemoState.fwState !== "searching") return;
+      DemoState.fwState = hasUpdate ? "ready_to_update" : "idle";
+      emit(frameSearchResult(hasUpdate));
+      DemoConsole.log(hasUpdate ? "Firmware 2.8.0 available (demo)" : "Firmware is current", "info");
+    }, 500);
+    return textResponse("OK");
+  }
+  if (path === "/api/v1/action/firmware/download") {
+    if (DemoState.fwState !== "ready_to_update" && DemoState.fwState !== "downloading") {
+      return jsonResponse({ ok: false, error: "not_ready_to_update" }, 409);
+    }
+    startDownloadProgress();
+    DemoConsole.log("Firmware download simulated", "warn");
+    return jsonResponse({ ok: true, job: "ota", state: "quiescing" }, 202);
+  }
+  if (path === "/api/v1/action/firmware/install") {
+    DemoState.fwState = "installing";
+    DemoState.firmware.hasUpdate = false;
+    saveDemo();
+    setTimeout(() => {
+      DemoState.fwState = "idle";
+      DemoState.fwProgress = 0;
+    }, 1000);
+    return textResponse("OK");
+  }
+  if (path === "/api/v1/action/firmware/abort") {
+    stopFwTimer();
+    DemoState.fwState = "idle";
+    DemoState.fwProgress = 0;
+    DemoConsole.log("Firmware update aborted", "warn");
+    return textResponse("OK");
+  }
+  if (path === "/api/v1/action/telemetry/refresh") {
+    pushAll();
+    return textResponse("OK");
+  }
+  if (path === "/api/v1/action/system/restart") {
+    DemoConsole.log("Restart accepted. The page reloads after the reboot check.", "warn");
+    return jsonResponse({ ok: true, job: "restart" }, 202);
+  }
+  if (path === "/api/v1/action/system/wifi_reset") {
+    DemoConsole.log("WiFi reset accepted (demo). The page reloads after the reboot check.", "warn");
+    return jsonResponse({ ok: true, job: "wifi_reset", rebooting: true }, 202);
+  }
+  if (path === "/api/v1/action/system/factory_reset") {
+    factoryReport = { attempted: 1, failed_mask: 0 };
+    DemoState.fans = [];
+    DemoState.sensors = [];
+    DemoState.hr = 0;
+    DemoState.hrMin = 80;
+    DemoState.hrMax = 160;
+    DemoState.fanType = "none";
+    DemoState.fanControl = defaultFanControl();
+    DemoState.trainer = defaultTrainer();
+    DemoState.firmware.hasUpdate = false;
+    if (window.Demo) window.Demo.stopHRSim();
+    saveDemo();
+    pushLive();
+    DemoConsole.log("Factory reset accepted (demo). Settings cleared.", "warn");
+    return jsonResponse({ ok: true, job: "factory_reset", ap_mode_after_reboot: true }, 202);
+  }
+  if (path === "/api/v1/action/discovery/start") return handleDiscovery(params);
+  if (path === "/api/v1/action/discovery/stop") return textResponse("OK");
+  if (path === "/api/v1/action/sensor/set") return handleSetSensor(params);
+  if (path === "/api/v1/action/sensor/connect" || path === "/api/v1/action/sensor/disconnect" || path === "/api/v1/action/sensor/delete") {
+    return handleSensorByName(path, params);
+  }
+  if (path === "/api/v1/action/sensor/reload") {
+    pushLive();
+    return textResponse("OK");
+  }
+  if (path === "/api/v1/action/sensor/server/pause" || path === "/api/v1/action/sensor/server/resume") return textResponse("OK");
+  if (path === "/api/v1/action/trainer/setup") return handleTrainerSetup(params);
+  if (path === "/api/v1/action/trainer/enable") return handleTrainerEnable(params);
+  if (path === "/api/v1/action/trainer/forget") return handleTrainerForget();
+
+  DemoConsole.log("Unhandled " + method + " " + path, "warn");
+  return textResponse("OK");
 };
 
-// Demo control functions
+const SENSOR_NAMES = { HR: "Polar H10 Demo", CSC: "Wahoo Cadence Demo", PWR: "Assioma Demo" };
+
 window.Demo = {
-  setHR(value) {
-    DemoState.hr = value;
-    const el = document.getElementById('hr-value');
-    if (el) el.textContent = value > 0 ? value : '--';
-    DemoConsole.log(`HR set to ${value}`);
-    
-    // Update wave animation based on HR
-    const card = document.getElementById('hr-card');
-    if (card && value > 0) {
-      card.classList.add('hr-active');
-    } else if (card) {
-      card.classList.remove('hr-active');
-    }
-  },
-  
-  connectSensor(type) {
-    if (DemoState.sensors[type]) {
-      DemoState.sensors[type].connected = true;
-      DemoState.sensors[type].configured = true;
-      DemoConsole.log(`Sensor ${type.toUpperCase()} connected`);
-      
-      if (type === 'hr') {
-        const nameEl = document.getElementById('hr-sensor-name');
-        if (nameEl) nameEl.textContent = DemoState.sensors.hr.name;
-      }
-      
-      // Trigger UI update if available
-      if (window.BLESensorManager && window.BLESensorManager.updateUI) {
-        window.BLESensorManager.updateUI();
-      }
-    }
-  },
-  
-  disconnectSensor(type) {
-    if (DemoState.sensors[type]) {
-      DemoState.sensors[type].connected = false;
-      DemoConsole.log(`Sensor ${type.toUpperCase()} disconnected`);
-      
-      if (type === 'hr') {
-        const nameEl = document.getElementById('hr-sensor-name');
-        if (nameEl) nameEl.textContent = 'No HR Sensor';
-        this.setHR(0);
-      }
-    }
-  },
-  
-  addFan() {
-    // Generate a valid 32-char hex token
-    const id = DemoState.fans.length + 1;
-    const token = this._generateToken();
-    
-    DemoState.fans.push({
-      token: token,
-      ip: `192.168.1.${100 + id}`,
-      model: id % 2 === 0 ? 'dmaker.fan.p33' : 'xiaomi.fan.p76',
-      enabled: false,
-      speed: 0,
-      power: false
+  _hrSim: { active: false, timer: null, phase: "warmup", target: 70, current: 65, tick: 0 },
+
+  paintToolbar() {
+    ["none", "xiaomi", "dyson"].forEach((type) => {
+      const button = document.getElementById("btn-type-" + type);
+      if (button) button.classList.toggle("is-on", DemoState.fanType === type);
     });
-    
-    // Use fanManager API to add the tile
-    if (window.fanManager && typeof window.fanManager.addFanFromToken === 'function') {
-      const result = window.fanManager.addFanFromToken(token, {
-        participationState: 'INACTIVE'
-      });
-      if (result.success) {
-        DemoConsole.log(`Added fan #${id} (token: ${token.substring(0,8)}...)`, 'info');
-      } else {
-        DemoConsole.log(`Failed to add fan: ${result.error}`, 'error');
-      }
+    const fw = document.getElementById("btn-fw-update");
+    if (fw) {
+      fw.classList.toggle("is-on", !!DemoState.firmware.hasUpdate);
+      fw.textContent = DemoState.firmware.hasUpdate ? "FW: 2.8.0" : "FW: current";
+    }
+    const sim = document.getElementById("btn-hr-sim");
+    if (sim) {
+      sim.textContent = this._hrSim.active ? "Stop" : "Sim";
+      sim.classList.toggle("is-on", this._hrSim.active);
+    }
+  },
+
+  fitToolbar() {
+    const bar = document.querySelector(".demo-toolbar");
+    if (!bar) return;
+    document.body.style.setProperty("padding-top", (bar.offsetHeight + 10) + "px", "important");
+  },
+
+  setHR(value, quiet) {
+    const n = Math.max(0, Math.min(300, Math.round(Number(value) || 0)));
+    if (n === 0 && !quiet) this.stopHRSim();
+    DemoState.hr = n;
+    if (n > 0) {
+      const changed = upsertSensor("HR", SENSOR_NAMES.HR, true);
+      saveDemo();
+      if (changed) emit(frameSensors());
+      emit(frameHeart());
     } else {
-      DemoConsole.log('fanManager not ready yet - try again after page loads', 'warn');
+      const sensor = DemoState.sensors.find((item) => item.type === "HR");
+      if (sensor) sensor.connected = false;
+      saveDemo();
+      emit(frameSensors());
+    }
+    emit(frameFanControl());
+    emit(frameBike());
+    if (!quiet) DemoConsole.log(n > 0 ? "HR " + n : "HR off");
+  },
+
+  connectSensor(type) {
+    const kind = String(type || "HR").toUpperCase();
+    const changed = upsertSensor(kind, SENSOR_NAMES[kind] || "Demo Sensor", true);
+    saveDemo();
+    pushLive();
+    DemoConsole.log(changed ? kind + " connected" : kind + " already connected", changed ? "info" : "warn");
+  },
+
+  disconnectSensor(type) {
+    const kind = String(type || "HR").toUpperCase();
+    const sensor = DemoState.sensors.find((item) => item.type === kind);
+    if (sensor) sensor.connected = false;
+    if (kind === "HR") DemoState.hr = 0;
+    saveDemo();
+    pushLive();
+    DemoConsole.log(kind + (sensor ? " disconnected" : " is not set up"), sensor ? "info" : "warn");
+  },
+
+  addFan(kind, name) {
+    if (DemoState.fans.length >= 4) {
+      DemoConsole.log("All 4 fan slots are in use", "warn");
+      return;
+    }
+    const dyson = kind === "dyson";
+    let chosen = name;
+    if (chosen == null) {
+      chosen = window.prompt("Fan name", dyson ? "Living Room" : "Desk Fan");
+      if (chosen === null) return;
+    }
+    const used = {};
+    DemoState.fans.forEach((fan) => { used[fan.slot] = true; });
+    let slot = 0;
+    while (used[slot]) slot += 1;
+    const fan = {
+      slot: slot,
+      ip: "192.168.1." + (50 + slot),
+      label: dyson ? "XXX-EU-DEMO000" + (slot + 1) + "A" : (slot % 2 ? "dmaker.fan.p33" : "zhimi.fan.za5"),
+      name: clip(String(chosen).trim(), 31),
+      kind: dyson ? "dyson" : "xiaomi",
+      connected: true,
+      controlActive: false,
+      recovery: 0,
+    };
+    DemoState.fans.push(fan);
+    DemoState.fans.sort((a, b) => a.slot - b.slot);
+    saveDemo();
+    emit(frameFans());
+    const maker = dyson ? "Dyson" : "Xiaomi";
+    DemoConsole.log("Added " + maker + " fan slot " + (slot + 1) + (fan.name ? " (" + fan.name + ")" : ""), "info");
+    if (DemoState.fanType !== (dyson ? "dyson" : "xiaomi")) {
+      DemoConsole.log("Maker is " + DemoState.fanType + ". Use the Maker buttons to match the fan.", "warn");
     }
   },
-  
-  _generateToken() {
-    // Generate a valid 32-character hex token
-    const chars = '0123456789abcdef';
-    let token = '';
-    for (let i = 0; i < 32; i++) {
-      token += chars[Math.floor(Math.random() * 16)];
-    }
-    return token;
+
+  _fanAt(index) {
+    const fan = DemoState.fans[index];
+    if (!fan) DemoConsole.log("No fan yet. Add one first.", "warn");
+    return fan || null;
   },
-  
-  toggleFan(index = 0) {
-    // Get tokens directly from fanManager
-    if (window.fanManager && typeof window.fanManager.getTokens === 'function') {
-      const tokens = window.fanManager.getTokens();
-      if (tokens.length > index) {
-        // Toggle state (check current by looking at DOM or just alternate)
-        const currentState = DemoState.fans[index]?.power ? 'ACTIVE' : 'INACTIVE';
-        const newState = currentState === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-        this.setFanState(index, newState);
-      } else {
-        DemoConsole.log(`No fan at index ${index}. Add a fan first!`, 'warn');
-      }
-    }
-  },
-  
+
   setFanState(index, state) {
-    // Get tokens directly from fanManager (not DemoState)
-    if (window.fanManager && typeof window.fanManager.getTokens === 'function') {
-      const tokens = window.fanManager.getTokens();
-      if (tokens.length > index) {
-        const token = tokens[index];
-        window.fanManager.setFanStatus(token, state);
-        DemoConsole.log(`Fan ${index + 1} → ${state}`, 'info');
-        
-        // Also update DemoState if fan exists there
-        if (DemoState.fans[index]) {
-          DemoState.fans[index].power = (state === 'ACTIVE');
-        }
-      } else {
-        DemoConsole.log(`No fan at index ${index}. Add a fan first!`, 'warn');
-      }
+    const fan = this._fanAt(index);
+    if (!fan) return;
+    if (state === "ACTIVE") {
+      fan.connected = true;
+      fan.controlActive = true;
+      fan.recovery = 0;
+    } else if (state === "INACTIVE") {
+      fan.connected = true;
+      fan.controlActive = false;
+      fan.recovery = 0;
+    } else if (state === "ERROR") {
+      fan.connected = false;
+      fan.controlActive = false;
+      fan.recovery = 0;
     } else {
-      DemoConsole.log('fanManager not ready', 'error');
+      return;
     }
+    saveDemo();
+    emit(frameFans());
+    DemoConsole.log("Fan " + (fan.slot + 1) + " " + state, "info");
   },
-  
+
+  setFanRejected(index) {
+    const fan = this._fanAt(index);
+    if (!fan) return;
+    fan.connected = true;
+    fan.recovery = 3;
+    saveDemo();
+    emit(frameFans());
+    DemoConsole.log("Fan " + (fan.slot + 1) + " credential rejected", "warn");
+  },
+
+  toggleFan(index) {
+    const fan = this._fanAt(index);
+    if (!fan) return;
+    if (!fan.connected) {
+      this.setFanState(index, "ACTIVE");
+      return;
+    }
+    this.setFanState(index, fan.controlActive ? "INACTIVE" : "ACTIVE");
+  },
+
+  setFanType(type) {
+    if (["none", "xiaomi", "dyson"].indexOf(type) < 0) return;
+    if (DemoState.fanType === type) return;
+    DemoState.fanType = type;
+    saveDemo();
+    DemoConsole.log("Fan maker " + type + ", reloading", "info");
+    location.reload();
+  },
+
+  toggleFirmwareUpdate() {
+    DemoState.firmware.hasUpdate = !DemoState.firmware.hasUpdate;
+    saveDemo();
+    this.paintToolbar();
+    DemoConsole.log(DemoState.firmware.hasUpdate ? "Next firmware check finds 2.8.0" : "Next firmware check is up to date", "info");
+  },
+
+  showFanSetupFailed() {
+    DemoState.fanSetupResult = "failed";
+    try { sessionStorage.setItem("hw_fan_setup_saved", "1"); } catch (e) { /* ignore */ }
+    saveDemo();
+    location.reload();
+  },
+
   toggleConsole() {
-    const el = document.getElementById('demo-console');
-    if (el) el.classList.toggle('visible');
+    const el = document.getElementById("demo-console");
+    if (!el) return;
+    el.classList.toggle("visible");
+    document.body.style.paddingBottom = el.classList.contains("visible") ? "128px" : "";
   },
-  
+
   resetState() {
-    DemoState.hr = 0;
-    DemoState.sensors.hr.connected = false;
-    DemoState.sensors.csc.connected = false;
-    this.setHR(0);
-    document.getElementById('hr-sensor-name').textContent = 'No HR Sensor';
-    DemoConsole.log('State reset', 'warn');
-  },
-  
-  // --- HR Simulation ---
-  _hrSim: {
-    active: false,
-    interval: null,
-    phase: 'warmup',   // warmup | climbing | plateau | cooldown
-    target: 0,
-    current: 60,
-    tick: 0
+    this.stopHRSim();
+    try {
+      sessionStorage.removeItem(DEMO_STORE);
+      sessionStorage.removeItem("hw_fan_setup_saved");
+      sessionStorage.removeItem("hw_setup_session");
+      sessionStorage.removeItem("hw_setup_open");
+      sessionStorage.removeItem("hw_setup_demo");
+    } catch (e) { /* ignore */ }
+    location.reload();
   },
 
   toggleHRSim() {
-    const sim = this._hrSim;
-    if (sim.active) {
-      this.stopHRSim();
-    } else {
-      this.startHRSim();
-    }
+    if (this._hrSim.active) this.stopHRSim();
+    else this.startHRSim();
   },
 
   startHRSim() {
     const sim = this._hrSim;
     sim.active = true;
-    sim.phase = 'warmup';
-    sim.current = 62 + Math.random() * 6;  // Resting ~62-68
-    sim.target = 65;
+    sim.phase = "warmup";
+    sim.current = 64;
+    sim.target = 70;
     sim.tick = 0;
-
-    // Auto-connect HR sensor if not connected
-    if (!DemoState.sensors.hr.connected) {
-      this.connectSensor('hr');
-    }
-
-    const btn = document.getElementById('btn-hr-sim');
-    if (btn) { btn.textContent = '⏹ Sim'; btn.style.background = '#e74c3c'; }
-
-    DemoConsole.log('HR Simulation started (Warmup → Climbing → Plateau → Cooldown)', 'info');
-
-    sim.interval = setInterval(() => {
-      sim.tick++;
-
-      // Phase transitions
-      if (sim.phase === 'warmup' && sim.tick > 15) {
-        sim.phase = 'climbing';
-        sim.target = 130 + Math.random() * 30; // Target 130-160
-        DemoConsole.log(`HR Sim: Climbing → target ${Math.round(sim.target)}`, 'info');
-      } else if (sim.phase === 'climbing' && sim.current >= sim.target - 2) {
-        sim.phase = 'plateau';
+    this.paintToolbar();
+    this.setHR(Math.round(sim.current));
+    DemoConsole.log("HR simulation started", "info");
+    sim.timer = setInterval(() => {
+      sim.tick += 1;
+      if (sim.phase === "warmup" && sim.tick > 8) {
+        sim.phase = "climbing";
+        sim.target = 145;
+      } else if (sim.phase === "climbing" && sim.current >= sim.target - 2) {
+        sim.phase = "plateau";
         sim.tick = 0;
-        DemoConsole.log(`HR Sim: Plateau at ~${Math.round(sim.current)}`, 'info');
-      } else if (sim.phase === 'plateau' && sim.tick > 40) {
-        sim.phase = 'cooldown';
-        sim.target = 70 + Math.random() * 10;
-        DemoConsole.log(`HR Sim: Cooldown → target ${Math.round(sim.target)}`, 'info');
-      } else if (sim.phase === 'cooldown' && sim.current <= sim.target + 2) {
-        // Restart cycle
-        sim.phase = 'warmup';
+      } else if (sim.phase === "plateau" && sim.tick > 12) {
+        sim.phase = "cooldown";
+        sim.target = 72;
+      } else if (sim.phase === "cooldown" && sim.current <= sim.target + 2) {
+        sim.phase = "warmup";
         sim.tick = 0;
-        sim.target = 65;
-        DemoConsole.log('HR Sim: Cycle complete, restarting', 'info');
+        sim.target = 70;
       }
-
-      // Smooth value changes per phase
-      const jitter = (Math.random() - 0.5) * 3; // ±1.5 bpm random noise
-      switch (sim.phase) {
-        case 'warmup':
-          // Gentle rise from resting
-          sim.current += 0.3 + Math.random() * 0.4 + jitter * 0.3;
-          sim.current = Math.max(58, Math.min(sim.current, 90));
-          break;
-        case 'climbing':
-          // Steady climb with occasional spikes
-          const climbRate = 0.5 + Math.random() * 0.8;
-          sim.current += climbRate + jitter * 0.4;
-          sim.current = Math.min(sim.current, 185);
-          break;
-        case 'plateau':
-          // Fluctuate around current level
-          sim.current += jitter * 0.8;
-          sim.current = Math.max(sim.target - 10, Math.min(sim.current, sim.target + 10));
-          break;
-        case 'cooldown':
-          // Gradual decline
-          const coolRate = 0.4 + Math.random() * 0.5;
-          sim.current -= coolRate + jitter * 0.3;
-          sim.current = Math.max(55, sim.current);
-          break;
-      }
-
-      this.setHR(Math.round(sim.current));
-    }, 1000); // Update every second
+      const noise = (Math.random() - 0.5) * 2;
+      if (sim.phase === "warmup") sim.current = Math.min(90, sim.current + 0.6 + noise * 0.2);
+      else if (sim.phase === "climbing") sim.current = Math.min(185, sim.current + 1.4 + noise * 0.3);
+      else if (sim.phase === "plateau") sim.current = Math.max(sim.target - 8, Math.min(sim.target + 8, sim.current + noise));
+      else sim.current = Math.max(58, sim.current - 1.1);
+      this.setHR(Math.round(sim.current), true);
+    }, 1000);
   },
 
   stopHRSim() {
     const sim = this._hrSim;
+    if (!sim.active && !sim.timer) return;
     sim.active = false;
-    if (sim.interval) {
-      clearInterval(sim.interval);
-      sim.interval = null;
+    if (sim.timer) {
+      clearInterval(sim.timer);
+      sim.timer = null;
     }
-    const btn = document.getElementById('btn-hr-sim');
-    if (btn) { btn.textContent = '▶ Sim'; btn.style.background = ''; }
-    DemoConsole.log('HR Simulation stopped', 'warn');
+    this.paintToolbar();
+    DemoConsole.log("HR simulation stopped", "warn");
   },
 
   getState() {
     return DemoState;
-  }
+  },
 };
 
-// Mock Arduino callbacks
-window.onFanAdded = function(token, options) {
-  DemoConsole.log(`[Callback] onFanAdded: ${token.substring(0,8)}... (${options?.participationState || 'INACTIVE'})`, 'info');
-};
-
-window.onFanRemoved = function(token) {
-  DemoConsole.log(`[Callback] onFanRemoved: ${token.substring(0,8)}...`, 'info');
-  // Remove from DemoState
-  DemoState.fans = DemoState.fans.filter(f => f.token !== token);
-};
-
-window.onFanParticipationChanged = function(token, newState, oldState) {
-  DemoConsole.log(`[Callback] Fan state: ${oldState} → ${newState}`, 'info');
-};
-
-// Initial log
-DemoConsole.log('Homewind UI Demo initialized', 'info');
-DemoConsole.log('Use toolbar buttons to simulate states', 'info');
-DemoConsole.log('Tip: Click "+ Fan" to add fan tiles', 'info');
+window.addEventListener("resize", () => window.Demo.fitToolbar());
+window.Demo.paintToolbar();
+window.Demo.fitToolbar();
+setInterval(() => emit(frameSystem()), 20000);
+DemoConsole.log("Homewind UI demo ready (firmware " + DEMO_FW + ")", "info");
+DemoConsole.log("Maker: " + DemoState.fanType + ". Add a fan, or open Setup Sensors.", "info");
 </script>
-
-<!-- Link to JS in parent webui_src folder -->
 <script src="../webui_src/app.js" defer></script>
-
 </body>
 </html>

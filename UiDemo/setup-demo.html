@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Homewind Fan Setup</title>
+<link rel="icon" href="data:,">
+<!-- Fan setup mode only. build_webui.py inlines app.css and setup.js; app.js is not part of this page -->
+<link rel="stylesheet" href="../webui_src/app.css">
+<style>
+.setup-qr{display:block;width:200px;height:200px;margin:0 auto var(--spc-lg);background:#fff;border-radius:var(--radius-xs)}
+.sensor-item.is-off{opacity:.4;cursor:default}
+.setup-note{margin-top:var(--spc-lg);text-align:center}
+#app-modal-body .modal-text,#app-modal-body .hr-modal-label{text-align:center}
+#app-modal-body .hr-modal-label{font-size:16px}
+.picker-item{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setup-elsewhere{margin:var(--spc-2xl) 0 var(--spc-lg);text-align:center}
+.setup-elsewhere-icon{width:64px;height:64px;margin:0 auto var(--spc-lg);background:var(--icon-error-svg-data) center/contain no-repeat}
+.setup-elsewhere-title{font-size:var(--font-size-title-medium);font-weight:var(--font-weight-bold);margin-bottom:var(--spc-sm)}
+.setup-elsewhere .modal-text-muted{margin-top:var(--spc-sm)}
+</style>
+<style>
+  .demo-toolbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: #16161f;
+    color: #fff;
+    padding: 6px 10px;
+    z-index: 10000;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+  }
+  .demo-toolbar-title { font-weight: 600; color: #F00F66; margin-right: 6px; }
+  .demo-toolbar button {
+    background: #F00F66;
+    color: #fff;
+    border: none;
+    padding: 3px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .demo-toolbar button:hover { background: #d10d58; }
+  .demo-toolbar button.secondary { background: #516682; }
+  .demo-toolbar button.secondary:hover { background: #3d4f66; }
+  .demo-toolbar button.is-on { background: #0a8f4d; }
+  .demo-toolbar-divider { width: 1px; height: 18px; background: rgba(255,255,255,0.2); margin: 0 4px; }
+  .demo-toolbar-label { color: #aaa; font-size: 10px; margin-left: 2px; }
+  body { padding-top: 72px !important; }
+  .app-modal-backdrop.is-open { top: var(--demo-bar, 72px) !important; }
+  .demo-console {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 120px;
+    background: #1a1a2e;
+    color: #0f0;
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    padding: 8px;
+    overflow-y: auto;
+    z-index: 9999;
+    display: none;
+  }
+  .demo-console.visible { display: block; }
+  .demo-console-line { margin: 2px 0; }
+  .demo-console-line.error { color: #f66; }
+  .demo-console-line.warn { color: #ff0; }
+  .demo-console-line.info { color: #6cf; }
+</style>
+</head>
+<body>
+
+<div class="demo-toolbar">
+  <span class="demo-toolbar-title">Fan setup demo</span>
+  <span class="demo-toolbar-label">Maker</span>
+  <button type="button" id="btn-type-xiaomi" onclick="SetupDemo.setMaker('xiaomi')">Xiaomi</button>
+  <button type="button" id="btn-type-dyson" onclick="SetupDemo.setMaker('dyson')">Dyson</button>
+  <span class="demo-toolbar-divider"></span>
+  <button type="button" id="btn-foreign" class="secondary" onclick="SetupDemo.otherDevice()" title="Next state is 403, the other-device page">Other device</button>
+  <button type="button" id="btn-save-failed" class="secondary" onclick="SetupDemo.saveFailed()" title="save_failed true, the Not Saved dialog">Save failed</button>
+  <button type="button" id="btn-login-error" class="secondary" onclick="SetupDemo.armLoginError()" title="The next Xiaomi or Dyson login ends with the firmware error">Login error</button>
+  <button type="button" class="secondary" onclick="SetupDemo.toggleConsole()">Console</button>
+  <button type="button" class="secondary" onclick="SetupDemo.reset()">Reset</button>
+</div>
+<div id="demo-console" class="demo-console"></div>
+
+<div class="app" id="page">
+  <div class="system-wrapper">
+    <div class="system-title">Fan Setup</div>
+    <div class="system-subline" id="sub">Fans and sensors are off until the setup ends.</div>
+    <div class="sensor-list" id="slots"></div>
+    <div class="system-actions">
+      <button id="btn-done" class="btn btn-large btn-cta" type="button">Done</button>
+    </div>
+    <p class="modal-text-muted setup-note" id="note"></p>
+  </div>
+</div>
+
+<div id="app-modal-backdrop" class="app-modal-backdrop" aria-hidden="true">
+  <div class="app-modal" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
+    <div class="app-modal-header">
+      <div class="app-modal-header-content">
+        <div class="app-modal-icon-wrapper"></div>
+        <h2 class="app-modal-title" id="app-modal-title"></h2>
+        <div class="app-modal-subline"></div>
+      </div>
+      <button type="button" class="app-modal-close" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="app-modal-body" id="app-modal-body"></div>
+    <div class="app-modal-footer"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const desc = Object.getOwnPropertyDescriptor(Location.prototype, "href");
+  if (!desc || !desc.configurable || typeof desc.set !== "function" || typeof desc.get !== "function") return;
+  const get = desc.get;
+  const set = desc.set;
+  try {
+    Object.defineProperty(Location.prototype, "href", {
+      configurable: true,
+      enumerable: desc.enumerable,
+      get: function () { return get.call(this); },
+      set: function (value) {
+        let next = value;
+        try {
+          const current = get.call(this);
+          const u = new URL(String(value), current);
+          if (u.origin === new URL(current).origin && (u.pathname === "/" || u.pathname === "")) {
+            next = new URL("demo.html", current).href;
+          }
+        } catch (e) { /* keep the original assignment */ }
+        set.call(this, next);
+      },
+    });
+    window.__hwHrefPatched = true;
+  } catch (e) { /* setup.js will be sent home by the info fallback */ }
+})();
+</script>
+<script>
+(() => {
+  "use strict";
+
+  const DEMO_STORE = "hw_ui_demo_v1";
+  const SETUP_KEY = "hw_setup_demo";
+  const SESSION_KEY = "hw_setup_session";
+  const OPEN_KEY = "hw_setup_open";
+  const CODE_GAP_MS = 60000;
+  const CHECK_MS = 2000;
+  const XIAOMI_SERVERS = ["de", "i2", "us", "sg", "ru", "in", "tw", "cn"];
+  const XIAOMI_FANS = [
+    { did: "100000001", name: "Desk Fan", model: "zhimi.fan.za5", ip: "192.168.1.50", online: true },
+    { did: "100000002", name: "Bedroom Fan", model: "dmaker.fan.p33", ip: "192.168.1.51", online: true },
+    { did: "100000003", name: "Hall Fan", model: "zhimi.fan.za4", ip: "192.168.1.59", online: false, fail: "unreachable" },
+  ];
+  const DYSON_FANS = [
+    { name: "Living Room", model: "Pure Cool", serial: "XXX-EU-DEMO0001A", mqtt_type: "438", support: "ok", cred_len: 16 },
+    { name: "Office", model: "Purifier", serial: "XXX-EU-DEMO0002A", mqtt_type: "438", support: "ok", cred_len: 16 },
+    { name: "Loft", model: "Humidify", serial: "XXX-EU-DEMO0003A", mqtt_type: "438", support: "ok", cred_len: 16, fail: "unreachable" },
+    { name: "Old Fan", model: "AM07", serial: "XXX-EU-DEMO0008A", mqtt_type: "475", support: "unsupported", cred_len: 0 },
+  ];
+
+  const qrPicture = fakeQr();
+  let secretSerial = 1;
+  let jobToken = 0;
+  let jobTimer = null;
+  let checkTimer = null;
+  let draft = { type: "xiaomi" };
+  let slots = blankSlots();
+  let login = blankLogin();
+  let flags = { saveFailed: false, foreign: false, loginError: false, openTaken: false, left: false, frozen: false, navigated: false };
+
+  const SetupConsole = {
+    lines: [],
+    log(msg, type) {
+      const kind = type || "log";
+      this.lines.push({ time: new Date().toLocaleTimeString(), msg: String(msg), type: kind });
+      if (this.lines.length > 80) this.lines.shift();
+      const el = document.getElementById("demo-console");
+      if (!el) return;
+      const row = document.createElement("div");
+      row.className = "demo-console-line " + kind;
+      row.textContent = this.lines[this.lines.length - 1].time + "  " + msg;
+      el.appendChild(row);
+      el.scrollTop = el.scrollHeight;
+    },
+  };
+
+  function fakeQr() {
+    const n = 21;
+    let rects = "";
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const fx = x > n - 8 ? x - (n - 7) : x;
+        const fy = y > n - 8 ? y - (n - 7) : y;
+        const finder = (x < 7 && y < 7) || (x > n - 8 && y < 7) || (x < 7 && y > n - 8);
+        const edge = fx === 0 || fy === 0 || fx === 6 || fy === 6;
+        const core = fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4;
+        const on = (finder && (edge || core)) || (!finder && ((x * 7 + y * 3) % 5 === 0));
+        if (on) rects += '<rect x="' + x + '" y="' + y + '" width="1" height="1"/>';
+      }
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + " " + n + '" shape-rendering="crispEdges"><rect width="' + n + '" height="' + n + '" fill="#fff"/>' + rects + "</svg>";
+    return "data:image/svg+xml," + encodeURIComponent(svg);
+  }
+
+  function blankSlots() {
+    return [0, 1, 2, 3].map(() => ({ orig: null, cur: null, check: "none", accepted: false, gen: 0 }));
+  }
+
+  function blankLogin() {
+    return {
+      seq: 0,
+      busy: false,
+      task: "",
+      msg: "",
+      error: false,
+      xiaomi_logged_in: false,
+      dyson_code_sent: false,
+      codeAt: 0,
+      xiaomi: [],
+      dyson: [],
+      qr: "",
+      login_url: "",
+      qrUntil: 0,
+    };
+  }
+
+  function cloneFan(f) {
+    if (!f) return null;
+    return {
+      enabled: !!f.enabled,
+      name: f.name || "",
+      model: f.model || "",
+      id: f.id || "",
+      product: f.product || "",
+      ip: f.ip || "",
+      secretLen: f.secretLen | 0,
+      secretTag: f.secretTag | 0,
+      fail: f.fail || "",
+    };
+  }
+
+  function readDemo() {
+    try {
+      const data = JSON.parse(sessionStorage.getItem(DEMO_STORE) || "{}");
+      return data && typeof data === "object" ? data : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function fanKind(f) {
+    if (f.kind === "xiaomi" || f.kind === "dyson") return f.kind;
+    return /^XXX-/.test(f.label || "") ? "dyson" : "xiaomi";
+  }
+
+  function slotsFromDemo(type) {
+    const next = blankSlots();
+    const fans = readDemo().fans;
+    if (!Array.isArray(fans)) return next;
+    fans.forEach((f) => {
+      if (!f || fanKind(f) !== type) return;
+      const slot = f.slot | 0;
+      if (slot < 0 || slot > 3 || next[slot].orig) return;
+      const fan = {
+        enabled: !!f.controlActive,
+        name: f.name || "",
+        model: type === "xiaomi" ? (f.label || "") : "",
+        id: type === "dyson" ? (f.label || "") : (f.did || ""),
+        product: type === "dyson" ? (f.product || "438E") : "",
+        ip: f.ip || "",
+        secretLen: type === "dyson" ? 16 : 32,
+        secretTag: ++secretSerial,
+        fail: "",
+      };
+      next[slot].orig = cloneFan(fan);
+      next[slot].cur = cloneFan(fan);
+    });
+    return next;
+  }
+
+  function demoType() {
+    const t = readDemo().fanType;
+    return t === "dyson" || t === "xiaomi" ? t : "xiaomi";
+  }
+
+  function persist() {
+    try {
+      sessionStorage.setItem(SETUP_KEY, JSON.stringify({
+        secretSerial: secretSerial,
+        type: draft.type,
+        slots: slots,
+        login: login,
+        flags: flags,
+      }));
+    } catch (e) { /* private mode */ }
+  }
+
+  function restore() {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(SETUP_KEY) || "null"); } catch (e) { saved = null; }
+    if (!saved || !saved.slots || saved.slots.length !== 4) {
+      draft.type = demoType();
+      slots = slotsFromDemo(draft.type);
+      login = blankLogin();
+      flags = { saveFailed: false, foreign: false, loginError: false, openTaken: false, left: false, frozen: false, navigated: false };
+      persist();
+      return;
+    }
+    secretSerial = saved.secretSerial | 0;
+    draft.type = saved.type === "dyson" ? "dyson" : "xiaomi";
+    slots = saved.slots.map((s) => ({
+      orig: cloneFan(s.orig),
+      cur: cloneFan(s.cur),
+      check: s.check || "none",
+      accepted: !!s.accepted,
+      gen: s.gen | 0,
+    }));
+    login = Object.assign(blankLogin(), saved.login || {});
+    login.xiaomi = Array.isArray(login.xiaomi) ? login.xiaomi : [];
+    login.dyson = Array.isArray(login.dyson) ? login.dyson : [];
+    login.busy = false;
+    login.task = "";
+    login.qr = "";
+    login.login_url = "";
+    flags = Object.assign({ saveFailed: false, foreign: false, loginError: false, openTaken: false, left: false, frozen: false, navigated: false }, saved.flags || {});
+  }
+
+  function sameFan(a, b) {
+    if (!a || !b) return false;
+    if (draft.type === "dyson") return String(a.id).toLowerCase() === String(b.id).toLowerCase();
+    if (a.id && b.id) return a.id === b.id;
+    return !!a.secretTag && a.secretTag === b.secretTag;
+  }
+
+  function sameConnection(a, b) {
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    if ((a.ip || "") !== (b.ip || "") || (a.secretTag | 0) !== (b.secretTag | 0)) return false;
+    if (draft.type !== "dyson") return true;
+    return a.id === b.id && a.product === b.product;
+  }
+
+  function equalFan(a, b) {
+    return !!a.enabled === !!b.enabled && a.name === b.name && a.model === b.model && a.id === b.id &&
+      a.product === b.product && a.ip === b.ip && (a.secretTag | 0) === (b.secretTag | 0);
+  }
+
+  function statusOf(s) {
+    if (!s.cur) return s.orig ? "removed" : "free";
+    if (!s.orig) return "new";
+    if (!sameFan(s.orig, s.cur)) return "replaced";
+    return equalFan(s.orig, s.cur) ? "stored" : "updated";
+  }
+
+  function findSame(fan) {
+    for (let k = 0; k < 4; k++) {
+      if (sameFan(slots[k].cur, fan)) return k;
+    }
+    return -1;
+  }
+
+  function freeSlot(fan) {
+    for (let k = 0; k < 4; k++) {
+      const s = slots[k];
+      if (!s.cur && sameFan(s.orig, fan)) return k;
+    }
+    for (let k = 0; k < 4; k++) {
+      if (!slots[k].cur && !slots[k].orig) return k;
+    }
+    for (let k = 0; k < 4; k++) {
+      if (!slots[k].cur) return k;
+    }
+    return -1;
+  }
+
+  function keepStored(fan, k, keepIp) {
+    const s = slots[k];
+    const old = sameFan(s.cur, fan) ? s.cur : sameFan(s.orig, fan) ? s.orig : null;
+    fan.enabled = old ? !!old.enabled : true;
+    if (old && keepIp && !fan.ip) fan.ip = old.ip;
+  }
+
+  function noteChecks() {
+    if (checkTimer && !slots.some((s) => s.check === "running")) {
+      clearTimeout(checkTimer);
+      checkTimer = null;
+    }
+    kickChecks();
+  }
+
+  function setCur(k, fan) {
+    const s = slots[k];
+    const prev = s.cur;
+    const same = sameConnection(prev, fan);
+    s.cur = cloneFan(fan);
+    if (s.cur && prev && sameFan(prev, s.cur) && s.cur.ip !== prev.ip) s.cur.fail = "";
+    if (same) return;
+    s.gen += 1;
+    s.accepted = false;
+    s.check = !fan || (s.orig && sameConnection(s.orig, fan)) ? "none" : "pending";
+    noteChecks();
+  }
+
+  function slotReady(s) {
+    const st = statusOf(s);
+    if (st === "stored" || st === "free") return false;
+    if (!s.cur || s.check === "none" || s.check === "ok") return true;
+    return !!s.accepted && (s.check === "unreachable" || s.check === "no_ip");
+  }
+
+  function commitReady() {
+    if (flags.frozen || flags.saveFailed || login.busy) return;
+    if (slots.some((s) => s.check === "running")) return;
+    slots.forEach((s) => {
+      if (!slotReady(s)) return;
+      s.orig = cloneFan(s.cur);
+      s.accepted = false;
+    });
+  }
+
+  function kickChecks() {
+    if (flags.frozen || checkTimer) return;
+    commitReady();
+    const k = slots.findIndex((s) => s.cur && s.check === "pending");
+    if (k < 0) return;
+    const s = slots[k];
+    s.check = "running";
+    const gen = s.gen;
+    checkTimer = setTimeout(() => {
+      checkTimer = null;
+      if (s.gen === gen && s.check === "running" && s.cur) {
+        s.check = s.cur.fail === "unreachable" ? "unreachable" : s.cur.fail === "no_ip" ? "no_ip" : "ok";
+      }
+      persist();
+      kickChecks();
+    }, CHECK_MS);
+  }
+
+  function place(fan, slot) {
+    const k = findSame(fan);
+    if (k >= 0) {
+      if (slot >= 0 && slot !== k) return "in_other_slot";
+      keepStored(fan, k, true);
+      setCur(k, fan);
+      return "ok";
+    }
+    const target = slot >= 0 ? slot : freeSlot(fan);
+    if (target < 0) return "full";
+    keepStored(fan, target, true);
+    setCur(target, fan);
+    return "ok";
+  }
+
+  function validText(s, min, max) {
+    if (typeof s !== "string" || s.length < min || s.length > max) return false;
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) < 0x20) return false;
+    }
+    return true;
+  }
+
+  function validIp(s) {
+    if (!s || s.length >= 16) return false;
+    const parts = s.split(".");
+    if (parts.length !== 4) return false;
+    if (parts.some((p) => !/^\d+$/.test(p) || Number(p) > 255)) return false;
+    return s !== "0.0.0.0";
+  }
+
+  function validToken(s) {
+    return /^[0-9a-fA-F]{32}$/.test(s || "");
+  }
+
+  function knownRegion(r) {
+    return r === "auto" || XIAOMI_SERVERS.indexOf(r) >= 0;
+  }
+
+  function waitLeft(at, ms) {
+    if (!at) return 0;
+    const left = ms - (Date.now() - at);
+    return left <= 0 ? 0 : Math.ceil(left / 1000);
+  }
+
+  function slotParam(params, allowAuto) {
+    const s = params.slot;
+    if (s == null || s === "") return allowAuto ? -1 : -2;
+    if (!/^-?\d+$/.test(s)) return -2;
+    const v = Number(s);
+    if ((allowAuto && v === -1) || (v >= 0 && v <= 3)) return v;
+    return -2;
+  }
+
+  function checkingNow() {
+    return slots.some((s) => s.check === "running");
+  }
+
+  function cancelJob() {
+    jobToken += 1;
+    if (jobTimer) {
+      clearTimeout(jobTimer);
+      jobTimer = null;
+    }
+  }
+
+  function later(ms, fn) {
+    const token = ++jobToken;
+    if (jobTimer) clearTimeout(jobTimer);
+    jobTimer = setTimeout(() => {
+      if (token !== jobToken) return;
+      jobTimer = null;
+      fn();
+      persist();
+    }, ms);
+    return token;
+  }
+
+  function beginJob(task, msg) {
+    cancelJob();
+    login.busy = true;
+    login.seq += 1;
+    login.task = task;
+    login.msg = msg;
+    login.error = false;
+    login.qr = "";
+    login.login_url = "";
+    return login.seq;
+  }
+
+  function endJob() {
+    login.busy = false;
+    login.task = "";
+  }
+
+  function failJob(task, startMsg, errorMsg) {
+    const seq = beginJob(task, startMsg);
+    later(700, () => {
+      if (login.seq !== seq) return;
+      login.error = true;
+      login.msg = errorMsg;
+      endJob();
+    });
+  }
+
+  function takeLoginError(task, startMsg, errorMsg) {
+    if (!flags.loginError) return false;
+    flags.loginError = false;
+    failJob(task, startMsg, errorMsg);
+    return true;
+  }
+
+  function fillXiaomi(region) {
+    const server = region === "auto" ? "de" : region;
+    login.xiaomi = XIAOMI_FANS.map((f) => ({
+      did: f.did,
+      name: f.name,
+      model: f.model,
+      ip: f.ip,
+      server: server,
+      online: !!f.online,
+      fail: f.fail || "",
+    }));
+  }
+
+  function scanXiaomi(region, seq) {
+    const servers = region === "auto" ? XIAOMI_SERVERS : [region];
+    let step = 0;
+    const tick = () => {
+      if (login.seq !== seq || !login.busy) return;
+      if (step < servers.length) {
+        login.task = "xiaomi_scan";
+        login.msg = "Searching region " + (step + 1) + " of " + servers.length + "\u2026";
+        if (step === 0) fillXiaomi(region);
+        step += 1;
+        later(region === "auto" ? 280 : 900, tick);
+        return;
+      }
+      const count = login.xiaomi.length;
+      login.xiaomi_logged_in = true;
+      login.error = false;
+      login.msg = "Found " + count + (count === 1 ? " fan" : " fans") + " (5 devices checked).";
+      endJob();
+    };
+    tick();
+  }
+
+  function startXiaomi(region) {
+    if (takeLoginError("xiaomi_qr", "Getting QR code\u2026", "Xiaomi rejected the login. Try again.")) return;
+    const seq = beginJob("xiaomi_qr", "Getting QR code\u2026");
+    login.xiaomi_logged_in = false;
+    login.xiaomi = [];
+    later(400, () => {
+      if (login.seq !== seq) return;
+      login.qr = qrPicture;
+      login.login_url = "https://example.invalid/mi-home-login";
+      login.qrUntil = Date.now() + 30000;
+      login.msg = "Scan the QR code with Mi Home and confirm.";
+      later(2200, () => {
+        if (login.seq !== seq) return;
+        login.qr = "";
+        login.login_url = "";
+        login.task = "xiaomi_login";
+        login.msg = "Login confirmed. Getting access\u2026";
+        login.xiaomi_logged_in = true;
+        later(700, () => {
+          if (login.seq !== seq) return;
+          scanXiaomi(region, seq);
+        });
+      });
+    });
+  }
+
+  function startDysonCode() {
+    if (takeLoginError("dyson_code", "Requesting code\u2026", "Dyson request code: HTTP 401 (code or password wrong)")) return;
+    const seq = beginJob("dyson_code", "Requesting code\u2026");
+    later(700, () => {
+      if (login.seq !== seq) return;
+      login.dyson_code_sent = true;
+      login.codeAt = Date.now();
+      login.error = false;
+      login.msg = "Code sent by email (1 s). Enter the code and your Dyson password.";
+      endJob();
+    });
+  }
+
+  function startDysonVerify() {
+    if (takeLoginError("dyson_login", "Logging in\u2026", "Dyson login: HTTP 401 (code or password wrong)")) return;
+    const seq = beginJob("dyson_login", "Logging in\u2026");
+    later(700, () => {
+      if (login.seq !== seq) return;
+      login.msg = "Getting the device list\u2026";
+      later(800, () => {
+        if (login.seq !== seq) return;
+        login.dyson = DYSON_FANS.map((d) => ({
+          name: d.name,
+          model: d.model,
+          serial: d.serial,
+          mqtt_type: d.mqtt_type,
+          support: d.support,
+          cred_len: d.cred_len,
+          fail: d.fail || "",
+        }));
+        login.error = false;
+        login.msg = login.dyson.length + " devices in 2 s";
+        endJob();
+      });
+    });
+  }
+
+  function fanFields(f) {
+    return {
+      name: f.name || "",
+      model: f.model || "",
+      id: f.id || "",
+      product: f.product || "",
+      ip: f.ip || "",
+      secret_len: f.secretLen | 0,
+    };
+  }
+
+  function slotJson(s) {
+    const st = statusOf(s);
+    const o = { status: st };
+    if (s.cur) {
+      o.enabled = !!s.cur.enabled;
+      Object.assign(o, fanFields(s.cur));
+      if (s.check && s.check !== "none") o.check = s.check;
+    }
+    if (s.orig && st !== "stored") o.was = Object.assign({ enabled: !!s.orig.enabled }, fanFields(s.orig));
+    return o;
+  }
+
+  function draftJson() {
+    let changed = false;
+    let free = 0;
+    const list = draft.type === "dyson" ? login.dyson : login.xiaomi;
+    const body = slotList();
+    return {
+      ready: true,
+      type: draft.type,
+      slots: body.slots,
+      changed: body.changed,
+      free: body.free,
+      in_slot: list.map((it) => {
+        const id = draft.type === "dyson" ? it.serial : it.did;
+        return findSame({ id: id, secretTag: 0 });
+      }),
+    };
+    function slotList() {
+      const out = [];
+      slots.forEach((s) => {
+        const st = statusOf(s);
+        if (st !== "stored" && st !== "free") changed = true;
+        if (!s.cur) free += 1;
+        out.push(slotJson(s));
+      });
+      return { slots: out, changed: changed, free: free };
+    }
+  }
+
+  function loginJson() {
+    const o = {
+      ready: true,
+      busy: !!login.busy,
+      seq: login.seq | 0,
+      task: login.task || "",
+      msg: login.msg || "",
+      error: !!login.error,
+      time_ok: true,
+      selftest: "PASS",
+      stack_free: 5120,
+    };
+    if (login.qr) {
+      o.qr = login.qr;
+      o.login_url = login.login_url || "";
+      o.qr_left_s = waitLeft(login.qrUntil, 0) ? Math.max(0, Math.ceil((login.qrUntil - Date.now()) / 1000)) : 0;
+    }
+    o.dyson_code_sent = !!login.dyson_code_sent;
+    o.dyson_wait_s = waitLeft(login.codeAt, CODE_GAP_MS);
+    o.xiaomi_logged_in = !!login.xiaomi_logged_in;
+    o.dyson = (login.dyson || []).map((d, i) => ({
+      i: i,
+      name: d.name || "",
+      model: d.model || "",
+      serial: d.serial || "",
+      mqtt_type: d.mqtt_type || "",
+      support: d.support || "decrypt_failed",
+      cred_len: d.cred_len | 0,
+    }));
+    o.xiaomi = (login.xiaomi || []).map((f, i) => ({
+      i: i,
+      did: f.did || "",
+      name: f.name || "",
+      model: f.model || "",
+      ip: f.ip || "",
+      server: f.server || "",
+      online: !!f.online,
+    }));
+    o.xiaomi_full = false;
+    return o;
+  }
+
+  function stateJson() {
+    commitReady();
+    const body = {
+      ok: true,
+      idle_left_s: 480,
+      save_failed: !!flags.saveFailed,
+      heap: 180000,
+      heap_min: 140000,
+      block: 120000,
+      psram: 7000000,
+      login: loginJson(),
+      draft: draftJson(),
+    };
+    if (!flags.openTaken) {
+      flags.openTaken = true;
+      let raw = null;
+      try {
+        raw = sessionStorage.getItem(OPEN_KEY);
+        if (raw !== null) sessionStorage.removeItem(OPEN_KEY);
+      } catch (e) { raw = null; }
+      if (raw === "add") body.open = "add";
+      else if (raw != null && raw !== "" && /^(?:0|1|2|3)$/.test(raw)) body.open = Number(raw);
+    }
+    persist();
+    return body;
+  }
+
+  function jsonResponse(obj, status) {
+    return new Response(JSON.stringify(obj), {
+      status: status || 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  function textResponse(body, status) {
+    return new Response(body, {
+      status: status || 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  function loginResult(kind) {
+    if (flags.frozen) return jsonResponse({ ok: false, error: "not_ready" }, 503);
+    if (!hasSession()) return jsonResponse({ ok: false, error: "no_session" }, 403);
+    if (login.busy) return jsonResponse({ ok: false, error: "busy" }, 409);
+    if (checkingNow()) return jsonResponse({ ok: false, error: "checking" }, 409);
+    return kind;
+  }
+
+  function draftResult(code) {
+    if (!hasSession()) return jsonResponse({ ok: false, error: "no_session" }, 403);
+    if (flags.frozen) return jsonResponse({ ok: false, error: "ending" }, 409);
+    if (code === "ok") {
+      persist();
+      return jsonResponse({ ok: true });
+    }
+    const status = code === "list_changed" || code === "full" || code === "in_other_slot" || code === "ending" ? 409
+      : code === "not_ready" ? 503 : 400;
+    return jsonResponse({ ok: false, error: code }, status);
+  }
+
+  function hasSession() {
+    try { return sessionStorage.getItem(SESSION_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function systemInfo(forceMode) {
+    const lines = [
+      "name=Homewind",
+      "version=2.7.0",
+      "build_id=demo270",
+      "uptime_ms=3600000",
+      "free_heap=180000",
+      "largest_free_block=120000",
+      "ready=1",
+      "device_id=deadbeef0001",
+      "hostname=homewind-beef0001",
+    ];
+    if (!flags.left || forceMode) lines.push("mode=fan_setup");
+    else lines.push("fan_setup=1", "fan_type=" + draft.type);
+    lines.push("board=V1", "te_pulses=0");
+    return lines.join("\n") + "\n";
+  }
+
+  function writeBack() {
+    commitReady();
+    if (flags.saveFailed) return;
+    const type = draft.type === "dyson" ? "dyson" : "xiaomi";
+    const fans = [];
+    slots.forEach((s, slot) => {
+      if (!s.orig) return;
+      const f = s.orig;
+      const fan = {
+        slot: slot,
+        ip: f.ip || ("192.168.1." + (50 + slot)),
+        label: type === "dyson" ? (f.id || "") : (f.model || ""),
+        name: f.name || "",
+        kind: type,
+        connected: true,
+        controlActive: !!f.enabled,
+        recovery: s.check === "rejected" ? 3 : 0,
+      };
+      if (type === "xiaomi" && f.id) fan.did = f.id;
+      if (type === "dyson" && f.product) fan.product = f.product;
+      fans.push(fan);
+    });
+    const data = readDemo();
+    data.fans = fans;
+    data.fanType = type;
+    try { sessionStorage.setItem(DEMO_STORE, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
+
+  function listFan(index, id) {
+    if (draft.type === "xiaomi") {
+      const item = login.xiaomi[index];
+      if (!item || (id && item.did !== id)) return { error: "list_changed" };
+      if (item.model && item.model.length >= 24) return { error: "unsupported" };
+      return {
+        fan: {
+          enabled: true,
+          name: item.name || item.model || "",
+          model: item.model || "",
+          id: item.did || "",
+          product: "",
+          ip: validIp(item.ip) ? item.ip : "",
+          secretLen: 32,
+          secretTag: ++secretSerial,
+          fail: item.fail || "",
+        },
+      };
+    }
+    const item = login.dyson[index];
+    if (!item || (id && item.serial !== id)) return { error: "list_changed" };
+    if (item.support !== "ok" && item.support !== "experimental") return { error: "unsupported" };
+    if (!/^[A-Za-z0-9-]{1,23}$/.test(item.serial || "") || !/^[A-Za-z0-9]{1,7}$/.test(item.mqtt_type || "")) {
+      return { error: "bad_input" };
+    }
+    return {
+      fan: {
+        enabled: true,
+        name: item.name || item.model || "",
+        model: item.model || "",
+        id: item.serial || "",
+        product: item.mqtt_type || "",
+        ip: "",
+        secretLen: item.cred_len | 0,
+        secretTag: ++secretSerial,
+        fail: item.fail || "",
+      },
+    };
+  }
+
+  function manualFan(params, slot) {
+    const secret = params.secret || "";
+    const ip = params.ip || "";
+    const base = slot >= 0 && slots[slot].cur ? slots[slot].cur : null;
+    const fan = { enabled: true, name: "", model: "", id: "", product: "", ip: "", secretLen: 0, secretTag: 0, fail: "" };
+    if (draft.type === "xiaomi") {
+      const model = params.model || "";
+      if (!validIp(ip) || model.length >= 24 || (model && !/^[\x21-\x7e]+$/.test(model))) return "bad_input";
+      if (secret) {
+        if (!validToken(secret)) return "bad_input";
+      } else if (!base) return "bad_input";
+      const changedSecret = !!secret;
+      fan.secretLen = changedSecret ? 32 : base.secretLen;
+      fan.secretTag = changedSecret ? ++secretSerial : base.secretTag;
+      fan.ip = ip;
+      if (base && !changedSecret) {
+        fan.id = base.id;
+        fan.name = base.name;
+        fan.model = model || base.model;
+        fan.fail = base.fail;
+      } else {
+        fan.model = model;
+        fan.name = model;
+      }
+    } else {
+      const serial = params.serial || "";
+      const product = params.product || "";
+      if (!/^[A-Za-z0-9-]{1,23}$/.test(serial) || !/^[A-Za-z0-9]{1,7}$/.test(product) || (ip && !validIp(ip))) {
+        return "bad_input";
+      }
+      const sameSerial = !!(base && base.id.toLowerCase() === serial.toLowerCase());
+      if (secret) {
+        if (secret.length < 1 || secret.length > 88 || /[\u0000-\u0020]/.test(secret)) return "bad_input";
+      } else if (!sameSerial) return "bad_input";
+      else if ((ip || "") !== (base.ip || "")) return "secret_required";
+      fan.id = serial;
+      fan.product = product;
+      fan.ip = ip;
+      fan.secretLen = secret ? secret.length : base.secretLen;
+      fan.secretTag = secret ? ++secretSerial : base.secretTag;
+      if (sameSerial) {
+        fan.name = base.name;
+        fan.model = base.model;
+        fan.fail = base.fail;
+      }
+    }
+    const k = findSame(fan);
+    const target = slot >= 0 ? slot : freeSlot(fan);
+    if (k >= 0 && k !== target) return "in_other_slot";
+    if (target < 0) return "full";
+    keepStored(fan, target, false);
+    setCur(target, fan);
+    return "ok";
+  }
+
+  function goHome() {
+    if (flags.navigated) return;
+    flags.navigated = true;
+    persist();
+    location.href = "demo.html";
+  }
+
+  async function readParams(query, opts) {
+    const params = Object.assign({}, query);
+    if (opts && opts.body) {
+      let text = "";
+      if (typeof opts.body === "string") text = opts.body;
+      else if (typeof URLSearchParams !== "undefined" && opts.body instanceof URLSearchParams) text = opts.body.toString();
+      new URLSearchParams(text).forEach((value, key) => { params[key] = value; });
+    }
+    return params;
+  }
+
+  const originalFetch = window.fetch;
+  window.fetch = async function (input, options) {
+    const opts = options || {};
+    const raw = input && typeof input === "object" && input.url ? input.url : String(input);
+    let path = raw;
+    const query = {};
+    try {
+      const parsed = new URL(raw, location.href);
+      path = parsed.pathname;
+      parsed.searchParams.forEach((value, key) => { query[key] = value; });
+    } catch (e) {
+      const cut = raw.indexOf("?");
+      path = cut >= 0 ? raw.slice(0, cut) : raw;
+    }
+    if (path.indexOf("/setup/") !== 0 && path.indexOf("/api/") !== 0) return originalFetch.apply(this, arguments);
+    const method = (opts.method || "GET").toUpperCase();
+    SetupConsole.log(method + " " + path, "info");
+    const params = await readParams(query, opts);
+
+    if (path === "/api/v1/system/info") {
+      if (flags.left && !window.__hwHrefPatched) {
+        goHome();
+        return textResponse(systemInfo(true));
+      }
+      return textResponse(systemInfo(false));
+    }
+    if (path.indexOf("/api/") === 0) return jsonResponse({ ok: false, error: "fan_setup" }, 503);
+    if (!hasSession() && path !== "/setup/done") return jsonResponse({ ok: false, error: "no_session" }, 403);
+    if (path === "/setup/state") {
+      if (flags.foreign || !hasSession()) return jsonResponse({ ok: false, error: "no_session" }, 403);
+      return jsonResponse(stateJson());
+    }
+    if (path === "/setup/done") {
+      flags.frozen = true;
+      flags.left = true;
+      writeBack();
+      cancelJob();
+      SetupConsole.log("Fan setup done. Returning to the demo.", "info");
+      persist();
+      return jsonResponse({ ok: true, job: "restart" }, 202);
+    }
+    if (path === "/setup/login/cancel") {
+      if (login.busy) {
+        cancelJob();
+        login.error = true;
+        login.msg = "Cancelled";
+        login.qr = "";
+        login.login_url = "";
+        endJob();
+        persist();
+      }
+      return jsonResponse({ ok: true }, 202);
+    }
+
+    const paramsSafe = params;
+
+    if (path === "/setup/xiaomi/start" || path === "/setup/xiaomi/region") {
+      if (!knownRegion(paramsSafe.region || "")) return jsonResponse({ ok: false, error: "bad_input" }, 400);
+      const blocked = loginResult();
+      if (blocked) return blocked;
+      if (path === "/setup/xiaomi/region" && !login.xiaomi_logged_in) return jsonResponse({ ok: false, error: "not_ready" }, 503);
+      if (path === "/setup/xiaomi/start") startXiaomi(paramsSafe.region);
+      else {
+        if (takeLoginError("xiaomi_scan", "Searching region 1 of 1\u2026", "Xiaomi rejected the login. Try again.")) {
+          persist();
+          return jsonResponse({ ok: true }, 202);
+        }
+        const seq = beginJob("xiaomi_scan", "Searching region 1 of 1\u2026");
+        scanXiaomi(paramsSafe.region, seq);
+      }
+      persist();
+      return jsonResponse({ ok: true }, 202);
+    }
+
+    if (path === "/setup/dyson/code") {
+      const email = paramsSafe.email || "";
+      const country = paramsSafe.country || "";
+      const culture = paramsSafe.culture || "";
+      if (!validText(email, 3, 127) || email.indexOf("@") < 0) return jsonResponse({ ok: false, error: "bad_input" }, 400);
+      if (country && !/^[A-Z]{2}$/.test(country)) return jsonResponse({ ok: false, error: "bad_input" }, 400);
+      if (culture && !/^[A-Za-z]{2}-[A-Za-z]{2}$/.test(culture)) return jsonResponse({ ok: false, error: "bad_input" }, 400);
+      const blocked = loginResult();
+      if (blocked) return blocked;
+      const wait = waitLeft(login.codeAt, CODE_GAP_MS);
+      if (login.codeAt && wait) return jsonResponse({ ok: false, error: "wait", wait_s: wait }, 429);
+      startDysonCode();
+      persist();
+      return jsonResponse({ ok: true }, 202);
+    }
+
+    if (path === "/setup/dyson/verify") {
+      const code = paramsSafe.code || "";
+      const password = paramsSafe.password || "";
+      if (!validText(code, 4, 15) || !validText(password, 1, 127)) return jsonResponse({ ok: false, error: "bad_input" }, 400);
+      const blocked = loginResult();
+      if (blocked) return blocked;
+      if (!login.dyson_code_sent) return jsonResponse({ ok: false, error: "not_ready" }, 503);
+      startDysonVerify();
+      persist();
+      return jsonResponse({ ok: true }, 202);
+    }
+
+    if (path === "/setup/draft/add") {
+      if (!hasSession()) return jsonResponse({ ok: false, error: "no_session" }, 403);
+      if (flags.frozen) return draftResult("ending");
+      const slot = slotParam(paramsSafe, true);
+      if (slot < -1) return draftResult("bad_input");
+      if (!/^\d+$/.test(paramsSafe.i || "")) return draftResult("bad_input");
+      const made = listFan(Number(paramsSafe.i), paramsSafe.id || "");
+      if (made.error) return draftResult(made.error);
+      return draftResult(place(made.fan, slot));
+    }
+
+    if (path === "/setup/draft/remove" || path === "/setup/draft/undo" || path === "/setup/draft/accept") {
+      if (!hasSession()) return jsonResponse({ ok: false, error: "no_session" }, 403);
+      if (flags.frozen) return draftResult("ending");
+      const slot = slotParam(paramsSafe, false);
+      if (slot < 0) return draftResult("bad_input");
+      const s = slots[slot];
+      if (path === "/setup/draft/remove") {
+        setCur(slot, null);
+        return draftResult("ok");
+      }
+      if (path === "/setup/draft/undo") {
+        const other = s.orig ? findSame(s.orig) : -1;
+        if (other >= 0 && other !== slot) return draftResult("in_other_slot");
+        setCur(slot, s.orig);
+        return draftResult("ok");
+      }
+      if (!s.cur || (s.check !== "unreachable" && s.check !== "no_ip")) return draftResult("bad_input");
+      s.accepted = true;
+      commitReady();
+      return draftResult("ok");
+    }
+
+    if (path === "/setup/draft/manual") {
+      if (!hasSession()) return jsonResponse({ ok: false, error: "no_session" }, 403);
+      if (flags.frozen) return draftResult("ending");
+      const slot = slotParam(paramsSafe, true);
+      if (slot < -1) return draftResult("bad_input");
+      return draftResult(manualFan(paramsSafe, slot));
+    }
+
+    return textResponse("Not found", 404);
+  };
+
+  function paint() {
+    const xiaomi = document.getElementById("btn-type-xiaomi");
+    const dyson = document.getElementById("btn-type-dyson");
+    const foreign = document.getElementById("btn-foreign");
+    const failed = document.getElementById("btn-save-failed");
+    const loginBtn = document.getElementById("btn-login-error");
+    if (xiaomi) xiaomi.classList.toggle("is-on", draft.type === "xiaomi");
+    if (dyson) dyson.classList.toggle("is-on", draft.type === "dyson");
+    if (foreign) foreign.classList.toggle("is-on", !!flags.foreign);
+    if (failed) failed.classList.toggle("is-on", !!flags.saveFailed);
+    if (loginBtn) loginBtn.classList.toggle("is-on", !!flags.loginError);
+    const bar = document.querySelector(".demo-toolbar");
+    if (bar) {
+      const h = bar.offsetHeight;
+      document.body.style.paddingTop = (h + 8) + "px";
+      document.documentElement.style.setProperty("--demo-bar", h + "px");
+    }
+  }
+
+  function patchDemoType(type) {
+    const data = readDemo();
+    data.fanType = type;
+    try { sessionStorage.setItem(DEMO_STORE, JSON.stringify(data)); } catch (e) { /* ignore */ }
+  }
+
+  restore();
+  slots.forEach((s) => { if (s.check === "running") s.check = "pending"; });
+  kickChecks();
+  paint();
+  window.addEventListener("resize", paint);
+
+  window.SetupDemo = {
+    setMaker(type) {
+      if (type !== "xiaomi" && type !== "dyson") return;
+      cancelJob();
+      if (checkTimer) {
+        clearTimeout(checkTimer);
+        checkTimer = null;
+      }
+      draft.type = type;
+      slots = slotsFromDemo(type);
+      login = blankLogin();
+      flags.saveFailed = false;
+      flags.foreign = false;
+      flags.loginError = false;
+      flags.frozen = false;
+      flags.left = false;
+      patchDemoType(type);
+      persist();
+      location.reload();
+    },
+    otherDevice() {
+      flags.foreign = true;
+      persist();
+      paint();
+      SetupConsole.log("Next /setup/state is 403 no_session.", "warn");
+    },
+    saveFailed() {
+      flags.saveFailed = true;
+      persist();
+      paint();
+      SetupConsole.log("save_failed is true.", "warn");
+    },
+    armLoginError() {
+      flags.loginError = true;
+      persist();
+      paint();
+      SetupConsole.log("The next login ends with the firmware error.", "warn");
+    },
+    toggleConsole() {
+      const el = document.getElementById("demo-console");
+      if (!el) return;
+      el.classList.toggle("visible");
+      document.body.style.paddingBottom = el.classList.contains("visible") ? "128px" : "";
+    },
+    reset() {
+      try {
+        sessionStorage.removeItem(DEMO_STORE);
+        sessionStorage.removeItem(SETUP_KEY);
+        sessionStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(OPEN_KEY);
+        sessionStorage.removeItem("hw_fan_setup_saved");
+      } catch (e) { /* ignore */ }
+      location.href = "demo.html";
+    },
+  };
+
+  SetupConsole.log(window.__hwHrefPatched ? "Fan setup demo ready." : "Fan setup demo ready (direct return link).", "info");
+})();
+</script>
+<script src="../webui_src/setup.js"></script>
+</body>
+</html>
