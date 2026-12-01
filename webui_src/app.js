@@ -2452,19 +2452,6 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Renumbers fan names sequentially ("Fan 1", "Fan 2", ...) in grid order.
-   * @private
-   */
-  function renumberFanNames() {
-    fanGrid.querySelectorAll(".fan-card").forEach((card, idx) => {
-      const nameEl = card.querySelector(".fan-name");
-      if (nameEl) {
-        nameEl.textContent = "Fan " + (idx + 1);
-      }
-    });
-  }
-
-  /**
    * Updates the participation state of a fan card's toggle switch.
    * @param {number} slot - Fan slot
    * @param {string} state - "ACTIVE", "INACTIVE", or "ERROR"
@@ -2605,14 +2592,13 @@ window.startRebootMonitoring = function (options) {
           <span class="slider round"></span>
         </label>
         <div>
-          <div class="fan-name"></div>
+          <div class="fan-name">Fan ${slot + 1}</div>
           <div class="fan-token"></div>
         </div>
       </div>
     `;
     setCardInfo(card, fan);
     fanGrid.appendChild(card);
-    renumberFanNames();
     updateAddFanButtonState();
     return card;
   }

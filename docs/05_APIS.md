@@ -229,9 +229,11 @@ Add a fan to configuration. The fan will be automatically discovered and connect
 
 Homewind has **no** dedicated Token-App protocol, deep link, or auto-pairing. The supported “one button → fan on Homewind” path is this same HTTP action.
 
+Firmware with the fan setup mode (`system/info` shows `fan_setup=1`) answers `fan/add` with `409 fan_setup_required`. A tool should then tell the user to open Fan Setup in the WebUI (Add Fan) and enter the copied token there by hand.
+
 Typical user flows:
 
-1. **Manual (documented for end users):** copy the 32-character token from the [Xiaomi Cloud Token Extractor](https://github.com/mLihs/GUI-Miio-Tokenextrator-All-Plattforms) into the WebUI **Fans** section.
+1. **Manual (documented for end users):** copy the 32-character token from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) into the manual entry of Fan Setup (before the mode: the WebUI **Fans** section).
 2. **Direct push (for Token-App / integrator concepts):** the app POSTs the token to a Homewind on the LAN.
 
 What the Token App (or curl) must do:
@@ -288,11 +290,11 @@ Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay.
 
 ---
 
-#### Fan Setup Mode (`HW_ENABLE_FAN_SETUP`, in progress)
+#### Fan Setup Mode (`HW_ENABLE_FAN_SETUP`)
 ```
 POST /api/v1/action/fan/setup
 ```
-Switches the fans off and restarts (~1.5 s later) into the fan setup mode: WiFi and the web server only; no BLE, fans, HR adapter, trainer mirror, OTA or WebSocket. `system/info` shows `fan_setup=1` in normal mode and `mode=fan_setup` in the mode. The mode writes to NVS only on `POST /setup/save` and ends with a restart into normal mode: save, `POST /setup/cancel`, 10 min without a session request, running cloud login or connection check, or no station after 60 s, or at once when wifiMangerLite opens its access point (after its failed connection attempts, about 20–30 s). A crash or power cycle also boots normally. After a software restart out of the mode, normal mode reports once per boot how it ended: `fan_setup_result=saved` (fans written), `unchanged` (Save without changes), `failed` (a write error; the old fans, or the new fans without names, may be stored) or `ended` (cancel or timeout). The setup page leaves a flag in `sessionStorage` on Save, so only that tab shows the result after the reload. That first boot also zeroes the free PSRAM once, since a software restart keeps it. The Touch display shows "Fan Setup" with a QR code of `http://<IP>` and the IP instead of the main screen and stays on.
+Switches the fans off and restarts (~1.5 s later) into the fan setup mode: WiFi and the web server only; no BLE, fans, HR adapter, trainer mirror, OTA or WebSocket. `system/info` shows `fan_setup=1` in normal mode and `mode=fan_setup` in the mode. The mode writes to NVS only on `POST /setup/save` and ends with a restart into normal mode: save, `POST /setup/cancel`, 10 min without an accepted step (opening the session, a draft change or a submitted cloud command; the status poll of an open page and refused requests do not count), running cloud login or connection check, or no station after 60 s, or at once when wifiMangerLite opens its access point (after its failed connection attempts, about 20–30 s). A crash or power cycle also boots normally. After a software restart out of the mode, normal mode reports once per boot how it ended: `fan_setup_result=saved` (fans written), `unchanged` (Save without changes), `failed` (a write error; the old fans, or the new fans without names, may be stored) or `ended` (cancel, timeout or a crash in the mode). The setup page leaves a flag in `sessionStorage` on Save, so only that tab shows the result after the reload. That first boot (also after a crash in the mode) zeroes the free PSRAM and internal RAM once before any other task starts, since a restart keeps both; its minimum free heap since boot therefore reads near 0. The Touch display shows "Fan Setup" with a QR code of `http://<IP>` and the IP instead of the main screen and stays on.
 
 Form body `type` = `xiaomi` or `dyson`: required while `fan_type` is not set; the choice stays in RTC RAM for the mode and is not stored. With `fan_type` set, `type` may be left out and must match when given.
 
@@ -587,6 +589,9 @@ ready=<0|1>
 device_id=<12-hex MAC>         (full eFuse MAC, lowercase)
 hostname=homewind-<8 hex>      (last 8 hex of device_id; same as DHCP / mDNS name)
 fan_type=<none|xiaomi|dyson|unknown>   (HW_ENABLE_FAN_DYSON builds only; unknown = fan controller not started yet)
+fan_setup=1                    (HW_ENABLE_FAN_SETUP builds, normal mode: fans are added in the fan setup mode)
+fan_setup_result=<saved|unchanged|failed|ended>   (once per boot after leaving the fan setup mode)
+mode=fan_setup                 (in the fan setup mode, instead of fan_setup=1)
 board=<V1|V1.1>                (Touch only)
 te_pulses=<n>                  (Touch only)
 truncated=1                    (if response was truncated)

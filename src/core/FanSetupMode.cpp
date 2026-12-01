@@ -100,14 +100,15 @@ bool hexEquals(const char* hex, const uint8_t* bytes, size_t n) {
   return valid && diff == 0;
 }
 
-// A software restart keeps the PSRAM, and a cloud request that outlived the close wait may have
-// left secrets there. Takes every free block once, zeroes it and frees it again.
-void wipeFreePsram() {
+// A restart keeps RAM and PSRAM: a cloud request that outlived the close wait, and esp_http_client
+// (URL, headers, buffers freed without zeroing), may have left secrets there. Takes every free
+// block once, zeroes it and frees it again; only before any other task runs.
+void wipeFree(uint32_t caps) {
   void* head = nullptr;
   for (;;) {
-    const size_t n = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    const size_t n = heap_caps_get_largest_free_block(caps);
     if (n < sizeof(void*)) break;
-    void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    void* p = heap_caps_malloc(n, caps);
     if (!p) break;
     fansetup::secureZero(p, n);
     *static_cast<void**>(p) = head;
@@ -124,13 +125,18 @@ void wipeFreePsram() {
 
 void captureBoot() {
   // Only a software restart carries the request; a panic or power cycle boots normally.
-  const bool sw = esp_reset_reason() == ESP_RST_SW;
-  if (sw && s_rtcReport.magic == kReportMagic && s_rtcReport.result == static_cast<uint8_t>(~s_rtcReport.inverted) &&
+  const esp_reset_reason_t reason = esp_reset_reason();
+  const bool sw = reason == ESP_RST_SW;
+  // The report is set when the mode starts, so a crash in the mode also leads to the wipe
+  if (reason != ESP_RST_POWERON && s_rtcReport.magic == kReportMagic && s_rtcReport.result == static_cast<uint8_t>(~s_rtcReport.inverted) &&
       s_rtcReport.result <= RESULT_FAILED) {
     s_lastResult = static_cast<Result>(s_rtcReport.result);
   }
   memset(&s_rtcReport, 0, sizeof(s_rtcReport));
-  if (s_lastResult != RESULT_NONE) wipeFreePsram();
+  if (s_lastResult != RESULT_NONE) {
+    wipeFree(MALLOC_CAP_SPIRAM);
+    wipeFree(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  }
   if (sw && s_rtcRequest.magic == kRequestMagic &&
       s_rtcRequest.crc == requestCrc(s_rtcRequest)) {
     memcpy(s_token, s_rtcRequest.token, sizeof(s_token));
@@ -139,6 +145,7 @@ void captureBoot() {
     s_tokenValid = true;
     s_active = true;
     s_lastActivityMs = millis();
+    s_rtcReport = {kReportMagic, static_cast<uint8_t>(RESULT_ENDED), static_cast<uint8_t>(~RESULT_ENDED)};
     HW_DEBUG_PRINTLN("[FanSetup] Boot into fan setup mode");
   }
   memset(&s_rtcRequest, 0, sizeof(s_rtcRequest));

@@ -28,6 +28,7 @@
     checking: "Homewind is checking a fan. Try again in a moment.",
     rejected: "A fan rejected its key. Change or remove that fan first.",
     secret_required: "A new IP address needs the MQTT password again.",
+    no_session: "This browser has no fan setup session. Use the browser that started the setup.",
   };
   const BADGE = { new: "New", replaced: "Replaced", updated: "Updated" };
   const checking = (s) => s.check === "pending" || s.check === "running";
@@ -159,10 +160,14 @@
     if (sig === lastSig) return;
     lastSig = sig;
     $("sub").textContent = `${MAKER[d.type] || "No"} fans · Fans and sensors are off until the setup ends.`;
+    // Fans fill the slots in order, so the WebUI's "Fan N" is always slot N
+    const nextFree = d.slots.findIndex((s) => s.status === "free" || s.status === "removed");
     $("slots").innerHTML = d.slots.map((s, k) => {
       let name = `Slot ${k + 1}: free`;
       let status = "";
-      let btn = `<button class="btn btn-small btn-cta" type="button" data-add="${k}">Add</button>`;
+      let btn = k === nextFree
+        ? `<button class="btn btn-small btn-cta" type="button" data-add="${k}">Add</button>`
+        : `<button class="btn btn-small btn-inactive" type="button" disabled>Add</button>`;
       if (s.status !== "free" && s.status !== "removed") {
         name = esc(fanTitle(s));
         status = `<span class="sensor-battery">${esc([fanDetail(s), checkText(s)].filter(Boolean).join(" · "))}</span>`;

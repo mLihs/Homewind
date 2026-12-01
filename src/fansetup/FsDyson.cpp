@@ -68,6 +68,7 @@ bool dysonDecryptCredential(const char* encryptedB64, char* credential, size_t c
          copyText(credential, credentialSize, h.hash.c_str(), h.hash.size());
   }
   secureZero(plain, sizeof plain);
+  secureZero(enc, sizeof enc);  // the AES key is fixed, so the ciphertext is as good as the credential
   h.hash.wipe();
   str.wipe();
   return ok;

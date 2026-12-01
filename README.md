@@ -8,7 +8,7 @@
 
 # Homewind
 
-**Homewind is free ESP32 firmware that sets your Xiaomi Smart Fan's speed from your heart rate (and optionally power) and links your sensors to Zwift and Rouvy on Apple TV.**
+**Homewind is free ESP32 firmware that sets your Xiaomi or Dyson fan's speed from your heart rate (and optionally power) and links your sensors to Zwift and Rouvy on Apple TV.**
 
 ### Install in the browser — no coding, no tools
 
@@ -29,14 +29,14 @@ That is the whole install. Setup continues on your phone in the browser; later u
 - **Fan modes Pure, Smart and Hybrid.** Pure follows your pulse as before. Smart shapes the speed (quick rise, slow cool-down). Hybrid takes the higher of Smart and a power curve from your FTP. Choose the mode in the web UI; default is Pure.
 - **Bluetooth sensor hub for Apple TV.** Pair heart rate, power, speed and cadence sensors once with Homewind. Zwift or Rouvy then see a single Bluetooth device.
 - **No soldering, no programming.** Flash in the browser as above, set it up on your phone, update over the air.
-- **Local only.** Homewind talks to the fan over your home Wi-Fi.
+- **Local while riding.** Homewind talks to the fan over your home Wi-Fi. The manufacturer's cloud is used only once, in Fan Setup, to fetch the fan's key.
 
 ## Get started (no coding)
 
-1. Get a supported Xiaomi fan and one of the two boards below.
+1. Get a supported Xiaomi or Dyson fan and one of the two boards below.
 2. Flash from [homewind.io](https://homewind.io) in Chrome or Edge (see above) — USB in, click Flash, done.
 3. Connect to the `Homewind` Wi-Fi, choose your 2.4 GHz network and follow the setup page.
-4. Add your fan with the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) (desktop app for macOS, Windows and Linux). Sign in with your Xiaomi Home account (email and password, or QR code from the Xiaomi Home app). The list shows only fans Homewind can control. Click **Add to Homewind** to send the fan to a Homewind on your network, or **Copy token** and paste the 32-character token into the **Fans** section.
+4. Click **Add Fan** in the web UI. Homewind restarts into Fan Setup (fans and sensors are off meanwhile) and opens the setup page in the same browser. Sign in there: Xiaomi with the QR code in the Xiaomi Home app, Dyson with the e-mail code and your Dyson account password. Pick your fans from the list and save; Homewind restarts and drives them. A token copied from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) can be entered by hand on the setup page instead. Tap a fan in the web UI to see it or to change it in Fan Setup.
 5. Optional: add your Bluetooth sensors in the **BLE** section; for Hybrid, set FTP and cool-down under fan mode.
 
 Full guide: [homewind.io/setup](https://homewind.io/setup/) · German: [homewind.io/de/anleitung](https://homewind.io/de/anleitung/)
@@ -59,7 +59,9 @@ Housing and stand: free 3D-print files on [MakerWorld](https://makerworld.com/en
 - Xiaomi Smart Standing Air Circulation Fan
 - Xiaomi Smart Desktop Air Circulation Fan
 
-Several fans can be controlled at once. Your fan is missing? [Open an issue](../../issues) with the model name.
+Dyson: tested with the Dyson Purifier Cool TP09. Other Dyson fans with local Wi-Fi control appear in the list at login; Homewind marks those it has not tested.
+
+One manufacturer per Homewind, up to 4 fans at once. To switch, use **Switch Manufacturer** under Reset All Settings (deletes the stored fans). Your fan is missing? [Open an issue](../../issues) with the model name.
 
 ### Sensors
 
@@ -146,6 +148,8 @@ Homewind libraries (by the author):
 | --- | --- | --- |
 | [BluetoothBikeSensorServer](https://github.com/mLihs/BluetoothBikeSensorServer) | 3.3.3 (required: ≥ 3.3.3, API `BikeSensor.h`) | Relays heart rate, speed/cadence and power from BLE sensors to a local GATT server |
 | [SmartMiFanAsync](https://github.com/mLihs/SmartMiFanAsync) | 2.0.1 (required: ≥ 2.0.1) | Non-blocking Xiaomi / Smartmi fan control over miIO |
+| DysonFanAsync | 0.3.0 | Non-blocking Dyson fan control over local MQTT |
+| FanCommon | 1.0.0 | Shared types of the fan libraries |
 | [GitFirmwareUpdate](https://github.com/mLihs/GitFirmwareUpdate) | 1.0.4 | OTA firmware updates |
 | [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.1.0 (required: ≥ 3.1.0) | Wi-Fi setup via captive portal, NVS storage |
 | [NVSUtilityLibrary](https://github.com/mLihs/NVSUtilityLibrary) | 1.0.1 | NVS settings storage (JSON) |
@@ -184,7 +188,7 @@ Requirements:
 
 - `arduino-cli` with the ESP32 core 3.3.12 installed (`arduino-cli core install esp32:esp32@3.3.12`)
 - `python3`
-- These libraries as folders **next to** the Homewind folder (same parent directory): HomeWindWSAmoled, BluetoothBikeSensorServer, NimBLE-Arduino (patched 2.5.2), SmartMiFanAsync, wifiMangerLite, GitFirmwareUpdate, NVSUtilityLibrary, DebugLog. The script compiles these workspace copies and stops if it picks up a copy from `~/Documents/Arduino/libraries/` instead.
+- These libraries as folders **next to** the Homewind folder (same parent directory): HomeWindWSAmoled, BluetoothBikeSensorServer, NimBLE-Arduino (patched 2.5.2), FanCommon, SmartMiFanAsync, DysonFanAsync, wifiMangerLite, GitFirmwareUpdate, NVSUtilityLibrary, DebugLog. The script compiles these workspace copies and stops if it picks up a copy from `~/Documents/Arduino/libraries/` instead.
 - The other libraries (lvgl, ESP Async WebServer, Async TCP, ArduinoJson) in the Arduino libraries folder, plus `lv_conf.h` as described above.
 - No `build_opt.h` in the Homewind folder: the script passes its own (`build.opt.path`), so one in the sketch folder would be ignored; the script stops if it finds one.
 
@@ -193,6 +197,8 @@ workspace/
 ├── Homewind/                    # this repository
 ├── BluetoothBikeSensorServer/
 ├── DebugLog/
+├── DysonFanAsync/
+├── FanCommon/
 ├── GitFirmwareUpdate/
 ├── HomeWindWSAmoled/
 ├── NVSUtilityLibrary/
@@ -306,7 +312,7 @@ Run `tools/build_webui.py` after changing anything in `webui_src/`. The script e
 
 | Project | What it is |
 | --- | --- |
-| [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) | Desktop app (macOS, Windows, Linux) that lists fans Homewind can control. **Add to Homewind** sends the fan to a device on your network; **Copy token** is for adding it by hand in the web UI. |
+| [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) | Desktop app (macOS, Windows, Linux) that lists Xiaomi fans Homewind can control. **Copy token** is for entering a fan by hand in Fan Setup; its **Add to Homewind** no longer works, since fans are added in Fan Setup only. |
 | [BluetoothBikeSensorServer](https://github.com/mLihs/BluetoothBikeSensorServer) | BLE sensor relay used by Homewind |
 | [SmartMiFanAsync](https://github.com/mLihs/SmartMiFanAsync) | Fan control library used by Homewind |
 | [Homewind on MakerWorld](https://makerworld.com/en/@hires2k/) | Housing and stand to print |
@@ -323,6 +329,8 @@ Bug reports, fan models and pull requests are welcome. Please open an [issue](..
 
 Free for private, non-commercial use. Commercial use requires a separate license. See [LICENSE](LICENSE).
 
-Homewind is an independent open-source project and is not affiliated with Xiaomi, Smartmi, Apple, Zwift, Rouvy or Wahoo.
+Homewind is an independent open-source project and is not affiliated with Xiaomi, Smartmi, Dyson, Apple, Zwift, Rouvy or Wahoo.
+
+Fan Setup signs in to the Xiaomi and Dyson clouds through their unofficial interfaces, which the manufacturers' terms of use do not allow; for Dyson it also sends a third-party user agent. Each user signs in with their own account, directly from their Homewind; there is no Homewind server in between, and Homewind stores only what it needs to drive the fans locally (token or Dyson MQTT credential, IP, name). Use it at your own risk.
 
 Contact: [hello@homewind.io](mailto:hello@homewind.io) · [homewind.io](https://homewind.io)

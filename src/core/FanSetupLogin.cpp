@@ -307,7 +307,10 @@ void runXiaomiStart() {
   XiaomiSession::PollResult pr = XiaomiSession::POLL_PENDING;
   const uint32_t pollStart = millis();
   while (pr == XiaomiSession::POLL_PENDING && !s_cancel && millis() - pollStart < timeoutMs) {
+    const uint32_t t0 = millis();
     pr = s_xiaomi->pollLogin(err);
+    // A long poll normally waits; a fast error answer must not turn into back-to-back TLS requests
+    if (pr == XiaomiSession::POLL_PENDING && millis() - t0 < 1000) vTaskDelay(pdMS_TO_TICKS(1000));
   }
   {
     Lock l;

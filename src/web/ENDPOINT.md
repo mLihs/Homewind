@@ -70,7 +70,7 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| POST | `/api/v1/action/fan/add` | Add fan by 32-hex token (`?token=`); with fan type Dyson: form fields `serial`, `ptype`, `cred`, `ip`. Used by WebUI and by Token Extractor / external tools — see `docs/05_APIS.md`. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
+| POST | `/api/v1/action/fan/add` | Add fan by 32-hex token (`?token=`); with fan type Dyson: form fields `serial`, `ptype`, `cred`, `ip`. See `docs/05_APIS.md`. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` (also for the Token Extractor's Add to Homewind) |
 | POST | `/api/v1/action/fan/update` | Replace a fan token (`old_token`, `new_token`); Dyson: `id` with new `ip` and/or `cred`. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
 | POST | `/api/v1/action/fan/control` | Fan on/off in the HR control: `slot` (0–3, from `FANS_SNAPSHOT`) and `controlState` or `active` |
 | POST | `/api/v1/action/fan/step` | Shift HR range ±5 bpm (`dir=up|down`; up = more wind; since 2.3) |
@@ -81,6 +81,9 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 | POST | `/api/v1/action/fan/remove` | Remove fan. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
 | POST | `/api/v1/action/fan/type` | Set fan type once (`type=xiaomi|dyson`, 409 if set), reboots — `HW_ENABLE_FAN_DYSON` only. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
 | POST | `/api/v1/action/fan/reset` | Fan Reset: erase all fans + fan type (maintenance `fan_reset`), reboot — `HW_ENABLE_FAN_DYSON` only |
+| POST | `/api/v1/action/fan/setup` | Restart into the fan setup mode (`type`, `open=add` or `fan=<slot>`); `202` with a one-time token for `/setup/session` — `HW_ENABLE_FAN_SETUP` only |
+
+In the fan setup mode the server answers only `/`, `/setup/*` (session, state, draft, logins, save, cancel) and `GET /api/v1/system/info`; every other `/api/` path gives `503`. Details: `docs/05_APIS.md`, Fan Setup Mode.
 
 ### Firmware Actions
 
