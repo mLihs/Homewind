@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <atomic>
 #include <string.h>
+#include <WiFi.h>
 #include <lwip/dns.h>
 #include <lwip/tcpip.h>
 #include <mdns.h>
@@ -20,8 +21,8 @@ namespace {
 enum class Phase : uint8_t { IDLE, MDNS, DNS };
 enum : uint8_t { DNS_PENDING, DNS_FOUND, DNS_FAILED };
 
-constexpr uint32_t kMdnsTimeoutMs = 3000;
-constexpr uint32_t kDnsTimeoutMs = 5000;
+constexpr uint32_t kMdnsTimeoutMs = 1500;  // results come only at the end; the query is repeated after 1 s
+constexpr uint32_t kDnsTimeoutMs = 2000;  // the router answers its own DHCP names in milliseconds
 constexpr size_t kMdnsMaxResults = 8;
 constexpr uint8_t kMdnsRounds = 2;  // multicast gets lost on Wi-Fi bridges/repeaters
 
@@ -82,6 +83,12 @@ uint32_t mdnsMatch(const mdns_result_t* results) {
   return 0;
 }
 
+// Some providers answer unknown names with a public address; the check would send the password there.
+bool inStationSubnet(uint32_t ip) {
+  const uint32_t mask = static_cast<uint32_t>(WiFi.subnetMask());
+  return ip && mask && ((ip ^ static_cast<uint32_t>(WiFi.localIP())) & mask) == 0;
+}
+
 }  // namespace
 
 namespace DysonLocator {
@@ -95,7 +102,7 @@ bool start(const char* serial) {
   strncpy(s_serial, serial, sizeof(s_serial) - 1);
   s_serial[sizeof(s_serial) - 1] = '\0';
   s_mdnsRound = 0;
-  if (!startMdns()) startDns();
+  startDns();
   return true;
 }
 
@@ -116,21 +123,24 @@ Result poll(IPAddress& ip) {
         HW_DEBUG_PRINTF("[Fans] Dyson %s found via mDNS: %s\n", s_serial, ip.toString().c_str());
         return Result::FOUND;
       }
-      if (s_mdnsRound >= kMdnsRounds || !startMdns()) startDns();
-      return Result::BUSY;
+      if (s_mdnsRound < kMdnsRounds && startMdns()) return Result::BUSY;
+      s_phase = Phase::IDLE;
+      HW_DEBUG_PRINTF("[Fans] Dyson %s not found (DNS, mDNS)\n", s_serial);
+      return Result::NOT_FOUND;
     }
     case Phase::DNS: {
       const uint8_t state = s_dnsState.load();
-      if (state == DNS_FOUND) {
+      if (state == DNS_FOUND && inStationSubnet(s_dnsIp.load())) {
         ip = IPAddress(s_dnsIp.load());
         s_phase = Phase::IDLE;
         HW_DEBUG_PRINTF("[Fans] Dyson %s found via DNS: %s\n", s_serial, ip.toString().c_str());
         return Result::FOUND;
       }
-      if (state == DNS_FAILED || millis() - s_dnsStartMs >= kDnsTimeoutMs) {
+      if (state != DNS_PENDING || millis() - s_dnsStartMs >= kDnsTimeoutMs) {
         s_dnsGen.fetch_add(1);
+        if (startMdns()) return Result::BUSY;
         s_phase = Phase::IDLE;
-        HW_DEBUG_PRINTF("[Fans] Dyson %s not found (mDNS, DNS)\n", s_serial);
+        HW_DEBUG_PRINTF("[Fans] Dyson %s not found (DNS, mDNS)\n", s_serial);
         return Result::NOT_FOUND;
       }
       return Result::BUSY;

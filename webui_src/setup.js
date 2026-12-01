@@ -261,7 +261,7 @@
     flow.step = step;
     flow.msg = msg || "";
     flow.sig = "";
-    ({ region: drawRegion, email: drawEmail, code: drawCode, run: drawRun, list: drawList, manual: drawManual })[step]();
+    ({ region: drawRegion, email: drawEmail, code: drawCode, run: drawRun, list: drawList, manual: drawManual, check: drawCheck })[step]();
   }
 
   function flowUpdate() {
@@ -270,6 +270,8 @@
       else drawRun();
     } else if (flow.step === "list") {
       drawList();
+    } else if (flow.step === "check") {
+      drawCheck();
     } else if (flow.step === "region" && !flow.msg) {
       showErr(regionWait());
     }
@@ -522,10 +524,12 @@
 
   async function addSelected() {
     const items = listItems();
+    const ids = [];
     for (const i of flow.sel) {
       const it = items.find((x) => x.i === i);
       if (!it) continue;
-      const r = await post("/setup/draft/add", { i, id: flow.kind === "xiaomi" ? it.did : it.serial, slot: flow.slot });
+      const id = flow.kind === "xiaomi" ? it.did : it.serial;
+      const r = await post("/setup/draft/add", { i, id, slot: flow.slot });
       if (!flow) return;
       if (!r.ok) {
         flow.sel.clear();
@@ -535,9 +539,44 @@
         drawList();
         return showErr(`${it.name || it.model}: ${errorText(r)}`);
       }
+      ids.push(id);
     }
-    closeModal();
-    refresh();
+    await refresh();
+    if (!flow) return;
+    flow.watch = S.draft.slots.map((s, k) => (ids.includes(s.id) ? k : -1)).filter((k) => k >= 0);
+    go("check");
+  }
+
+  // Stays open while Homewind checks the added or edited fans; closes by itself when all connected.
+  function drawCheck() {
+    const added = flow.watch.map((k) => ({ s: S.draft.slots[k], k }))
+      .filter(({ s }) => s && s.status !== "free" && s.status !== "removed");
+    const running = added.some(({ s }) => checking(s));
+    if (!running && added.every(({ s }) => s.check === "ok" || s.check === "none")) return closeModal();
+    const sig = running ? "running" : added.map(({ s }) => s.check).join();
+    if (flow.sig === sig) return;
+    flow.sig = sig;
+    const several = added.length > 1;
+    if (running) {
+      return modal({
+        title: "Connecting…",
+        icon: "--icon-spinner-svg-data",
+        body: `<div class="modal-content-centered"><p class="modal-text">Homewind connects to the ${several ? "fans" : "fan"} once ` +
+          `to check the ${type() === "dyson" ? "password" : "token"}.</p></div>`,
+        buttons: [{ label: "Continue in Background", click: closeModal }],
+      });
+    }
+    const rejected = added.find(({ s }) => s.check === "rejected");
+    const lines = added.filter(({ s }) => s.check !== "ok" && s.check !== "none")
+      .map(({ s, k }) => `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s)}. ${CHECK_HINT[s.check] || ""}`)}</p>`);
+    const buttons = [{ label: "OK", cls: rejected ? "btn-tertiary" : "btn-cta", click: closeModal }];
+    if (rejected) buttons.push({ label: "Edit Manually", cls: "btn-cta", click: () => { openSlot(rejected.k); go("manual"); } });
+    modal({
+      title: rejected ? "Key Rejected" : `${several ? "Fans" : "Fan"} Not Reached`,
+      icon: "--icon-error-svg-data",
+      body: `<div class="modal-content-wrapper">${lines.join("")}</div>`,
+      buttons,
+    });
   }
 
   function drawManual() {
@@ -566,13 +605,17 @@
 
   async function applyManual() {
     const v = (id) => ($(id) ? $(id).value.trim() : "");
+    // Without a slot the fan goes into the first free one
+    const target = flow.slot >= 0 ? flow.slot : S.draft.slots.findIndex((s) => s.status === "free" || s.status === "removed");
     const r = await post("/setup/draft/manual", {
       slot: flow.slot, ip: v("f-ip"), secret: v("f-secret"), serial: v("f-serial"), product: v("f-product"), model: v("f-model"),
     });
     if (!flow) return;
     if (!r.ok) return showErr(errorText(r));
-    closeModal();
-    refresh();
+    await refresh();
+    if (!flow) return;
+    flow.watch = [target];
+    go("check");
   }
 
   // ---- Save, cancel, end ----
@@ -710,7 +753,8 @@
 
   async function loop() {
     await refresh();
-    if (!ended) loopTimer = setTimeout(loop, 1500);
+    const busy = S && S.draft && S.draft.slots && S.draft.slots.some(checking);
+    if (!ended) loopTimer = setTimeout(loop, busy ? 500 : 1500);
   }
 
   loop();

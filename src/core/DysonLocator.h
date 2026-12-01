@@ -8,8 +8,9 @@
 
 /**
  * Finds the current IP of a stored Dyson by its serial (Refactoring/DYSON_MDNS_SETUP.md):
- * mDNS `_dyson_mqtt._tcp` first, then the router's DNS (a Dyson registers its
- * serial as DHCP hostname). Non-blocking; one lookup at a time.
+ * the router's DNS first (a Dyson registers its serial as DHCP hostname; only an
+ * address in the station's subnet counts), then mDNS `_dyson_mqtt._tcp`.
+ * Non-blocking; one lookup at a time.
  */
 namespace DysonLocator {
 
