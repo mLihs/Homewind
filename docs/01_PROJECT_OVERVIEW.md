@@ -159,7 +159,7 @@ Homewind serves as the control and monitoring system for:
 | **FanCommon** 1.0.0 | Shared fan types and the work arena | `HW_ENABLE_FANS` |
 | **SmartMiFanAsync** 3.0.0 | Xiaomi / Smartmi fan control (miIO) | `HW_ENABLE_FANS` |
 | **DysonFanAsync** 0.3.0 | Dyson fan control (local MQTT) | `HW_ENABLE_FAN_DYSON` |
-| **HomeWindWSAmoled** 1.11.0 | AMOLED display (HR, power, cadence, fans, QR) | `HW_ENABLE_DISPLAY` |
+| **HomeWindWSAmoled** 1.12.0 | AMOLED display (HR, power, cadence, fans, QR) | `HW_ENABLE_DISPLAY` |
 | **GitFirmwareUpdate** 1.0.4 | HTTP firmware updates (GitHub `latest.json`) | `HW_ENABLE_OTA` |
 | **wifiMangerLite** 3.1.1 | WiFi captive portal | `HW_WIFI_BACKEND_WML` |
 | **NVSUtilityLibrary** 1.0.1 | NVS JSON/MessagePack blobs | with wifiMangerLite |
