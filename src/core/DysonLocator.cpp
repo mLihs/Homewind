@@ -72,21 +72,21 @@ bool startMdns() {
   return true;
 }
 
-// Returns the IPv4 of the result announcing `s_serial`, 0 if none.
-uint32_t mdnsMatch(const mdns_result_t* results) {
-  for (const mdns_result_t* r = results; r; r = r->next) {
-    if (!hw::dysonInstanceMatches(r->instance_name, s_serial)) continue;
-    for (const mdns_ip_addr_t* a = r->addr; a; a = a->next) {
-      if (a->addr.type == ESP_IPADDR_TYPE_V4 && a->addr.u_addr.ip4.addr) return a->addr.u_addr.ip4.addr;
-    }
-  }
-  return 0;
-}
-
 // Some providers answer unknown names with a public address; the check would send the password there.
 bool inStationSubnet(uint32_t ip) {
   const uint32_t mask = static_cast<uint32_t>(WiFi.subnetMask());
   return ip && mask && ((ip ^ static_cast<uint32_t>(WiFi.localIP())) & mask) == 0;
+}
+
+// Returns the IPv4 in the station's subnet of the result announcing `s_serial`, 0 if none.
+uint32_t mdnsMatch(const mdns_result_t* results) {
+  for (const mdns_result_t* r = results; r; r = r->next) {
+    if (!hw::dysonInstanceMatches(r->instance_name, s_serial)) continue;
+    for (const mdns_ip_addr_t* a = r->addr; a; a = a->next) {
+      if (a->addr.type == ESP_IPADDR_TYPE_V4 && inStationSubnet(a->addr.u_addr.ip4.addr)) return a->addr.u_addr.ip4.addr;
+    }
+  }
+  return 0;
 }
 
 }  // namespace

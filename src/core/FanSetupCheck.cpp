@@ -180,6 +180,8 @@ bool busy() {
 
 void stop() {
   endDriver();
+  // The slot does not stay "running"; unreachable is not stored without an accept.
+  if (s_phase != IDLE) finishCheck(s_job, CHECK_UNREACHABLE);
   secureZero(&s_job, sizeof(s_job));
   s_phase = IDLE;
   FanSetupLogin::resume();

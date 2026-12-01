@@ -635,8 +635,8 @@
 
   async function applyManual() {
     const v = (id) => ($(id) ? $(id).value.trim() : "");
-    // Without a slot the fan goes into the first free one
-    const target = flow.slot >= 0 ? flow.slot : S.draft.slots.findIndex((s) => s.status === "free" || s.status === "removed");
+    // Without a slot Homewind picks it (the fan's old slot, else a free one): watch what changed
+    const before = S.draft.slots.map((s) => JSON.stringify(s));
     const r = await post("/setup/draft/manual", {
       slot: flow.slot, ip: v("f-ip"), secret: v("f-secret"), serial: v("f-serial"), product: v("f-product"), model: v("f-model"),
     });
@@ -644,7 +644,8 @@
     if (!r.ok) return showErr(errorText(r));
     await refresh();
     if (!flow) return;
-    flow.watch = [target];
+    flow.watch = flow.slot >= 0 ? [flow.slot]
+      : S.draft.slots.map((s, k) => (JSON.stringify(s) !== before[k] ? k : -1)).filter((k) => k >= 0);
     go("check");
   }
 
