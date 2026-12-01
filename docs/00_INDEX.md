@@ -35,7 +35,7 @@ This documentation provides comprehensive information about the Homewind ESP32 W
 - **[07_DEVELOPMENT.md](./07_DEVELOPMENT.md)** – Build instructions, configuration, extending the library
 
 ### 📝 Status & Future
-- **[08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)** – TODOs, known issues, planned features, open questions
+- **[08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)** – known limitations and unscheduled ideas
 - **Website copy (Trainer mirror):** `Website/docs/WEBSITE_TRAINER_MIRROR.md` (EN/DE Setup, FAQ, UI error texts — publish when Trainer GA)
 
 ### 🔧 Troubleshooting
@@ -56,14 +56,14 @@ This documentation provides comprehensive information about the Homewind ESP32 W
 - **Architecture queries**: [02_ARCHITECTURE.md](./02_ARCHITECTURE.md), [04_COMPONENTS.md](./04_COMPONENTS.md)
 - **State machine queries**: [06_STATE_MACHINES.md](./06_STATE_MACHINES.md), [03_BOOT_FLOW.md](./03_BOOT_FLOW.md)
 - **API queries**: [05_APIS.md](./05_APIS.md)
-- **Implementation status**: [08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)
+- **Known limitations**: [08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)
 - **Display/LVGL**: [DISPLAY_UPDATE_BUG_ANALYSIS.md](./DISPLAY_UPDATE_BUG_ANALYSIS.md), [DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md](./DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md), [BOOT_AND_AP_SCREEN_IMPLEMENTATION_PLAN.md](./BOOT_AND_AP_SCREEN_IMPLEMENTATION_PLAN.md)
 
 ### For Contributors
 - **Adding features**: [07_DEVELOPMENT.md](./07_DEVELOPMENT.md) → "Extending the Library"
 - **Understanding existing code**: [04_COMPONENTS.md](./04_COMPONENTS.md)
 - **API changes**: [05_APIS.md](./05_APIS.md)
-- **Current work**: [08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)
+- **Known limitations and ideas**: [08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)
 
 ---
 

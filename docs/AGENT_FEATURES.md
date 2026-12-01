@@ -179,7 +179,7 @@ the concept §8 release readiness note.
 
 ## 4. Side note — treadmills and rowers
 
-Idea only, not planned; not yet listed in `docs/08_OPEN_TOPICS.md`.
+Idea only, not planned; listed under Ideas in `docs/08_OPEN_TOPICS.md`.
 - **Treadmill**: read-only relay (FTMS Treadmill Data 0x2ACD or RSC 0x1814)
   for Zwift Run. No control point. Domyos treadmills need FTMS enabled once
   in the E-Connected app.
