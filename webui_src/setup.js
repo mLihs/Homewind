@@ -649,6 +649,8 @@
     }
     const unreachable = names("unreachable");
     const noIp = S.draft.type === "dyson" && slots.some((s) => s.ip === "" && s.status !== "free" && s.status !== "removed");
+    // Asks only when a fan was not reached; otherwise Save saves
+    if (!unreachable && !noIp) return saveSetup();
     modal({
       title: "Save Fans?",
       body: `<div class="modal-content-wrapper"><p class="modal-text">` +
