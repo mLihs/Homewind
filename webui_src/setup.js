@@ -12,7 +12,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const MAKER = { xiaomi: "Xiaomi", dyson: "Dyson" };
   const REGIONS = [
-    ["auto", "Automatic (all regions, about 40 s)"], ["de", "Europe"], ["us", "United States"],
+    ["auto", "Automatic (about 40 seconds)"], ["de", "Europe"], ["us", "United States"],
     ["sg", "Singapore"], ["ru", "Russia"], ["i2", "India (i2)"], ["in", "India (in)"],
     ["tw", "Taiwan"], ["cn", "Mainland China"],
   ];
@@ -320,38 +320,40 @@
 
   function drawRegion() {
     const loggedIn = !!L().xiaomi_logged_in;
-    const opts = REGIONS.map(([v, n]) =>
-      `<option value="${v}"${v === (flow.region || "auto") ? " selected" : ""}>${n}</option>`).join("");
+    if (!flow.region) flow.region = "auto";
     modal({
       title: flowTitle(),
       sub: loggedIn ? "Search another region" : "Step 1 of 3 · Region",
       body: `<div class="dyson-fan-form"><p class="modal-text">${loggedIn
         ? "Homewind searches your Mi Home account in the chosen region."
         : "Homewind logs in to your Mi Home account with a QR code. Choose the region of your Mi Home account."}</p>` +
-        `<div class="hr-modal-label">Region</div><select id="f-region" class="fan-token-input fan-token-input-full">${opts}</select></div>${errBox()}`,
+        `<div class="hr-modal-label">Region</div>${pickerHtml("f-region", REGIONS)}</div>${errBox()}`,
       buttons: [
         { label: "Cancel", click: closeModal },
-        { label: loggedIn ? "Search" : "Show QR Code", cls: "btn-cta", click: () => {
-          flow.region = $("f-region").value;
+        { label: loggedIn ? "Search" : "Get QR Code", cls: "btn-cta", click: () => {
           command(loggedIn ? "/setup/xiaomi/region" : "/setup/xiaomi/start", { region: flow.region }, loggedIn ? "region" : "qr");
         } },
       ],
     });
+    picker("f-region", REGIONS, "region");
     showErr(flow.msg || regionWait());
   }
 
-  // Scroll wheel like the heart rate range picker of the WebUI; sets flow.country.
-  function countryPicker() {
-    const win = $("f-country");
+  const pickerHtml = (id, list) => `<div class="picker-wrapper"><div class="picker-window" id="${id}"><div class="picker-spacer"></div>` +
+    `${list.map(([v, n]) => `<div class="picker-item" data-v="${v}">${n}</div>`).join("")}<div class="picker-spacer"></div></div><div class="picker-highlight"></div></div>`;
+
+  // Scroll wheel like the heart rate range picker of the WebUI; sets flow[key].
+  function picker(id, list, key) {
+    const win = $(id);
     const items = [...win.querySelectorAll(".picker-item")];
     const mark = (idx) => {
       items.forEach((el, j) => el.classList.toggle("active", j === idx));
-      flow.country = items[idx].dataset.v;
+      flow[key] = items[idx].dataset.v;
     };
     const scrollTo = (idx, smooth) => win.scrollTo({
       top: items[idx].offsetTop + PICKER_ITEM / 2 - win.clientHeight / 2, behavior: smooth ? "smooth" : "auto",
     });
-    const start = Math.max(0, COUNTRIES.findIndex(([c]) => c === flow.country));
+    const start = Math.max(0, list.findIndex(([v]) => v === flow[key]));
     mark(start);
     scrollTo(start, false);
     let timer = null;
@@ -378,19 +380,17 @@
     const local = /^[a-z]{2}-[A-Z]{2}$/.test(lang);
     flow.lang = local ? lang.slice(0, 2) : "en";
     if (!flow.country) flow.country = local && COUNTRIES.some(([c]) => c === lang.slice(3)) ? lang.slice(3) : "DE";
-    const items = COUNTRIES.map(([c, n]) => `<div class="picker-item" data-v="${c}">${n}</div>`).join("");
     modal({
       title: flowTitle(),
       sub: "Step 1 of 3 · E-mail",
       body: `<div class="dyson-fan-form"><p class="modal-text">Homewind logs in to your Dyson account. Dyson sends a code to your e-mail address.</p>` +
         field("E-mail address", `id="f-email" type="email" autocomplete="username" maxlength="127" value="${esc(flow.email || "")}"`) +
-        `<div class="hr-modal-label">Country of the account</div><div class="picker-wrapper"><div class="picker-window" id="f-country">` +
-        `<div class="picker-spacer"></div>${items}<div class="picker-spacer"></div></div><div class="picker-highlight"></div></div>` +
+        `<div class="hr-modal-label">Country of the account</div>${pickerHtml("f-country", COUNTRIES)}` +
         `</div>${errBox()}`,
       buttons: [{ label: "Cancel", click: closeModal }, { label: "Request Code", cls: "btn-cta", click: dysonCode }],
       focus: "#f-email",
     });
-    countryPicker();
+    picker("f-country", COUNTRIES, "country");
     showErr(flow.msg);
   }
 

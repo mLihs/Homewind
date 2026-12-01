@@ -2406,7 +2406,6 @@ window.startRebootMonitoring = function (options) {
  * ===============================================================
 */
 (function () {
-  const MAX_FANS = 4;
   const FAN_MAKER_LABEL = { xiaomi: "Xiaomi", dyson: "Dyson" };
 
   // null = firmware without the Dyson driver (Xiaomi only, no fan type); else "none" | "xiaomi" | "dyson"
@@ -2434,30 +2433,14 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Updates the Add Fan button state and styling based on fan count.
-   * Applies btn-cta (0 fans), btn-primary (1-3 fans), or btn-inactive (max fans) styling.
+   * Updates the Setup Fans button styling based on fan count.
+   * Applies btn-cta (0 fans) or btn-primary; it stays usable with all slots full (edit, remove).
    * @private
    */
   function updateAddFanButtonState() {
-    const fanCount = getFanCount();
-    const disabled = fanCount >= MAX_FANS;
-    
-    // Remove all hierarchy classes
     addFanButton.classList.remove("btn-cta", "btn-primary", "btn-inactive");
-    
-    // Apply appropriate class based on fan count
-    if (fanCount === 0) {
-      // No fans added - use CTA style
-      addFanButton.classList.add("btn-cta");
-    } else if (disabled) {
-      // Max fans reached - use inactive style
-      addFanButton.classList.add("btn-inactive");
-    } else {
-      // Fans exist but not max - use primary style
-      addFanButton.classList.add("btn-primary");
-    }
-    
-    addFanButton.disabled = disabled;
+    addFanButton.classList.add(getFanCount() === 0 ? "btn-cta" : "btn-primary");
+    addFanButton.disabled = false;
   }
 
   /**
@@ -2634,7 +2617,7 @@ window.startRebootMonitoring = function (options) {
     const buttons = [{ type: "cancel", label: "Close", className: "btn btn-regular btn-tertiary", closeOnClick: true }];
     // Edit switches at once: this dialog already says what the fan setup does
     const edit = fanSetupAvailable
-      ? `<p class="modal-text-muted-spaced">Edit restarts Homewind into the fan setup. Fans and sensors stay off until you save or cancel.</p>`
+      ? `<p class="modal-text-muted-spaced">Edit restarts Homewind into the fan setup. Fans and sensors stay off until you tap Done.</p>`
       : "";
     if (fanSetupAvailable) {
       buttons.push({
@@ -2658,7 +2641,7 @@ window.startRebootMonitoring = function (options) {
   function setFanType(type) {
     fanType = type;
     const maker = FAN_MAKER_LABEL[type];
-    addFanButton.textContent = maker ? `Add ${maker} Fan` : "Add Fan";
+    addFanButton.textContent = maker ? `Setup ${maker} Fans` : "Setup Fans";
     const makerEl = document.querySelector("#fan-maker");
     if (makerEl) {
       makerEl.textContent = maker || "";
@@ -2688,7 +2671,8 @@ window.startRebootMonitoring = function (options) {
       .catch(retry);
   }
 
-  // Once after Save on the setup page, which leaves the flag: how storing the fans went.
+  // Once after Done on the setup page, which leaves the flag: only a failed write needs telling,
+  // the setup page confirms every stored fan.
   function showFanSetupResult(text) {
     try {
       if (sessionStorage.getItem("hw_fan_setup_saved") !== "1") return;
@@ -2696,21 +2680,8 @@ window.startRebootMonitoring = function (options) {
     } catch (e) {
       return;
     }
-    const m = /^fan_setup_result=(saved|unchanged|failed)$/m.exec(text);
-    if (!m) return;
-    if (m[1] === "failed") {
-      window.showErrorModal("Homewind could not store the fans. Check them and open Fan Setup again.", { title: "Fans Not Saved" });
-      return;
-    }
-    const saved = m[1] === "saved";
-    AppModal.open({
-      title: saved ? "Fans Saved" : "Fan Setup Done",
-      icon: "--icon-checked-filled-svg-data",
-      content: `<div class="modal-content-centered"><p class="modal-text">${saved
-        ? "Homewind stored the fans. Fans and sensors are back on."
-        : "Nothing changed. Fans and sensors are back on."}</p></div>`,
-      buttons: [{ type: "save", label: "OK", className: "btn btn-regular btn-cta", closeOnClick: true }],
-    });
+    if (!/^fan_setup_result=failed$/m.test(text)) return;
+    window.showErrorModal("Homewind could not store the fans. Check them and open Fan Setup again.", { title: "Fans Not Saved" });
   }
 
 
@@ -2737,7 +2708,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: "Fan Manufacturer",
       subline: "One per Homewind",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Which fans do you want to add? To switch later, use Switch Manufacturer in Reset All Settings.</p></div>`,
+      content: `<div class="modal-content-wrapper"><p class="modal-text">Which fans do you want to set up? To switch later, use Reset Fan Setup in Reset All Settings.</p></div>`,
       buttons: [
         { type: "save", label: "Xiaomi", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: choose("xiaomi") },
         { type: "save", label: "Dyson", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: choose("dyson") },
@@ -2753,12 +2724,12 @@ window.startRebootMonitoring = function (options) {
   function confirmFanSetup(params) {
     const maker = FAN_MAKER_LABEL[params.type || fanType];
     AppModal.open({
-      title: "Fan Setup",
+      title: "Switch to Fan Setup",
       subline: maker ? `${maker} fans` : "",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts into the fan setup. Fans and sensors stay off until you save or cancel. The setup opens in this browser.</p></div>`,
+      content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts into the fan setup. Fans and sensors stay off until you tap Done. The setup opens in this browser.</p></div>`,
       buttons: [
         { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "save", label: "Switch to Fan Setup", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
+        { type: "save", label: "Fan Setup", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
       ],
     });
   }
@@ -2840,8 +2811,9 @@ window.startRebootMonitoring = function (options) {
     loadFanType();
     addFanButton.addEventListener("click", (evt) => {
       evt.preventDefault();
-      if (addFanButton.disabled || !fanSetupAvailable) return;
-      openFanSetupEntry({ open: "add" });
+      if (!fanSetupAvailable) return;
+      // Without fans straight to adding one, else the overview of the slots
+      openFanSetupEntry(getFanCount() ? {} : { open: "add" });
     });
 
     fanGrid.addEventListener("click", (evt) => {
@@ -5004,46 +4976,7 @@ if (document.readyState === "loading") {
   const DEVICE_RESTART_API_ENDPOINT = "/api/v1/action/system/restart";
   const FAN_RESET_API_ENDPOINT = "/api/v1/action/fan/reset";
   const MAINTENANCE_STATUS_API_ENDPOINT = "/api/v1/action/system/maintenance/status";
-  const FAN_MAKERS = { xiaomi: "Xiaomi", dyson: "Dyson" };
   let isRestarting = false;
-
-  /** Manufacturer list; the current one is marked and cannot be chosen. @private */
-  function showSwitchManufacturer() {
-    const current = window.fanManager.getFanType();
-    AppModal.open({
-      title: "Switch Manufacturer",
-      icon: "--icon-error-svg-data",
-      subline: `Now: ${FAN_MAKERS[current]}`,
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind controls fans of one manufacturer. Choose the new one:</p></div>`,
-      buttons: [
-        ...Object.keys(FAN_MAKERS).map((type) => (type === current
-          ? { type: "save", label: `${FAN_MAKERS[type]} (current)`, className: "btn btn-regular btn-inactive", closeOnClick: false, onClick: () => false }
-          : { type: "save", label: FAN_MAKERS[type], className: "btn btn-regular btn-primary", closeOnClick: false, onClick: () => { confirmSwitchManufacturer(type); return true; } })),
-        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
-      ],
-      onOpen: () => {
-        const footerEl = document.querySelector(".app-modal-footer");
-        if (!footerEl) return;
-        footerEl.classList.add("app-modal-footer-vertical");
-        footerEl.querySelectorAll(".btn-inactive").forEach((btn) => { btn.disabled = true; });
-      },
-    });
-  }
-
-  function confirmSwitchManufacturer(type) {
-    const old = FAN_MAKERS[window.fanManager.getFanType()];
-    const count = window.fanManager.getFanCount();
-    const lost = count ? `Your ${count} ${old} fan${count === 1 ? "" : "s"} will be deleted.` : `No ${old} fans are stored.`;
-    AppModal.open({
-      title: `Switch to ${FAN_MAKERS[type]}?`,
-      icon: "--icon-error-svg-data",
-      content: `<div class="error-modal"><p class="modal-text-muted">${lost} Homewind switches the fans off and restarts with ${FAN_MAKERS[type]}. Heart rate settings, fan mode, sensors and WiFi stay.</p></div>`,
-      buttons: [
-        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showSwitchManufacturer() },
-        { type: "delete", label: "Switch", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFanReset(type); return true; } },
-      ],
-    });
-  }
 
   /**
    * Shows a confirmation modal with reset options.
@@ -5092,32 +5025,24 @@ if (document.readyState === "loading") {
             return true;
           },
         },
-        // Fan Reset only with the Dyson-capable firmware (system/info has fan_type)
+        // Reset Fan Setup only with the Dyson-capable firmware (system/info has fan_type)
         ...((window.fanManager && window.fanManager.getFanType() !== null) ? [{
           type: "delete",
-          label: "Fan Reset",
+          label: "Reset Fan Setup",
           className: "btn btn-regular btn-danger",
           closeOnClick: false,
           onClick: () => {
             AppModal.open({
-              title: "Fan Reset?",
+              title: "Reset Fan Setup?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">All fans and the fan manufacturer are deleted. Homewind switches the fans off and restarts. Heart rate settings, fan mode, sensors and WiFi stay.</p></div>`,
+              content: `<div class="error-modal"><p class="modal-text-muted">All fans and the fan manufacturer are deleted. Homewind switches the fans off and restarts. Setup Fans then asks for the manufacturer again. Heart rate settings, fan mode, sensors and WiFi stay.</p></div>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
-                { type: "delete", label: "Fan Reset", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFanReset(); return true; } },
+                { type: "delete", label: "Reset Fan Setup", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFanReset(); return true; } },
               ],
             });
             return true;
           },
-        }] : []),
-        ...((window.fanManager && window.fanManager.isFanSetupAvailable() &&
-             FAN_MAKERS[window.fanManager.getFanType()]) ? [{
-          type: "delete",
-          label: "Switch Manufacturer",
-          className: "btn btn-regular btn-danger",
-          closeOnClick: false,
-          onClick: () => { showSwitchManufacturer(); return true; },
         }] : []),
         {
           type: "delete",
@@ -5429,14 +5354,13 @@ if (document.readyState === "loading") {
   }
 
   /**
-   * Fan Reset: switch every fan off (fan/control INACTIVE also powers it off),
+   * Reset Fan Setup: switch every fan off (fan/control INACTIVE also powers it off),
    * then the maintenance job erases fans + fan type and reboots.
-   * @param {string} [type] - new manufacturer; stored instead of clearing the fan type
    * @private
    */
-  function performFanReset(type) {
+  function performFanReset() {
     AppModal.open({
-      title: "Fan Reset...",
+      title: "Resetting Fan Setup...",
       icon: "--icon-spinner-svg-data",
       content: `<div class="modal-content-centered"><p class="modal-text">Switching the fans off and deleting them...</p></div>`,
       buttons: [],
@@ -5447,7 +5371,7 @@ if (document.readyState === "loading") {
     Promise.all(offs)
       .then(() => new Promise((resolve) => setTimeout(resolve, slots.length ? 1500 : 0)))
       .then(() => fetch(FAN_RESET_API_ENDPOINT, {
-        method: "POST", headers: window.HW_POST_HEADERS, body: type ? new URLSearchParams({ type }) : undefined,
+        method: "POST", headers: window.HW_POST_HEADERS,
       }))
       .then((response) => {
         if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
@@ -5463,7 +5387,7 @@ if (document.readyState === "loading") {
                 clearInterval(pollTimer);
                 if (window.FirmwareUpdate && typeof window.FirmwareUpdate.showRestartRequired === "function") {
                   window.FirmwareUpdate.showRestartRequired("The fan reset did not finish. Restart Homewind and check the fans.",
-                                                            "Fan Reset Failed");
+                                                            "Reset Fan Setup Failed");
                 }
               }
             })
@@ -5478,7 +5402,7 @@ if (document.readyState === "loading") {
       .catch((error) => {
         isRestarting = false;
         window.showErrorModal({ message: "The fan reset could not be started.", reason: error.message || "Please try again." },
-                              { title: "Fan Reset Failed", buttonLabel: "Close" });
+                              { title: "Reset Fan Setup Failed", buttonLabel: "Close" });
       });
   }
 

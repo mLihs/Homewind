@@ -36,7 +36,7 @@ That is the whole install. Setup continues on your phone in the browser; later u
 1. Get a supported Xiaomi or Dyson fan and one of the two boards below.
 2. Flash from [homewind.io](https://homewind.io) in Chrome or Edge (see above) — USB in, click Flash, done.
 3. Connect to the `Homewind` Wi-Fi, choose your 2.4 GHz network and follow the setup page.
-4. Click **Add Fan** in the web UI. Homewind restarts into Fan Setup (fans and sensors are off meanwhile) and opens the setup page in the same browser. Sign in there: Xiaomi with the QR code in the Xiaomi Home app, Dyson with the e-mail code and your Dyson account password. Pick your fans from the list and save; Homewind restarts and drives them. A token copied from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) can be entered by hand on the setup page instead. Tap a fan in the web UI to see it or to change it in Fan Setup.
+4. Click **Setup Fans** in the web UI. Homewind restarts into Fan Setup (fans and sensors are off meanwhile) and opens the setup page in the same browser. Sign in there: Xiaomi with the QR code in the Xiaomi Home app, Dyson with the e-mail code and your Dyson account password. Pick your fans from the list; each one is stored once Homewind has connected to it. Tap Done; Homewind restarts and drives them. A token copied from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) can be entered by hand on the setup page instead. Tap a fan in the web UI to see it or to change it in Fan Setup.
 5. Optional: add your Bluetooth sensors in the **BLE** section; for Hybrid, set FTP and cool-down under fan mode.
 
 Full guide: [homewind.io/setup](https://homewind.io/setup/) · German: [homewind.io/de/anleitung](https://homewind.io/de/anleitung/)
@@ -61,7 +61,7 @@ Housing and stand: free 3D-print files on [MakerWorld](https://makerworld.com/en
 
 Dyson: tested with the Dyson Purifier Cool TP09. Other Dyson fans with local Wi-Fi control appear in the list at login; Homewind marks those it has not tested.
 
-One manufacturer per Homewind, up to 4 fans at once. To switch, use **Switch Manufacturer** under Reset All Settings (deletes the stored fans). Your fan is missing? [Open an issue](../../issues) with the model name.
+One manufacturer per Homewind, up to 4 fans at once. To switch, use **Reset Fan Setup** under Reset All Settings (deletes the stored fans); Setup Fans then asks for the manufacturer. Your fan is missing? [Open an issue](../../issues) with the model name.
 
 ### Sensors
 
