@@ -72,8 +72,9 @@ Total: 12 bytes
 - `connected`: Connection status (0 = disconnected, 1 = connected)
 - `control_active`: Control active status (0 = inactive, 1 = active)
 - `recovery`: Recovery UI state (0 = normal, 1 = recovering, 2 = exhausted, 3 = credential rejected)
+- After all entries: `[name:32]` per fan, in the same order: the name from `fan_names` (Mi Home or Dyson app name, else the model), UTF-8, null-padded, empty when none. Decoders that stop after `count` entries ignore it (like the `status` bytes of `SENSORS_SNAPSHOT`).
 
-**Note:** Fixed-size encoding prevents heap fragmentation from variable WebSocket allocations. Each fan entry is exactly 35 bytes, so frame size is predictable: 1 + count×35 bytes (max 141 bytes for 4 fans).
+**Note:** Fixed-size encoding prevents heap fragmentation from variable WebSocket allocations. Each fan entry is exactly 35 bytes, so frame size is predictable: 1 + count×67 bytes with the names (max 269 bytes for 4 fans).
 
 #### HEART_RATE_SETTINGS (0x0B) - Heart Rate Min/Max Settings
 

@@ -533,17 +533,31 @@
     margin-top: var(--spc-md);
   }
 
+  /* The switch keeps its size; long text is cut per line */
+  .fan-meta .switch {
+    flex-shrink: 0;
+  }
+
+  .fan-meta > div {
+    min-width: 0;
+  }
+
   .fan-name {
     font-size: var(--font-size-body-medium);
     font-weight: var(--font-weight-bold);
     line-height: var(--spc-lg);
     color: var(--text-main);
-    max-width: 6ch;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .fan-token {
     font-size: var(--font-size-body-small);
     color: var(--text-muted);
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .fan-token.is-rejected {

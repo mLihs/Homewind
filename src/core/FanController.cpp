@@ -146,6 +146,7 @@ bool FanController::begin() {
     HW_DEBUG_PRINTLN("[Fans] No fans in NVS");
     _fanCount = 0;
   }
+  loadNames();
   FanBus::setHandshakeTtl(_handshakeTtlS);
   FanBus::clear();
   syncEnabledToLibrary();
@@ -805,6 +806,28 @@ uint8_t FanController::readStoredFans(StoredFan* out) {
     strlcpy(f.did, e->did, sizeof(f.did));
   }
   return type;
+}
+
+void FanController::loadNames() {
+  hw::FanNamesData n;
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, true)) return;
+  const bool ok = prefs.getBytesLength(NVS_KEY_NAMES) == sizeof(n) &&
+                  prefs.getBytes(NVS_KEY_NAMES, &n, sizeof(n)) == sizeof(n) &&
+                  hw::fanNamesValid(reinterpret_cast<const uint8_t*>(&n), sizeof(n));
+  prefs.end();
+  if (!ok) return;
+  for (uint8_t i = 0; i < MAX_FANS; ++i) {
+    strlcpy(_nameKeys[i], n.fans[i].key, sizeof(_nameKeys[i]));
+    strlcpy(_names[i], n.fans[i].name, sizeof(_names[i]));
+  }
+}
+
+const char* FanController::fanName(uint8_t index) const {
+  if (index >= MAX_FANS || !_fans[index].used || !_names[index][0]) return "";
+  char key[hw::kFanKeyMax];
+  hw::fanNamesKey(key, _fans[index].token, _type != FanDriverType::Dyson);
+  return key[0] && strcasecmp(key, _nameKeys[index]) == 0 ? _names[index] : "";
 }
 
 #if HW_ENABLE_FAN_SETUP

@@ -15,6 +15,7 @@
 
 #include <Preferences.h>
 #include "FanBus.h"
+#include "FanNamesBlob.h"
 #if HW_ENABLE_FAN_DYSON
 #include "DysonFanBlob.h"
 #endif
@@ -145,6 +146,8 @@ public:
   bool isUsed(uint8_t index) const { return index < MAX_FANS && _fans[index].used; }
   bool getFanConfig(uint8_t index, FanConfig& config) const;
   bool getFanConfigByToken(const String& token, FanConfig& config) const;
+  /** Name from fan_names (Mi Home / Dyson app, else model) while slot index holds that fan, else "". */
+  const char* fanName(uint8_t index) const;
   /** Used library slots as neutral views (no SmartMiFanInfo leak). */
   size_t getDiscoveredFans(FanSlotView* fans, size_t cap) const;
 
@@ -239,6 +242,8 @@ private:
 
   FanConfig _fans[MAX_FANS];
   uint8_t _fanCount;
+  char _nameKeys[MAX_FANS][hw::kFanKeyMax] = {};  // fan_names entry per slot, read once at boot
+  char _names[MAX_FANS][hw::kFanNameMax] = {};
 
   bool _discoveryIsRecovery;
   int _discoveryRecoveryNvsIndex;
@@ -295,6 +300,7 @@ private:
   FanDriverType resolveFanType();
   bool loadFansFromNVS();
   bool saveFansToNVS();
+  void loadNames();
 #if HW_ENABLE_FAN_DYSON
   bool readDysonBlob(hw::DysonFanNvsData& data) const;
   bool loadDysonFromNVS();

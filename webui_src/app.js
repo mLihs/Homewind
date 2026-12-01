@@ -401,7 +401,7 @@
   // FANS_SNAPSHOT entry -> fan card view
   function fanViewOf(f) {
     const participationState = (!f.connected) ? "ERROR" : (f.controlActive ? "ACTIVE" : "INACTIVE");
-    return { slot: f.slot, ip: f.ip, label: f.label, participationState, recovery: f.recovery || 0 };
+    return { slot: f.slot, ip: f.ip, label: f.label, name: f.name || "", participationState, recovery: f.recovery || 0 };
   }
 
   function applyFansSnapshot(list) {
@@ -642,7 +642,16 @@
           const connected = u8[off] !== 0; off += 1;
           const controlActive = u8[off] !== 0; off += 1;
           const recovery = u8[off] | 0; off += 1;
-          list.push({ slot, ip, label, connected, controlActive, recovery });
+          list.push({ slot, ip, label, connected, controlActive, recovery, name: "" });
+        }
+        // After all entries: [name:32] per fan (fan_names; missing on older firmware)
+        if (off + list.length * 32 <= u8.length) {
+          list.forEach((f) => {
+            const b = u8.subarray(off, off + 32);
+            const nul = b.indexOf(0);
+            try { f.name = td.decode(nul >= 0 ? b.subarray(0, nul) : b); } catch (e) { f.name = ""; }
+            off += 32;
+          });
         }
         applyFansSnapshot(list);
         return;
@@ -2501,7 +2510,7 @@ window.startRebootMonitoring = function (options) {
     if (tokenEl) {
       const rejected = (recovery | 0) === 3;
       tokenEl.textContent = rejected
-        ? (fanType === "dyson" ? "Password rejected · tap the fan" : "Token rejected · tap the fan")
+        ? (fanType === "dyson" ? "Password rejected\ntap the fan" : "Token rejected\ntap the fan")
         : tokenEl.dataset.label;
       tokenEl.classList.toggle("is-rejected", rejected);
     }
@@ -2557,9 +2566,11 @@ window.startRebootMonitoring = function (options) {
   function setCardInfo(card, fan) {
     card.dataset.label = fan.label || "";
     card.dataset.ip = fanIp(fan);
+    const nameEl = card.querySelector(".fan-name");
+    if (nameEl) nameEl.textContent = fan.name || `Fan ${Number(fan.slot) + 1}`;
     const tokenEl = card.querySelector(".fan-token");
     if (tokenEl) {
-      tokenEl.dataset.label = [card.dataset.label, card.dataset.ip].filter(Boolean).join(" · ");
+      tokenEl.dataset.label = [card.dataset.label, card.dataset.ip].filter(Boolean).join("\n");
       tokenEl.textContent = tokenEl.dataset.label;
       tokenEl.classList.remove("is-rejected");
     }
@@ -2592,7 +2603,7 @@ window.startRebootMonitoring = function (options) {
           <span class="slider round"></span>
         </label>
         <div>
-          <div class="fan-name">Fan ${slot + 1}</div>
+          <div class="fan-name"></div>
           <div class="fan-token"></div>
         </div>
       </div>
@@ -2621,16 +2632,20 @@ window.startRebootMonitoring = function (options) {
       ? `<p class="modal-text">The fan rejected the ${dyson ? "password" : "token"}. Use Edit to enter it again.</p>`
       : "";
     const buttons = [{ type: "cancel", label: "Close", className: "btn btn-regular btn-tertiary", closeOnClick: true }];
+    // Edit switches at once: this dialog already says what the fan setup does
+    const edit = fanSetupAvailable
+      ? `<p class="modal-text-muted-spaced">Edit restarts Homewind into the fan setup. Fans and sensors stay off until you save or cancel.</p>`
+      : "";
     if (fanSetupAvailable) {
       buttons.push({
         type: "save", label: "Edit", className: "btn btn-regular btn-cta", closeOnClick: false,
-        onClick: () => { openFanSetupEntry({ fan: card.dataset.slot }); return true; },
+        onClick: () => { startFanSetup({ fan: card.dataset.slot }); return true; },
       });
     }
     AppModal.open({
       title: nameEl ? nameEl.textContent : "Fan",
-      subline: FAN_MAKER_LABEL[fanType] || "",
-      content: `<div class="modal-content-wrapper">${note}${rows.map((r) => `<p class="modal-text">${r}</p>`).join("")}</div>`,
+      subline: [FAN_MAKER_LABEL[fanType], `Slot ${Number(card.dataset.slot) + 1}`].filter(Boolean).join(" · "),
+      content: `<div class="modal-content-wrapper">${note}${rows.map((r) => `<p class="modal-text">${r}</p>`).join("")}${edit}</div>`,
       buttons,
     });
   }
@@ -2743,14 +2758,14 @@ window.startRebootMonitoring = function (options) {
       content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts into the fan setup. Fans and sensors stay off until you save or cancel. The setup opens in this browser.</p></div>`,
       buttons: [
         { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "save", label: "Restart", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
+        { type: "save", label: "Switch to Fan Setup", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
       ],
     });
   }
 
   async function startFanSetup(params) {
     AppModal.open({
-      title: "Starting Fan Setup...",
+      title: "Switching to Fan Setup...",
       icon: "--icon-spinner-svg-data",
       content: `<div class="modal-content-centered"><p class="modal-text">Homewind switches the fans off and restarts. The fan setup opens automatically.</p></div>`,
       buttons: [],

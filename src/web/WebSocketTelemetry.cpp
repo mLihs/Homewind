@@ -18,6 +18,7 @@
  * FANS_SNAPSHOT (0x07) - Snapshot:
  *   [count:uint8][fan1...fanN]
  *   Fan entry (35 B): [slot:1][ip:4][label:27][connected:1][control_active:1][recovery:1]
+ *   After all entries: [name:32] per fan (fan_names, null-padded)
  * 
  * SENSOR_CONN_STATE (0x03) - Delta:
  *   [name_len:uint8][name:bytes][connected:uint8]
@@ -802,7 +803,7 @@ size_t WebSocketTelemetry::buildSensorsSnapshot(uint8_t* buffer, size_t bufferSi
 }
 
 size_t WebSocketTelemetry::buildFansSnapshot(uint8_t* buffer, size_t bufferSize) {
-  // Format: [count:uint8][fan1:35][fan2:35][fan3:35][fan4:35]
+  // Format: [count:uint8][fan1:35]...[fanN:35][name1:32]...[nameN:32]
   // Fan entry (35 bytes): [slot:1][ip:4][label:27][connected:1][control_active:1][recovery:1]
   // label: Xiaomi model or Dyson serial; the Xiaomi token never leaves the device
   // recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action)
@@ -890,6 +891,16 @@ size_t WebSocketTelemetry::buildFansSnapshot(uint8_t* buffer, size_t bufferSize)
 
     // Write recovery status (1 byte)
     buffer[offset++] = recovery;
+  }
+
+  // After all entries: [name:32] per fan (UTF-8, null-padded); decoders that stop after the entries ignore it
+  if (offset + configuredCount * 32 <= bufferSize) {
+    for (uint8_t n = 0; n < configuredCount; n++) {
+      memset(buffer + offset, 0, 32);
+      const char* name = g_fanController->fanName(places[n]);
+      memcpy(buffer + offset, name, strnlen(name, 32));
+      offset += 32;
+    }
   }
   
   return offset;

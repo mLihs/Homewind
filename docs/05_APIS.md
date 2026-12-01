@@ -914,7 +914,7 @@ const connected = frame[13];
 [control_active:uint8]    // Control active status (0=inactive, 1=active)
 [recovery:uint8]          // 0=normal, 1=recovering, 2=exhausted, 3=credential rejected
 ```
-The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and label).
+The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and label). After all entries follows `[name:32]` per fan in the same order (name from `fan_names`, UTF-8, null-padded, empty when none); decoders that stop after the entries ignore it.
 
 **Fan State Interpretation**:
 
