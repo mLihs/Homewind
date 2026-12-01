@@ -17,15 +17,15 @@
     ["tw", "Taiwan"], ["cn", "Mainland China"],
   ];
   const ERRORS = {
-    bad_input: "Check the values.",
+    bad_input: "Some values are invalid. Check the fields and try again.",
     unsupported: "Homewind does not support this fan.",
     list_changed: "The list has changed. Select the fan again.",
     full: "All 4 slots are in use. Remove a fan first.",
     in_other_slot: "This fan is already in another slot.",
     busy: "Homewind is still busy with the last step.",
     not_ready: "Homewind is not ready for this step yet. Try again in a moment.",
-    network: "No connection to Homewind.",
-    ending: "The fan setup is ending already.",
+    network: "Homewind is not reachable. Check your Wi-Fi and try again.",
+    ending: "Fan Setup is already ending.",
     checking: "Homewind is checking a fan. Try again in a moment.",
     secret_required: "A new IP address needs the MQTT password again.",
     no_session: "This browser has no fan setup session. Use the browser that started the setup.",
@@ -37,8 +37,8 @@
     : ({ ok: "Connected", unreachable: "Not reachable", no_ip: "No IP found",
       rejected: type() === "dyson" ? "Password rejected" : "Token rejected" })[s.check] || "";
   const CHECK_HINT = {
-    rejected: "The fan does not accept this key. Replace the fan or change the key with Edit Manually.",
-    unreachable: "Is the fan switched on and the IP right? You can still save it.",
+    get rejected() { return `Enter the ${type() === "dyson" ? "password" : "token"} again with Edit Manually.`; },
+    unreachable: "Check that the fan is on and the IP address is correct. You can still save it.",
     no_ip: "Homewind found no IP for this fan. Enter it with Edit Manually, or save: Homewind looks again after the restart.",
   };
   // Dyson markets; the Dyson login needs the country of the account
@@ -165,7 +165,7 @@
     // Fans fill the slots in order, so the WebUI's "Fan N" is always slot N
     const nextFree = d.slots.findIndex((s) => s.status === "free" || s.status === "removed");
     $("slots").innerHTML = d.slots.map((s, k) => {
-      let name = `Slot ${k + 1}: free`;
+      let name = `Slot ${k + 1} · Empty`;
       let status = "";
       let btn = k === nextFree
         ? `<button class="btn btn-small btn-cta" type="button" data-add="${k}">Add</button>`
@@ -180,8 +180,8 @@
         `<div class="sensor-name">${name}</div>${status ? `<div class="sensor-status">${status}</div>` : ""}</div></div>${btn}</div>`;
     }).join("");
     const notes = [];
-    if (d.slots.some(checking)) notes.push("Homewind connects to the new fan once before it stores it.");
-    if (S.idle_left_s < 120) notes.push(`Without activity the setup ends in ${S.idle_left_s} s.`);
+    if (d.slots.some(checking)) notes.push("Homewind checks each new fan before saving it.");
+    if (S.idle_left_s < 120) notes.push(`Fan Setup ends in ${S.idle_left_s} s without activity.`);
     $("note").textContent = notes.join(" ");
   }
 
@@ -209,10 +209,10 @@
     if (s.check === "unreachable" || s.check === "no_ip") {
       if (pending(s)) buttons.push({ label: "Save Anyway", cls: "btn-cta", click: () => slotCall("/setup/draft/accept", k) });
     }
-    buttons.push({ label: "Replace", cls: "btn-primary", click: () => startFlow(k) });
+    buttons.push({ label: "Replace Fan", cls: "btn-primary", click: () => startFlow(k) });
     buttons.push({ label: "Edit Manually", cls: "btn-secondary", click: () => go("manual") });
     if (pending(s)) buttons.push({ label: "Discard Change", cls: "btn-secondary", click: () => slotCall("/setup/draft/undo", k) });
-    buttons.push({ label: "Remove", cls: "btn-danger", click: () => confirmRemove(k) });
+    buttons.push({ label: "Remove Fan", cls: "btn-danger", click: () => confirmRemove(k) });
     buttons.push({ label: "Close", click: closeModal });
     modal({
       title: fanTitle(f),
@@ -227,8 +227,8 @@
     const s = S.draft.slots[k];
     modal({
       title: "Remove Fan?",
-      body: `<div class="modal-content-wrapper"><p class="modal-text">${esc(fanTitle(s))} is removed from slot ${k + 1} and Homewind stores this at once.</p></div>`,
-      buttons: [{ label: "Back", click: () => openSlot(k) }, { label: "Remove", cls: "btn-danger", click: () => slotCall("/setup/draft/remove", k) }],
+      body: `<div class="modal-content-wrapper"><p class="modal-text">Homewind removes ${esc(fanTitle(s))} from slot ${k + 1} right away.</p></div>${errBox()}`,
+      buttons: [{ label: "Cancel", click: () => openSlot(k) }, { label: "Remove Fan", cls: "btn-danger", click: () => slotCall("/setup/draft/remove", k) }],
     });
   }
 
@@ -382,10 +382,10 @@
     if (!flow.country) flow.country = local && COUNTRIES.some(([c]) => c === lang.slice(3)) ? lang.slice(3) : "DE";
     modal({
       title: flowTitle(),
-      sub: "Step 1 of 3 · E-mail",
-      body: `<div class="dyson-fan-form"><p class="modal-text">Homewind logs in to your Dyson account. Dyson sends a code to your e-mail address.</p>` +
-        field("E-mail address", `id="f-email" type="email" autocomplete="username" maxlength="127" value="${esc(flow.email || "")}"`) +
-        `<div class="hr-modal-label">Country of the account</div>${pickerHtml("f-country", COUNTRIES)}` +
+      sub: "Step 1 of 3 · Email",
+      body: `<div class="dyson-fan-form"><p class="modal-text">Homewind logs in to your Dyson account. Dyson sends a code to your email.</p>` +
+        field("Email address", `id="f-email" type="email" autocomplete="username" maxlength="127" value="${esc(flow.email || "")}"`) +
+        `<div class="hr-modal-label">Account country</div>${pickerHtml("f-country", COUNTRIES)}` +
         `</div>${errBox()}`,
       buttons: [{ label: "Cancel", click: closeModal }, { label: "Request Code", cls: "btn-cta", click: dysonCode }],
       focus: "#f-email",
@@ -396,7 +396,7 @@
 
   function dysonCode() {
     flow.email = $("f-email").value.trim();
-    if (!flow.email.includes("@")) return showErr("Enter your e-mail address.");
+    if (!flow.email.includes("@")) return showErr("Enter an email address.");
     command("/setup/dyson/code", { email: flow.email, country: flow.country, culture: `${flow.lang}-${flow.country}` }, "code");
   }
 
@@ -404,10 +404,10 @@
     modal({
       title: flowTitle(),
       sub: "Step 2 of 3 · Log in",
-      body: `<div class="dyson-fan-form"><p class="modal-text">Dyson sent a code to ${esc(flow.email || "your e-mail address")}. Enter it with your Dyson password.</p>` +
-        field("Code from the e-mail", `id="f-code" inputmode="numeric" autocomplete="one-time-code" maxlength="15"`) +
+      body: `<div class="dyson-fan-form"><p class="modal-text">Dyson sent a code to ${esc(flow.email || "your email address")}. Enter it with your Dyson password.</p>` +
+        field("Code from the email", `id="f-code" inputmode="numeric" autocomplete="one-time-code" maxlength="15"`) +
         field("Dyson password", `id="f-pw" type="password" autocomplete="current-password" maxlength="127"`) +
-        `<p class="modal-text-muted">Homewind uses the password once for this login and does not store it.</p></div>${errBox()}`,
+        `<p class="modal-text-muted">Homewind uses the password once to log in and does not save it.</p></div>${errBox()}`,
       buttons: [{ label: "Back", click: () => go("email") }, { label: "Log In", cls: "btn-cta", click: dysonVerify }],
       focus: "#f-code",
     });
@@ -429,7 +429,7 @@
       if (flow.cmd === "region") return "Searching";
       return t === "xiaomi_qr" ? "Step 2 of 3 · Log in" : "Step 3 of 3 · Fans";
     }
-    return flow.cmd === "code" ? "Step 1 of 3 · E-mail" : "Step 2 of 3 · Log in";
+    return flow.cmd === "code" ? "Step 1 of 3 · Email" : "Step 2 of 3 · Log in";
   }
 
   function drawRun() {
@@ -459,11 +459,11 @@
         sub,
         body: `<div class="discover-modal"><div class="discover-icon"></div><p class="modal-text" id="run-msg"></p>` +
           `<p class="modal-text-muted" id="run-found"></p></div>`,
-        buttons: [{ label: flow.cmd === "region" || L().task === "xiaomi_scan" ? "Stop" : "Cancel", click: stopLogin }],
+        buttons: [{ label: flow.cmd === "region" || L().task === "xiaomi_scan" ? "Stop Search" : "Cancel", click: stopLogin }],
         onClose: stopLogin,
       });
     }
-    $("run-msg").textContent = l.msg || "Please wait…";
+    $("run-msg").textContent = l.msg || "Working…";
     const found = flow.kind === "xiaomi" ? (l.xiaomi || []).length : 0;
     $("run-found").textContent = found ? `${found} ${found === 1 ? "fan" : "fans"} found so far` : "";
   }
@@ -494,7 +494,7 @@
     }).join("");
     const xiaomi = flow.kind === "xiaomi";
     const empty = shown.length ? "" : `<p class="modal-text-muted">${items.length
-      ? "All fans of this account are in Homewind already." : xiaomi
+      ? "All fans from this account are already added." : xiaomi
       ? "No fans found. Try another region." : "No fans in this Dyson account."}</p>`;
     const scroll = mBody.scrollTop;
     modal({
@@ -502,7 +502,7 @@
       sub: single ? `Select the fan for slot ${flow.slot + 1}` : "Select the fans for Homewind",
       body: `${flow.msg ? `<p class="modal-text-muted">${esc(flow.msg)}</p>` : ""}` +
         `<div class="select-sensor"><div class="sensor-list" id="f-list">${rows}</div></div>${empty}${errBox()}` +
-        `<button type="button" class="setup-link" id="f-manual">Enter manually</button>`,
+        `<button type="button" class="setup-link" id="f-manual">Enter Manually</button>`,
       buttons: [
         { label: xiaomi ? "Search Region" : "Log In Again", click: () => go(xiaomi ? "region" : "email") },
         { label: single ? "Use" : "Add", cls: "btn-cta", disabled: !flow.sel.size, click: addSelected },
@@ -574,8 +574,8 @@
       return modal({
         title: several ? "Fans Saved" : "Fan Saved",
         icon: "--icon-checked-filled-svg-data",
-        body: `<div class="modal-content-centered"><p class="modal-text">${esc(added.map(({ s }) => fanTitle(s)).join(", "))} connected and stored.</p></div>`,
-        buttons: [{ label: "OK", cls: "btn-cta", click: closeModal }],
+        body: `<div class="modal-content-centered"><p class="modal-text">${esc(added.map(({ s }) => fanTitle(s)).join(", "))} saved.</p></div>`,
+        buttons: [{ label: "Close", cls: "btn-cta", click: closeModal }],
       });
     }
     const sig = running ? "running" : added.map(({ s }) => s.check).join();
@@ -583,10 +583,10 @@
     flow.sig = sig;
     if (running) {
       return modal({
-        title: "Connecting…",
+        title: several ? "Checking Fans…" : "Checking Fan…",
         icon: "--icon-spinner-svg-data",
-        body: `<div class="modal-content-centered"><p class="modal-text">Homewind connects to the ${several ? "fans" : "fan"} once ` +
-          `to check the ${type() === "dyson" ? "password" : "token"}, then stores ${several ? "them" : "it"}.</p></div>`,
+        body: `<div class="modal-content-centered"><p class="modal-text">Homewind checks the ${type() === "dyson" ? "password" : "token"}, ` +
+          `then saves the ${several ? "fans" : "fan"}.</p></div>`,
         buttons: [{ label: "Continue in Background", click: closeModal }],
       });
     }
@@ -602,7 +602,7 @@
     if (rejected) buttons.push({ label: "Edit Manually", cls: "btn-cta", click: () => { openSlot(rejected.k); go("manual"); } });
     else buttons.push({ label: "Save Anyway", cls: "btn-cta", click: () => each("/setup/draft/accept", failed) });
     modal({
-      title: rejected ? "Key Rejected" : `${several ? "Fans" : "Fan"} Not Reached`,
+      title: rejected ? (type() === "dyson" ? "Password Rejected" : "Token Rejected") : `${several ? "Fans" : "Fan"} Not Reachable`,
       icon: "--icon-error-svg-data",
       body: `<div class="modal-content-wrapper">${lines.join("")}</div>`,
       buttons,
@@ -628,7 +628,7 @@
       body: `<div class="dyson-fan-form">${body}</div>${errBox()}`,
       buttons: [
         { label: flow.fromList ? "Back" : "Cancel", click: () => flow.fromList ? go("list") : closeModal() },
-        { label: "Apply", cls: "btn-cta", click: applyManual },
+        { label: "Save", cls: "btn-cta", click: applyManual },
       ],
     });
   }
@@ -657,8 +657,8 @@
       title: "Not Saved Yet",
       body: `<div class="modal-content-wrapper">${open.map(({ s, k }) =>
         `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s) || "not saved"}.`)}</p>`).join("")}` +
-        `<p class="modal-text">Done ends the fan setup without ${open.length > 1 ? "these fans" : "this fan"}.</p></div>`,
-      buttons: [{ label: "Back", click: closeModal }, { label: "Done Anyway", cls: "btn-cta", click: finishSetup }],
+        `<p class="modal-text">Fan Setup ends without ${open.length > 1 ? "these fans" : "this fan"}.</p></div>`,
+      buttons: [{ label: "Back", click: closeModal }, { label: "End Fan Setup", cls: "btn-cta", click: finishSetup }],
     });
   };
 
@@ -666,16 +666,16 @@
     ended = true;
     flow = null;
     modal({
-      title: "Restarting…",
+      title: "Restarting Homewind…",
       icon: "--icon-spinner-svg-data",
-      body: `<div class="modal-content-centered"><p class="modal-text">${text} The page will reload automatically.</p></div>`,
+      body: `<div class="modal-content-centered"><p class="modal-text">${text} This page reloads automatically.</p></div>`,
       noClose: true,
     });
   }
 
   async function finishSetup() {
     try { sessionStorage.setItem("hw_fan_setup_saved", "1"); } catch (e) { /* no result dialog then */ }
-    restarting("Homewind restarts into normal mode. Fans and sensors come back on.");
+    restarting("Homewind restarts. Fans and sensors turn back on.");
     const r = await post("/setup/done");
     if (r.ok) {
       setTimeout(back, 8000);
@@ -683,7 +683,7 @@
     }
     ended = false;
     modal({
-      title: "Not Ended",
+      title: "Fan Setup Not Ended",
       icon: "--icon-error-svg-data",
       body: `<div class="error-modal"><p class="modal-text-muted">${esc(errorText(r))}</p></div>`,
       buttons: [{ label: "Close", click: closeModal }],
@@ -710,8 +710,13 @@
 
   function otherDevice() {
     ended = true;
-    $("sub").textContent = "This page has no access to the running fan setup: it was started on another device, or the page was reloaded during the start. Done ends it.";
-    $("slots").textContent = "";
+    $("sub").textContent = "Fans and sensors are off until the setup ends.";
+    $("slots").innerHTML = `<div class="setup-elsewhere"><div class="setup-elsewhere-icon"></div>` +
+      `<div class="setup-elsewhere-title">Running on Another Device</div>` +
+      `<p class="modal-text">The fan setup was started on another device, or this page was reloaded while it started.</p>` +
+      `<p class="modal-text-muted">Continue there, or end it here.</p></div>`;
+    $("note").textContent = "";
+    $("btn-done").textContent = "End Fan Setup";
   }
 
   // WebUI entry: the state reports once what to open ("add" or a slot).
@@ -735,7 +740,7 @@
     if (r && r.status === 403) return otherDevice();
     if (!r || !r.ok) {
       if (++failures >= 3) {
-        restarting("The fan setup has ended.");
+        restarting("Fan Setup has ended.");
         back(true);
       }
       return;
@@ -747,9 +752,9 @@
       failShown = true;
       flow = null;
       modal({
-        title: "Not Saved",
+        title: "Fans Not Saved",
         icon: "--icon-error-svg-data",
-        body: `<div class="error-modal"><p class="modal-text-muted">Homewind could not store the fans. Press Done and open Fan Setup again.</p></div>`,
+        body: `<div class="error-modal"><p class="modal-text-muted">Homewind cannot save more changes. Tap Done, then open Fan Setup again.</p></div>`,
         buttons: [{ label: "Close", click: closeModal }],
       });
     }

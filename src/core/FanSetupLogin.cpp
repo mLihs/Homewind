@@ -143,13 +143,13 @@ uint32_t secondsSince(uint32_t t0) {
 void runDysonCode() {
   if (!s_dyson) s_dyson = create<DysonSession>();
   if (!s_dyson) {
-    setMsg("dyson_code", true, "Out of memory");
+    setMsg("dyson_code", true, "Homewind is out of memory. Tap Done, then open Fan Setup again.");
     return;
   }
   s_dyson->stopRequested = cancelled;
   copyText(s_dyson->country, sizeof(s_dyson->country), s_work->country);
   copyText(s_dyson->culture, sizeof(s_dyson->culture), s_work->culture);
-  setMsg("dyson_code", false, "Requesting code...");
+  setMsg("dyson_code", false, "Requesting code…");
   Fixed<192> err;
   const uint32_t t0 = millis();
   const int status = s_dyson->requestCode(s_work->email, err);
@@ -164,10 +164,11 @@ void runDysonCode() {
     }
   }
   if (status == 200) {
-    setMsg("dyson_code", false, "Code sent by e-mail (%lu s). Enter the code and your Dyson password.",
+    setMsg("dyson_code", false, "Code sent by email (%lu s). Enter the code and your Dyson password.",
            static_cast<unsigned long>(secondsSince(t0)));
   } else {
-    setMsg("dyson_code", true, "%s%s", err.c_str(), status == 429 ? ". Try again in 30 minutes." : "");
+    if (status == 429) setMsg("dyson_code", true, "Too many attempts. Try again in 30 minutes.");
+    else setMsg("dyson_code", true, "%s", err.c_str());
   }
 }
 
@@ -178,7 +179,7 @@ void runDysonVerify() {
     setMsg("dyson_login", true, "Request a code first");
     return;
   }
-  setMsg("dyson_login", false, "Logging in...");
+  setMsg("dyson_login", false, "Logging in…");
   Fixed<192> err;
   const uint32_t t0 = millis();
   int status = s_dyson->verify(s_work->email, s_work->code, s_work->password, err);
@@ -188,7 +189,7 @@ void runDysonVerify() {
     setMsg("dyson_login", true, "%s", err.c_str());
     return;
   }
-  setMsg("dyson_login", false, "Getting the device list...");
+  setMsg("dyson_login", false, "Getting the device list…");
   {
     Lock l;
     s_work->dysonShown = 0;
@@ -196,7 +197,7 @@ void runDysonVerify() {
   }
   if (s_cancel) {
     destroy(s_dyson);
-    setMsg("dyson_login", true, "Cancelled");
+    setMsg("dyson_login", true, "Login cancelled.");
     return;
   }
   status = s_dyson->manifest(s_work->dyson, err);
@@ -225,14 +226,14 @@ void runDysonVerify() {
   }
 }
 
-void scanXiaomi(const char* region, uint32_t t0) {
+void scanXiaomi(const char* region) {
   const bool all = strcmp(region, "auto") == 0;
   const int total = all ? 8 : 1;
   Fixed<192> notes;
   int seen = 0, refused = 0, network = 0;
   for (int k = 0; k < total && !s_cancel; k++) {
     const char* server = all ? kXiaomiServers[k] : region;
-    setMsg("xiaomi_scan", false, "Region %s (%d/%d)...", server, k + 1, total);
+    setMsg("xiaomi_scan", false, "Searching region %d of %d…", k + 1, total);
     Fixed<192> regionErr;
     const XiaomiSession::RegionResult rr = s_xiaomi->fansOnServer(server, s_work->xiaomi, seen, regionErr);
     if (rr == XiaomiSession::REGION_REFUSED) refused++;
@@ -252,19 +253,19 @@ void scanXiaomi(const char* region, uint32_t t0) {
   if (refused == total) {
     destroy(s_xiaomi);
     s_xiaomiLoggedIn = false;
-    setMsg("xiaomi_scan", true, all ? "Xiaomi refused the login in all regions" : "Xiaomi refused the login");
+    setMsg("xiaomi_scan", true, all ? "Xiaomi rejected the login in all regions. Try again." : "Xiaomi rejected the login. Try again.");
     return;
   }
   if (network == total) {
-    setMsg("xiaomi_scan", true, "No connection to Xiaomi");
+    setMsg("xiaomi_scan", true, "Xiaomi is not reachable. Check the internet connection.");
     return;
   }
   Fixed<256> summary;
-  summary.add("Found ").addUInt(count).add(" fans among ").addUInt(static_cast<unsigned>(seen)).add(" devices in ");
-  summary.addUInt(secondsSince(t0)).add(" s");
-  if (s_cancel) summary.add(" (cancelled)");
-  if (count == 0 && !all) summary.add(". Nothing found in region ").add(region).add(", choose another region.");
+  summary.add("Found ").addUInt(count).add(count == 1 ? " fan (" : " fans (").addUInt(static_cast<unsigned>(seen)).add(" devices checked)");
+  if (s_cancel) summary.add(". Search cancelled");
+  if (count == 0 && !all) summary.add(". Nothing found in region ").add(region).add(", choose another region");
   if (!notes.empty()) summary.add(". ").add(notes);
+  summary.add(".");
   setMsg("xiaomi_scan", false, "%s", summary.c_str());
 }
 
@@ -272,7 +273,7 @@ void runXiaomiStart() {
   destroy(s_xiaomi);
   s_xiaomiLoggedIn = false;
   if (!timeOk()) {
-    setMsg("xiaomi_qr", true, "Clock not set yet (SNTP). Xiaomi rejects the login without it.");
+    setMsg("xiaomi_qr", true, "Homewind's clock is not set yet. Try again in a moment.");
     return;
   }
   s_xiaomi = create<XiaomiSession>();
@@ -280,13 +281,12 @@ void runXiaomiStart() {
   if (!s_xiaomi || !qr) {
     destroy(s_xiaomi);
     destroy(qr);
-    setMsg("xiaomi_qr", true, "Out of memory");
+    setMsg("xiaomi_qr", true, "Homewind is out of memory. Tap Done, then open Fan Setup again.");
     return;
   }
   s_xiaomi->stopRequested = cancelled;
-  setMsg("xiaomi_qr", false, "Getting the QR code...");
+  setMsg("xiaomi_qr", false, "Getting QR code…");
   Fixed<192> err;
-  const uint32_t t0 = millis();
   if (!s_xiaomi->start(*qr, err)) {
     destroy(s_xiaomi);
     destroy(qr);
@@ -319,10 +319,10 @@ void runXiaomiStart() {
   }
   if (pr != XiaomiSession::POLL_DONE) {
     destroy(s_xiaomi);
-    setMsg("xiaomi_qr", true, "%s", s_cancel ? "Cancelled" : err.empty() ? "QR code expired" : err.c_str());
+    setMsg("xiaomi_qr", true, "%s", s_cancel ? "Login cancelled." : err.empty() ? "The QR code expired. Get a new one." : err.c_str());
     return;
   }
-  setMsg("xiaomi_login", false, "Confirmed, getting access...");
+  setMsg("xiaomi_login", false, "Login confirmed. Getting access…");
   if (!s_xiaomi->fetchServiceToken(err)) {
     destroy(s_xiaomi);
     setMsg("xiaomi_login", true, "%s", err.c_str());
@@ -334,7 +334,7 @@ void runXiaomiStart() {
     s_work->xiaomiShown = 0;
     s_work->xiaomi.wipe();
   }
-  scanXiaomi(s_work->region, t0);
+  scanXiaomi(s_work->region);
 }
 
 void runXiaomiRegion() {
@@ -342,7 +342,7 @@ void runXiaomiRegion() {
     setMsg("xiaomi_scan", true, "Log in to Xiaomi first");
     return;
   }
-  scanXiaomi(s_work->region, millis());
+  scanXiaomi(s_work->region);
 }
 
 void taskMain(void*) {

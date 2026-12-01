@@ -1,3 +1,6 @@
+const MSG_NOT_REACHABLE = "Homewind is not reachable. Check your Wi-Fi and try again.";
+const MSG_BUSY = "Homewind is busy. Try again in a moment.";
+
 (function () {
   "use strict";
   
@@ -216,9 +219,9 @@
   const FAN_MODE_ERRORS = {
     no_hr_sensor: "Hybrid needs a heart rate sensor.",
     no_power_source: "Hybrid needs a power meter.",
-    hr_span_too_small: "Hybrid needs a heart rate range (max − min) of at least 30 bpm.",
-    maintenance_active: "Maintenance is running, try again shortly.",
-    MAINTENANCE_MODE: "Maintenance is running, try again shortly.",
+    hr_span_too_small: "Hybrid needs Min HR and Max HR at least 30 bpm apart.",
+    maintenance_active: MSG_BUSY,
+    MAINTENANCE_MODE: MSG_BUSY,
   };
   let fanModeError = "";
   let fanModeErrorTimer = null;
@@ -281,7 +284,7 @@
     let text = fanModeError;
     if (!text && fc.mode === 2 && fc.effective !== 2) {
       text = (fc.reason === 2)
-        ? "Running as Smart: heart rate span below 30 bpm."
+        ? "Running as Smart: Min HR and Max HR are less than 30 bpm apart."
         : "Running as Smart: no power data.";
     }
     const hint = $("fanmode-hint");
@@ -369,11 +372,11 @@
     
     if (!hrSensor) {
       // No HR sensor configured
-      if (hrNameEl) hrNameEl.textContent = "No HR Sensor";
+      if (hrNameEl) hrNameEl.textContent = "No HR sensor";
       if (hrValueEl) hrValueEl.textContent = "--";
     } else if (!hrSensor.connected) {
       // HR sensor configured but not connected
-      if (hrNameEl) hrNameEl.textContent = hrSensor.name + " (Offline)";
+      if (hrNameEl) hrNameEl.textContent = hrSensor.name + " · Offline";
       if (hrValueEl) hrValueEl.textContent = "--";
     } else {
       // HR sensor connected
@@ -811,7 +814,7 @@
         // Check if connection was rejected due to max clients limit
         // Close code 1008 = Policy Violation (sent by server when max clients reached)
         if (event.code === 1008 && event.reason === "MAX_CLIENTS_REACHED") {
-          window.showErrorModal("Too many devices have Homewind open. Close Homewind in another tab or on another device, then reload this page.",
+          window.showErrorModal("Close Homewind in another tab or on another device, then reload.",
                                 { title: "Too Many Connections" });
           // Don't reconnect if max clients reached - user needs to close another tab
           ws = null;
@@ -1694,7 +1697,7 @@ window.showErrorModal = function(error, options = {}) {
   }
 
   // Extract error information
-  let errorText = "An error occurred.";
+  let errorText = "Something went wrong. Try again.";
   let errorCode = null;
   let errorReason = null;
 
@@ -1727,7 +1730,7 @@ window.showErrorModal = function(error, options = {}) {
   if (code || reason) {
     errorContent += `<div class="fw-modal-notes" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">`;
     if (code) {
-      errorContent += `<div style="font-size: 12px; opacity: 0.8; margin-bottom: 8px;">Error Code: <strong>${code}</strong></div>`;
+      errorContent += `<div style="font-size: 12px; opacity: 0.8; margin-bottom: 8px;">Error code: <strong>${code}</strong></div>`;
     }
     if (reason) {
       errorContent += `<div style="font-size: 12px; opacity: 0.8;">Reason: ${reason}</div>`;
@@ -1746,7 +1749,7 @@ window.showErrorModal = function(error, options = {}) {
     `,
     buttons: [{
       type: "cancel",
-      label: options.buttonLabel || "OK",
+      label: options.buttonLabel || "Close",
       className: "btn btn-regular btn-primary",
       closeOnClick: true,
       onClick: options.onClose
@@ -1761,12 +1764,11 @@ window.showErrorModal = function(error, options = {}) {
 window.showRebootTakingLonger = function () {
   if (window.AppModal && typeof window.AppModal.open === "function") {
     window.AppModal.open({
-      title: "Reboot Taking Longer",
+      title: "Restart Taking Longer",
       content: `
         <div class="modal-content-centered">
           <p class="modal-text">
-            The device is taking longer to restart than expected.
-            Please wait a moment and reload the page manually.
+            Wait a moment, then reload the page.
           </p>
         </div>
       `,
@@ -2274,7 +2276,7 @@ window.startRebootMonitoring = function (options) {
       return false;
     }
 
-    const trimmedName = name.trim() || "Unknown";
+    const trimmedName = name.trim() || "Unnamed sensor";
     hrSensorNameDisplay.textContent = trimmedName;
     
     // Call Arduino callback
@@ -2331,7 +2333,7 @@ window.startRebootMonitoring = function (options) {
           (type === "min" ? hrMinDisplay : hrMaxDisplay).textContent = previous;
           if (window.startFanAnimation) window.startFanAnimation();
         }
-        window.showErrorModal({ message: `The ${type === "min" ? "minimum" : "maximum"} heart rate was not saved.`, reason: error.message },
+        window.showErrorModal({ message: `The ${type === "min" ? "minimum" : "maximum"} heart rate was not saved. Try again.` },
                               { title: "Heart Rate Not Saved" });
       });
   }
@@ -2493,7 +2495,7 @@ window.startRebootMonitoring = function (options) {
     if (tokenEl) {
       const rejected = (recovery | 0) === 3;
       tokenEl.textContent = rejected
-        ? (fanType === "dyson" ? "Password rejected\ntap the fan" : "Token rejected\ntap the fan")
+        ? (fanType === "dyson" ? "Password rejected\nTap the fan" : "Token rejected\nTap the fan")
         : tokenEl.dataset.label;
       tokenEl.classList.toggle("is-rejected", rejected);
     }
@@ -2502,10 +2504,10 @@ window.startRebootMonitoring = function (options) {
     switchEl.classList.remove("recovering");
     if ((recovery | 0) === 1) {
       switchEl.classList.add("recovering");
-      switchEl.setAttribute("title", "Recovering…");
+      switchEl.setAttribute("title", "Reconnecting…");
     } else if ((recovery | 0) === 2) {
       // Exhausted: user action required, do NOT disable the switch
-      switchEl.setAttribute("title", "Auto-recovery failed. Toggle to retry.");
+      switchEl.setAttribute("title", "Homewind could not reconnect. Toggle the switch to try again.");
     } else {
       switchEl.removeAttribute("title");
     }
@@ -2681,14 +2683,14 @@ window.startRebootMonitoring = function (options) {
       return;
     }
     if (!/^fan_setup_result=failed$/m.test(text)) return;
-    window.showErrorModal("Homewind could not store the fans. Check them and open Fan Setup again.", { title: "Fans Not Saved" });
+    window.showErrorModal("Open Fan Setup and try again.", { title: "Fans Not Saved" });
   }
 
 
   const FAN_SETUP_ERRORS = {
-    maintenance_active: "Homewind is busy with another task. Please try again in a moment.",
-    update_running: "A firmware update is running. Please wait until it has finished.",
-    app_connected: "A training app is connected to Homewind. Disconnect it first.",
+    maintenance_active: MSG_BUSY,
+    update_running: "A firmware update is running. Wait until it has finished.",
+    app_connected: "A training app is connected. Disconnect it, then try again.",
     type_required: "Choose the fan manufacturer first.",
     type_mismatch: "The fan manufacturer has changed. Reload the page.",
     host_not_allowed: "Open Homewind with its IP address or homewind-….local, then start the fan setup again.",
@@ -2706,9 +2708,9 @@ window.startRebootMonitoring = function (options) {
     }
     const choose = (type) => () => { confirmFanSetup({ ...params, type }); return true; };
     AppModal.open({
-      title: "Fan Manufacturer",
-      subline: "One per Homewind",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Which fans do you want to set up? To switch later, use Reset Fan Setup in Reset All Settings.</p></div>`,
+      title: "Choose Fan Manufacturer",
+      subline: "One manufacturer per Homewind",
+      content: `<div class="modal-content-wrapper"><p class="modal-text">Which fans do you want to set up? To switch later, go to Restart &amp; Reset › Reset Fan Setup.</p></div>`,
       buttons: [
         { type: "save", label: "Xiaomi", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: choose("xiaomi") },
         { type: "save", label: "Dyson", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: choose("dyson") },
@@ -2724,26 +2726,26 @@ window.startRebootMonitoring = function (options) {
   function confirmFanSetup(params) {
     const maker = FAN_MAKER_LABEL[params.type || fanType];
     AppModal.open({
-      title: "Switch to Fan Setup",
+      title: "Start Fan Setup?",
       subline: maker ? `${maker} fans` : "",
       content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts into the fan setup. Fans and sensors stay off until you tap Done. The setup opens in this browser.</p></div>`,
       buttons: [
         { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "save", label: "Fan Setup", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
+        { type: "save", label: "Start Fan Setup", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
       ],
     });
   }
 
   async function startFanSetup(params) {
     AppModal.open({
-      title: "Switching to Fan Setup...",
+      title: "Starting Fan Setup…",
       icon: "--icon-spinner-svg-data",
-      content: `<div class="modal-content-centered"><p class="modal-text">Homewind switches the fans off and restarts. The fan setup opens automatically.</p></div>`,
+      content: `<div class="modal-content-centered"><p class="modal-text">Homewind turns the fans off and restarts. Fan Setup opens automatically.</p></div>`,
       buttons: [],
       actions: false,
     });
-    const fail = (message, reason) =>
-      window.showErrorModal({ message, reason }, { title: "Fan Setup", buttonLabel: "Close" });
+    const fail = (message, code, title = "Fan Setup Not Started") =>
+      window.showErrorModal({ message, code }, { title, buttonLabel: "Close" });
     const body = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v) body.set(k, v); });
     let res;
@@ -2752,11 +2754,11 @@ window.startRebootMonitoring = function (options) {
       res = await fetch("/api/v1/action/fan/setup", { method: "POST", headers: window.HW_POST_HEADERS, body });
       data = await res.json().catch(() => ({}));
     } catch (e) {
-      fail("Homewind is not reachable.", "Please try again.");
+      fail(MSG_NOT_REACHABLE);
       return;
     }
     if (!res.ok || !data.token) {
-      fail(FAN_SETUP_ERRORS[data.error] || "The fan setup could not be started.", data.error || `HTTP ${res.status}`);
+      fail(FAN_SETUP_ERRORS[data.error] || "The fan setup could not be started.", data.error || res.status);
       return;
     }
     // A request sent while Homewind restarts may hang until the browser gives up
@@ -2774,11 +2776,11 @@ window.startRebootMonitoring = function (options) {
           window.location.href = "/";
           return;
         }
-        fail("The fan setup could not be opened.", `HTTP ${session.status}`);
+        fail("Fan Setup is running, but this browser could not open it. Reload the page.", session.status, "Fan Setup Not Opened");
         return;
       } catch (e) { /* restarting */ }
     }
-    fail("Homewind did not start the fan setup.", "Reload the page.");
+    fail("Homewind did not start Fan Setup. Reload the page.");
   }
 
   /**
@@ -2864,8 +2866,7 @@ window.startRebootMonitoring = function (options) {
                 // Show user-friendly message for service unavailable
                 if (typeof window.showErrorModal === "function") {
                   window.showErrorModal({
-                    message: 'Fan management is not available because the fan manager integration is not registered.',
-                    reason: 'This is expected when running the basic example without integrations.'
+                    message: (result.error === "BUSY" || result.error === "NOT_READY") ? MSG_BUSY : "Fan control is not available."
                   }, {
                     title: 'Fan Management Unavailable'
                   });
@@ -2884,7 +2885,7 @@ window.startRebootMonitoring = function (options) {
             evt.target.checked = controlState !== "ACTIVE";
             if (typeof window.showErrorModal === "function") {
               window.showErrorModal({
-                message: `Failed to connect to the server: ${err.message || 'Unknown error'}`
+                message: MSG_NOT_REACHABLE
               }, {
                 title: 'Network Error'
               });
@@ -3253,9 +3254,9 @@ window.startRebootMonitoring = function (options) {
       // Open modal first (UI feedback)
       // onCancel: Cancel button, X, Esc and backdrop all abort
       AppModal.open({
-        title: "Searching Update",
+        title: "Checking for Updates…",
         icon: "--icon-spinner-svg-data",
-        subline: "Please wait while the device checks for updates…",
+        subline: "Homewind is checking for a new version.",
         buttons: [
           { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
         ],
@@ -3276,7 +3277,7 @@ window.startRebootMonitoring = function (options) {
         clearTimeout(searchTimerId);
         searchTimerId = setTimeout(async () => {
           if (currentState !== STATE.SEARCHING) return;
-          let msg = "No answer from the update search. Try again.";
+          let msg = "No response from Homewind. Try again.";
           try {
             const resp = await fetch(FW_API.status, { method: "GET", cache: "no-cache" });
             const text = (await resp.text()).trim();
@@ -3286,24 +3287,24 @@ window.startRebootMonitoring = function (options) {
           } catch (_) {}
           if (currentState !== STATE.SEARCHING) return;
           setState(STATE.ERROR);
-          openError(msg);
+          openError(msg, { title: "Update Check Failed" });
         }, window.TIMING.FIRMWARE_SEARCH_MAX_MS);
         window.ApiV1.firmwareSearch().then((result) => {
           if (currentState !== STATE.SEARCHING) return; // aborted meanwhile
           if (!result || !result.ok) {
             setState(STATE.ERROR);
-            openError(result?.error || "Failed to start firmware search");
+            openError(result?.error || "Could not check for updates. Try again.", { title: "Update Check Failed" });
             return;
           }
           // Search is async - FIRMWARE_SEARCH_RESULT arrives via WebSocket
         }).catch((err) => {
           if (currentState !== STATE.SEARCHING) return;
           setState(STATE.ERROR);
-          openError("Network error during search");
+          openError(MSG_NOT_REACHABLE, { title: "Update Check Failed" });
         });
       } else {
         setState(STATE.ERROR);
-        openError("Firmware search function not available");
+        openError("Reload the page and try again.", { title: "Update Check Failed" });
       }
     }
 
@@ -3330,7 +3331,7 @@ window.startRebootMonitoring = function (options) {
           : "";
 
       AppModal.open({
-        title: "Firmware Available",
+        title: "Update Available",
         subline: versionText,
         icon: "--icon-firmware-available-svg-data",
         content: notesHtml,
@@ -3338,7 +3339,7 @@ window.startRebootMonitoring = function (options) {
           { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
           {
             type: "save",
-            label: "Start Update",
+            label: "Update Now",
             className: "btn btn-regular btn-primary",
             closeOnClick: false,
             onClick: () => {
@@ -3369,12 +3370,12 @@ window.startRebootMonitoring = function (options) {
       setState(STATE.IDLE);
 
       AppModal.open({
-        title: "No Update Available",
+        title: "Up to Date",
         icon: "--icon-firmware-unavailable-svg-data",
         content: `
           <div class="fw-modal">
             <p class="modal-text">
-              Your device is already running the latest firmware.
+              Homewind is running the latest firmware.
             </p>
           </div>
         `,
@@ -3405,7 +3406,7 @@ window.startRebootMonitoring = function (options) {
       const restartRequired = !!(options && options.restartRequired);
 
       // Extract error message from various formats
-      let errorText = "An error occurred during the software update.";
+      let errorText = "The update did not finish. Try again.";
       let errorCode = null;
       let errorReason = null;
 
@@ -3441,7 +3442,7 @@ window.startRebootMonitoring = function (options) {
       if (code || reason) {
         errorContent += `<div class="fw-modal-notes" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">`;
         if (code) {
-          errorContent += `<div style="font-size: 12px; opacity: 0.8; margin-bottom: 8px;">Error Code: <strong>${code}</strong></div>`;
+          errorContent += `<div style="font-size: 12px; opacity: 0.8; margin-bottom: 8px;">Error code: <strong>${code}</strong></div>`;
         }
         if (reason) {
           errorContent += `<div style="font-size: 12px; opacity: 0.8;">Reason: ${reason}</div>`;
@@ -3450,7 +3451,7 @@ window.startRebootMonitoring = function (options) {
       }
 
       if (restartRequired) {
-        errorContent += `<p class="fw-modal-notes">Sensors and fans stay stopped until the device restarts.</p>`;
+        errorContent += `<p class="fw-modal-notes">Fans and sensors stay off until Homewind restarts.</p>`;
       }
 
       const buttons = [
@@ -3472,7 +3473,7 @@ window.startRebootMonitoring = function (options) {
       }
 
       AppModal.open({
-        title: (options && options.title) || "Error During Software Update",
+        title: (options && options.title) || "Update Failed",
         icon: "--icon-error-svg-data",
         content: `
           <div class="fw-modal">
@@ -3563,8 +3564,8 @@ window.startRebootMonitoring = function (options) {
     function startDownload() {
       setState(STATE.DOWNLOADING);
       AppModal.open({
-        title: "Downloading Firmware",
-        subline: "The update is being downloaded. Do not power off the device.",
+        title: "Downloading Update…",
+        subline: "Keep Homewind plugged in until the update is done.",
         content: renderDownloadContent(0),
         buttons: [],
         actions: false,
@@ -3572,7 +3573,7 @@ window.startRebootMonitoring = function (options) {
 
       if (!window.ApiV1 || typeof window.ApiV1.firmwareDownload !== "function") {
         setState(STATE.ERROR);
-        openError("Firmware download function not available");
+        openError("Reload the page and try again.");
         return;
       }
       startFirmwareStatusPolling();
@@ -3583,12 +3584,12 @@ window.startRebootMonitoring = function (options) {
           setState(STATE.ERROR);
           // 500 restart_required: maintenance already started, only a reboot ends it
           const restartRequired = String(result?.error || "").includes("restart_required");
-          openError(restartRequired ? "The update could not be started." : (result?.error || "Failed to start firmware download"),
+          openError(restartRequired ? "The update could not be started." : (result?.error || "Could not download the update. Try again."),
                     { restartRequired });
         }
       }).catch((err) => {
         setState(STATE.ERROR);
-        openError("Network error during download");
+        openError(MSG_NOT_REACHABLE);
       });
     }
 
@@ -3620,13 +3621,13 @@ window.startRebootMonitoring = function (options) {
             // "quiescing": sensors/fans are being stopped before the download; keep polling.
             if (state === "restart_required" || state === "aborted") {
               stopFirmwareStatusPolling();
-              openError(params.error || "The update was stopped. Restart the device to continue.",
+              openError(params.error || "The update was stopped. Restart Homewind.",
                         { restartRequired: true });
               return;
             }
             if (state === "error") {
               stopFirmwareStatusPolling();
-              openError(params.error || "Update failed");
+              openError(params.error || "The update did not finish. Try again.");
               return;
             }
             if (state === "idle" || state === "unavailable") {
@@ -3752,13 +3753,13 @@ window.startRebootMonitoring = function (options) {
     function openInstallation() {
       // Open modal first (UI feedback)
       AppModal.open({
-        title: "Installing Firmware",
+        title: "Installing Update…",
         icon: "--icon-spinner-svg-data",
         content: `
           <div class="fw-modal">
             <p class="modal-text">
-              The device is installing the update and will reboot automatically.
-              Do not disconnect power during this process.
+              Homewind is installing the update and will restart automatically.
+              Do not unplug it.
             </p>
           </div>
         `,
@@ -3783,15 +3784,15 @@ window.startRebootMonitoring = function (options) {
           } else {
             // HTTP call failed - show error and reset
             setState(STATE.ERROR);
-            openError(result?.error || "Failed to start firmware installation");
+            openError(result?.error || "Could not install the update. Try again.");
           }
         }).catch((err) => {
           setState(STATE.ERROR);
-          openError("Network error during installation");
+          openError(MSG_NOT_REACHABLE);
         });
       } else {
         setState(STATE.ERROR);
-        openError("Firmware installation function not available");
+        openError("Reload the page and try again.");
       }
     }
     
@@ -3904,7 +3905,7 @@ window.startRebootMonitoring = function (options) {
             ? result.message
             : result && typeof result.error === "string"
             ? result.error
-            : "Installation failed or timed out.";
+            : "The update did not finish. Try again.";
         openError(msg);
       }
     }
@@ -3918,13 +3919,13 @@ window.startRebootMonitoring = function (options) {
       if (currentState === STATE.RESTARTING) return;
       stopFirmwareStatusPolling();
       AppModal.open({
-        title: "Installing Firmware",
+        title: "Installing Update…",
         icon: "--icon-spinner-svg-data",
         content: `
           <div class="fw-modal">
             <p class="modal-text">
-              The device is installing the update and will reboot automatically.
-              Do not disconnect power during this process.
+              Homewind is installing the update and will restart automatically.
+              Do not unplug it.
             </p>
           </div>
         `,
@@ -3943,15 +3944,15 @@ window.startRebootMonitoring = function (options) {
       if (currentState === STATE.RESTARTING) return;
       setState(STATE.RESTARTING);
       AppModal.open({
-        title: "Restarting Device",
+        title: "Restarting Homewind…",
         icon: "--icon-spinner-svg-data",
         content: `
           <div class="fw-modal">
             <p class="modal-text">
-              The firmware has been installed successfully. The device is restarting...
+              Update installed.
             </p>
             <p class="fw-modal-notes">
-              Please wait for the device to restart. The page will reload automatically.
+              This page reloads automatically.
             </p>
           </div>
         `,
@@ -3969,12 +3970,12 @@ window.startRebootMonitoring = function (options) {
     function restartDevice() {
       setState(STATE.RESTARTING);
       AppModal.open({
-        title: "Restarting Device",
+        title: "Restarting Homewind…",
         icon: "--icon-spinner-svg-data",
         content: `
           <div class="fw-modal">
             <p class="modal-text">
-              The device is restarting. The page will reload automatically.
+              Homewind is restarting. This page reloads automatically.
             </p>
           </div>
         `,
@@ -4210,21 +4211,26 @@ const BLESensorManager = (function () {
   const SENSOR_ICON_VARS = { HR: "--icon-sensor-hr-svg-data", CSC: "--icon-sensor-csc-svg-data", PWR: "--icon-sensor-pwr-svg-data" };
   const getSensorIconClass = (type, connected) => `sensor-icon-${type.toLowerCase()}${connected ? "" : "-grayscale"}`;
   // TRAINER_STATUS setup byte: TrainerCheck, or 0xFE running, 0xFD busy, 0xFC device rule (0xFF idle)
-  const TRAINER_DEVICE_RULE = "Besides the heart-rate strap, at most two devices. A power meter also provides cadence.";
+  const TRAINER_DEVICE_RULE = "Up to two of cadence sensor, power meter and trainer, besides the heart rate sensor. A power meter also provides cadence.";
   const SLOTS_FULL = "All slots in use";
   const TRAINER_RESULTS = {
     0: "Trainer read. Restart Homewind to activate it.",
     1: "Trainer not found. Wake it up, keep it close and try again.",
     2: "Could not connect to the trainer. Close apps using it and try again.",
+    8: "The trainer could not be saved. Try again.",
+    0xFD: "A search or trainer setup is running. Try again in a moment.",
+    0xFC: TRAINER_DEVICE_RULE,
+  };
+  // Results 3-7: the tile shows the code, the dialog adds the reason
+  const TRAINER_UNSUPPORTED = {
     3: "This trainer has too many Bluetooth services to mirror.",
     4: "The trainer reported no Bluetooth services.",
     5: "The trainer reported an empty service.",
     6: "The trainer's data cannot be subscribed to.",
     7: "The trainer did not report all services it advertises.",
-    8: "The trainer could not be saved. Try again.",
-    0xFD: "A search or trainer setup is running. Try again shortly.",
-    0xFC: TRAINER_DEVICE_RULE,
   };
+  const trainerResult = (setup) => TRAINER_UNSUPPORTED[setup] ? `Trainer not supported (code ${setup}).` : TRAINER_RESULTS[setup];
+  const SENSOR_NOUN = { HR: "heart rate sensor", CSC: "cadence sensor", PWR: "power meter" };
 
   // Setup, release and forget take effect after a restart
   const trainerRestartNeeded = (t) => t.setup === 0 || (t.setUp ? t.enabled !== t.mirror : t.mirror);
@@ -4233,7 +4239,7 @@ const BLESensorManager = (function () {
     const running = t.setup === 0xFE;
     const restartNeeded = trainerRestartNeeded(t);
     const result = running ? "Reading trainer…"
-      : (TRAINER_RESULTS[t.setup] || (restartNeeded ? "Restart Homewind to apply the change." : ""));
+      : (trainerResult(t.setup) || (restartNeeded ? "Restart Homewind to apply the change." : ""));
     const buttons = [];
     if (restartNeeded && !running) buttons.push(`<button class="btn btn-small btn-cta trainer-restart-btn" type="button">Restart</button>`);
     let name, status, statusClass = "";
@@ -4242,14 +4248,14 @@ const BLESensorManager = (function () {
       const ready = t.mirror && t.state === "ready";
       statusClass = ready ? "sensor-status-connected" : "sensor-status-disconnected";
       // Connected or not shows in the icon colour
-      status = !t.mirror ? `<span class="sensor-battery">${t.enabled ? "Mirror after restart" : "Paused"}</span>`
+      status = !t.mirror ? `<span class="sensor-battery">${t.enabled ? "Mirroring starts after restart" : "Paused"}</span>`
         : `<span class="sensor-badge">Mirroring</span>${ready && t.appConnected ? `<span class="sensor-badge">App connected</span>` : ""}`;
       if (!running) {
         buttons.push(`<button class="btn btn-small btn-tertiary trainer-enable-btn" type="button" data-on="${t.enabled ? "0" : "1"}">${t.enabled ? "Pause" : "Resume"}</button>`);
         buttons.push(`<button class="btn btn-small btn-tertiary trainer-forget-btn" type="button">Remove</button>`);
       }
     } else {
-      name = "No Trainer Set Up";
+      name = "No trainer set up";
       status = ruleFull ? `<span class="sensor-battery">${SLOTS_FULL}</span>` : "";
       if (!running) {
         buttons.push(ruleFull
@@ -4270,7 +4276,7 @@ const BLESensorManager = (function () {
     if (t.setUp) {
       notes.push("Update the trainer's firmware with Homewind switched off.");
       if (configuredSensors.some(s => s.Type === "CSC" || s.Type === "PWR")) {
-        notes.push("In mirror mode the separate cadence sensor or power meter feeds only Homewind, not the app.");
+        notes.push("While mirroring, your extra cadence sensor or power meter sends data only to Homewind, not to the app.");
       }
     }
     return notes.map(n => `<p class="modal-text-muted-spaced">${window.escapeHtml(n)}</p>`).join("");
@@ -4318,9 +4324,9 @@ const BLESensorManager = (function () {
     root.querySelectorAll(".trainer-forget-btn").forEach(btn => btn.addEventListener("click", () => {
       isSensorOverviewModalOpen = false;   // a status update must not re-render the overview into it
       AppModal.open({
-        title: "Remove Trainer",
+        title: "Remove Trainer?",
         icon: "--icon-error-svg-data",
-        content: `<div class="error-modal"><p class="modal-text-muted">The trainer's setup is deleted. To mirror it again, set it up again.</p></div>`,
+        content: `<div class="error-modal"><p class="modal-text-muted">Homewind forgets this trainer. To mirror it again, add it again.</p></div>`,
         buttons: [
           { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => openSensorOverview() },
           { type: "delete", label: "Remove", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => {
@@ -4396,18 +4402,18 @@ const BLESensorManager = (function () {
           if (sensor) {
             const name = window.escapeHtml(sensor.Name || "");
             const isConnected = sensor.Connected || false;
-            const battery = sensor.Battery !== undefined && sensor.Battery !== null ? `${sensor.Battery}%` : "N/A";
+            const battery = sensor.Battery !== undefined && sensor.Battery !== null ? `${sensor.Battery}%` : "unknown";
             const statusClass = isConnected ? "sensor-status-connected" : "sensor-status-disconnected";
             // Duplicate: the other sensor type already uses this MAC; not added to the library
             // Connected or not shows in the icon colour
-            const duplicate = sensor.Duplicate ? `<span class="sensor-conn-indicator">Duplicate (used by other sensor)</span>` : "";
+            const duplicate = sensor.Duplicate ? `<span class="sensor-conn-indicator">Already in use</span>` : "";
             return `<div class="sensor-tile ${statusClass}" data-type="${window.escapeHtml(type)}" data-name="${window.escapeHtml(sensor.Name)}"><div class="sensor-info"><div class="sensor-icon ${iconClass}"></div><div class="sensor-text"><div class="sensor-name">${name}</div><div class="sensor-status"><span class="sensor-battery">Battery: ${battery}</span>${duplicate}</div></div></div><button class="btn btn-small btn-tertiary sensor-remove-btn" type="button">Remove</button></div>`;
           }
           const blocked = ruleFull && type !== "HR";
           const addButton = blocked
             ? `<button class="btn btn-small btn-inactive sensor-add-btn" type="button" disabled>Add</button>`
             : `<button class="btn btn-small btn-cta sensor-add-btn" type="button">Add</button>`;
-          return `<div class="sensor-tile${blocked ? " sensor-tile-disabled" : ""}" data-type="${window.escapeHtml(type)}"><div class="sensor-info"><div class="sensor-icon ${iconClass}"></div><div class="sensor-text"><div class="sensor-name">No ${getSensorTypeLabel(type)} Sensor Added</div>${blocked ? `<div class="sensor-status"><span class="sensor-battery">${SLOTS_FULL}</span></div>` : ""}</div></div>${addButton}</div>`;
+          return `<div class="sensor-tile${blocked ? " sensor-tile-disabled" : ""}" data-type="${window.escapeHtml(type)}"><div class="sensor-info"><div class="sensor-icon ${iconClass}"></div><div class="sensor-text"><div class="sensor-name">No ${SENSOR_NOUN[type] || type}</div>${blocked ? `<div class="sensor-status"><span class="sensor-battery">${SLOTS_FULL}</span></div>` : ""}</div></div>${addButton}</div>`;
         }).join("");
         if (trainer) {
           // The power slot can become the trainer (trainerChoices), so it does not block Add
@@ -4433,7 +4439,7 @@ const BLESensorManager = (function () {
     renderSensorOverview().then(function(content) {
       lastOverviewHtml = content;
       AppModal.open({
-        title: "Setup Sensors",
+        title: "Sensors",
         content: content,
         buttons: [{ type: "cancel", label: "Close", className: "btn btn-regular btn-secondary", closeOnClick: true }],
         onCancel: function() {
@@ -4483,7 +4489,7 @@ const BLESensorManager = (function () {
                           { title: "Sensor Not Removed", buttonLabel: "Close", onClose: () => openSensorOverview() });
   }
 
-  const renderDiscoverContent = (type) => `<div class="discover-modal"><p class="modal-text-muted">Searching for ${window.escapeHtml(getSensorTypeLabel(type))} Sensors…</p></div>`;
+  const renderDiscoverContent = (type) => `<div class="discover-modal"><p class="modal-text-muted">Searching for ${window.escapeHtml(SENSOR_NOUN[type] || type)}s…</p></div>`;
 
   // Progress bar mapped on the expected time: up to 95 %, then it waits for the result
   let timedProgressTimer = null;
@@ -4509,7 +4515,7 @@ const BLESensorManager = (function () {
     AppModal.open({
       title: "Searching",
       icon: forTrainer ? "--icon-sensor-trainer-svg-data" : (SENSOR_ICON_VARS[type] || "--icon-sensor-hr-svg-data"),
-      subline: forTrainer ? "Searching for Trainers…" : `Searching for ${getSensorTypeLabel(type)} Sensors…`,
+      subline: forTrainer ? "Searching for trainers…" : `Searching for ${SENSOR_NOUN[type] || type}s…`,
       content: renderTimedProgress(),
       buttons: [],
       actions: false,
@@ -4545,7 +4551,7 @@ const BLESensorManager = (function () {
     const sensorListHtml = discoveredSensors.map(sensor => {
       const isSelected = selectedSensor?.index === sensor.index;
       const label = sensor.index < 0
-        ? `<div class="sensor-text"><div class="sensor-name">${window.escapeHtml(sensor.Name || "Power meter")}</div><span class="sensor-battery">Your power sensor: it will be removed from the power slot</span></div>`
+        ? `<div class="sensor-text"><div class="sensor-name">${window.escapeHtml(sensor.Name || "Power meter")}</div><span class="sensor-battery">Your power meter · becomes the trainer</span></div>`
         : `<div class="sensor-name">${window.escapeHtml(sensor.Name || "Unknown Sensor")}</div>`;
       return `<div class="sensor-item ${isSelected ? "selected" : ""}" data-index="${sensor.index}" data-name="${window.escapeHtml(sensor.Name || "")}"><div class="sensor-icon ${iconClass}"></div>${label}${isSelected ? `<div class="sensor-check"></div>` : ""}</div>`;
     }).join("");
@@ -4559,10 +4565,10 @@ const BLESensorManager = (function () {
     AppModal.open({
       title: discoveryForTrainer ? "Found Devices" : `Found ${getSensorTypeLabel(currentDiscoveryType)} Sensors`,
       icon: discoveryForTrainer ? "--icon-sensor-trainer-svg-data" : (SENSOR_ICON_VARS[currentDiscoveryType] || "--icon-sensor-hr-svg-data"),
-      subline: discoveryForTrainer ? "Select your trainer (not a power meter)" : `Select your preferred ${getSensorTypeLabel(currentDiscoveryType)} Sensor`,
+      subline: discoveryForTrainer ? "Select your trainer (not a power meter)" : `Select a ${SENSOR_NOUN[currentDiscoveryType] || currentDiscoveryType}`,
       content: renderSelectContent(),
       buttons: [
-        { id: "search", type: "cancel", label: "Search", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => startDiscovery(currentDiscoveryType, discoveryForTrainer) },
+        { id: "search", type: "cancel", label: "Search Again", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => startDiscovery(currentDiscoveryType, discoveryForTrainer) },
         { id: "save", type: "save", label: "Save", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { if (selectedSensor && saveButton && !saveButton.disabled) saveSelectedSensor(); } }
       ],
       onOpen: () => {
@@ -4624,7 +4630,7 @@ const BLESensorManager = (function () {
     if (error !== null) {
       trainerSetupWatch = null;
       if (error.includes("no longer valid")) {
-        openError("Search Results Outdated", "The list is out of date. Please search again.");
+        openError("Search Results Outdated", "The list is out of date. Search again.");
       } else if (typeof window.showErrorModal === "function") {
         window.showErrorModal({ message: "The trainer could not be set up.", reason: error },
                               { title: "Trainer Not Set Up", buttonLabel: "Close", onClose: () => openSensorOverview() });
@@ -4656,11 +4662,11 @@ const BLESensorManager = (function () {
     trainerReading = null;
     if (setup === null) {
       trainerSetupWatch = null;
-      openError("Trainer Not Set Up", "No result from Homewind. Check the trainer row in Setup Sensors.");
+      openError("Trainer Not Set Up", "No result from Homewind. Check the trainer in Sensors.");
       return;
     }
     if (setup !== 0) {
-      openError("Trainer Not Set Up", TRAINER_RESULTS[setup] || "The trainer could not be read. Try again.");
+      openError("Trainer Not Set Up", trainerResult(setup) ? `${trainerResult(setup)}${TRAINER_UNSUPPORTED[setup] ? " " + TRAINER_UNSUPPORTED[setup] : ""}` : "The trainer could not be read. Try again.");
       return;
     }
     const restart = () => {
@@ -4676,7 +4682,7 @@ const BLESensorManager = (function () {
     // Never restart under a ride on its own
     const notice = trainerSlotNotice ? `<p class="modal-text-muted">${window.escapeHtml(trainerSlotNotice)}</p>` : "";
     AppModal.open({
-      title: "Trainer Read",
+      title: "Trainer Added",
       icon: "--icon-checked-filled-svg-data",
       content: `<div class="modal-content-centered"><p class="modal-text-muted">An app is connected to Homewind. Restart Homewind when your ride is over to activate the trainer.</p>${notice}</div>`,
       buttons: [
@@ -4707,7 +4713,7 @@ const BLESensorManager = (function () {
         if (t.setup === 0) {
           const names = (window.ApiV1.getState().sensors || []).map(s => s.name);
           const removed = trainerSetupWatch.before.filter(n => !names.includes(n));
-          if (removed.length) trainerSlotNotice = `${removed.join(", ")} was removed from the sensors: it is now the trainer.`;
+          if (removed.length) trainerSlotNotice = `${removed.join(", ")} is now the trainer and was removed from the sensors.`;
           if (!trainerReading) trainerRestartWhen = () => true;
         }
         trainerSetupWatch = null;
@@ -4747,7 +4753,7 @@ const BLESensorManager = (function () {
       if (error !== null) {
         // 409 "Discovery result no longer valid": a newer discovery replaced the list
         if (error.includes("no longer valid")) {
-          openError("Search Results Outdated", "The sensor list is out of date. Please search again.");
+          openError("Search Results Outdated", "The sensor list is out of date. Search again.");
         } else if (typeof window.showErrorModal === "function") {
           window.showErrorModal({ message: "The sensor could not be saved.", reason: error },
                                 { title: "Sensor Not Saved", buttonLabel: "Close", onClose: () => openSensorOverview() });
@@ -4761,19 +4767,19 @@ const BLESensorManager = (function () {
   }
 
   const renderErrorContent = () => discoveryForTrainer
-    ? `<div class="error-modal"><p class="modal-text-muted">Sorry no trainer found. Wake the trainer up and search again.</p></div>`
-    : `<div class="error-modal"><p class="modal-text-muted">Sorry no ${window.escapeHtml(getSensorTypeLabel(currentDiscoveryType))} Sensors found. Ensure sensors reachable and search again.</p></div>`;
+    ? `<div class="error-modal"><p class="modal-text-muted">Wake the trainer up, keep it close and search again.</p></div>`
+    : `<div class="error-modal"><p class="modal-text-muted">Make sure the sensor is awake and close by, then search again.</p></div>`;
 
   function openError(title, message) {
     setState(STATE.ERROR);
     isSensorOverviewModalOpen = false; // FIX: Ensure overview flag is false in error state
     AppModal.open({
-      title: title || "No Sensors Found",
+      title: title || (discoveryForTrainer ? "No Trainer Found" : "No Sensors Found"),
       icon: "--icon-error-svg-data",
       content: message ? `<div class="error-modal"><p class="modal-text-muted">${window.escapeHtml(message)}</p></div>` : renderErrorContent(),
       buttons: [
-        { type: "cancel", label: "Return", className: "btn btn-regular btn-secondary", closeOnClick: false, onClick: () => openSensorOverview() },
-        { type: "save", label: "Search again", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => startDiscovery(currentDiscoveryType, discoveryForTrainer) }
+        { type: "cancel", label: "Back", className: "btn btn-regular btn-secondary", closeOnClick: false, onClick: () => openSensorOverview() },
+        { type: "save", label: "Search Again", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => startDiscovery(currentDiscoveryType, discoveryForTrainer) }
       ],
       actions: false,
     });
@@ -4986,20 +4992,13 @@ if (document.readyState === "loading") {
    */
   function showResetConfirmation() {
     AppModal.open({
-      title: "Reset Options",
+      title: "Restart & Reset",
       icon: "--icon-error-svg-data",
-      subline: "Choose a reset option",
-      content: `
-        <div class="modal-content-wrapper">
-          <p class="modal-text">
-            Select the type of reset you want to perform:
-          </p>
-        </div>
-      `,
+      subline: "Choose an option",
       buttons: [
         {
           type: "save",
-          label: "Device Restart",
+          label: "Restart Homewind",
           className: "btn-cta",
           closeOnClick: false,
           onClick: () => {
@@ -5009,17 +5008,17 @@ if (document.readyState === "loading") {
         },
         {
           type: "delete",
-          label: "WiFi Reset",
+          label: "Reset Wi-Fi",
           className: "btn btn-regular btn-danger",
           closeOnClick: false,
           onClick: () => {
             AppModal.open({
-              title: "Reset WiFi?",
+              title: "Reset Wi-Fi?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">Homewind forgets the WiFi network and starts setup again. Fans and sensors stay.</p></div>`,
+              content: `<div class="error-modal"><p class="modal-text-muted">Homewind forgets the Wi-Fi network and starts Wi-Fi setup. Fans and sensors stay.</p></div>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
-                { type: "delete", label: "Reset WiFi", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performWifiReset(); return true; } },
+                { type: "delete", label: "Reset Wi-Fi", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performWifiReset(); return true; } },
               ],
             });
             return true;
@@ -5035,7 +5034,7 @@ if (document.readyState === "loading") {
             AppModal.open({
               title: "Reset Fan Setup?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">All fans and the fan manufacturer are deleted. Homewind switches the fans off and restarts. Setup Fans then asks for the manufacturer again. Heart rate settings, fan mode, sensors and WiFi stay.</p></div>`,
+              content: `<div class="error-modal"><p class="modal-text-muted">All fans and the manufacturer are removed. Homewind turns the fans off and restarts. Setup Fans then asks for the manufacturer. Heart rate settings, fan mode, sensors and Wi-Fi stay.</p></div>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
                 { type: "delete", label: "Reset Fan Setup", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFanReset(); return true; } },
@@ -5051,12 +5050,12 @@ if (document.readyState === "loading") {
           closeOnClick: false,
           onClick: () => {
             AppModal.open({
-              title: "Factory Reset?",
+              title: "Erase Everything?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">Deletes fans, sensors, trainer and WiFi. Homewind starts as new.</p></div>`,
+              content: `<div class="error-modal"><p class="modal-text-muted">Erases fans, sensors, trainer, Wi-Fi and all settings. Homewind starts like new.</p></div>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
-                { type: "delete", label: "Factory Reset", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
+                { type: "delete", label: "Erase Everything", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
               ],
             });
             return true;
@@ -5105,13 +5104,12 @@ if (document.readyState === "loading") {
    */
   function performDeviceRestart(notice) {
     AppModal.open({
-      title: "Restarting Device...",
+      title: "Restarting Homewind…",
       icon: "--icon-spinner-svg-data",
-      subline: "Please wait",
       content: `
         <div class="modal-content-centered">
           <p class="modal-text">
-            ${typeof notice === "string" ? window.escapeHtml(notice) : "The device is restarting..."}
+            ${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.
           </p>
         </div>
       `,
@@ -5122,7 +5120,7 @@ if (document.readyState === "loading") {
     fetch(DEVICE_RESTART_API_ENDPOINT, { method: "POST", headers: window.HW_POST_HEADERS })
       .then((response) => {
         if (!response.ok) {
-          const err = new Error(`HTTP error! status: ${response.status}`);
+          const err = new Error(`Error ${response.status}`);
           err.isHttpError = true;
           err.status = response.status;
           throw err;
@@ -5132,12 +5130,12 @@ if (document.readyState === "loading") {
       .then(() => {
         isRestarting = true;
         AppModal.open({
-          title: "Device Restarting",
+          title: "Restarting Homewind…",
           icon: "--icon-checked-filled-svg-data",
           content: `
             <div class="modal-content-centered">
               <p class="modal-text">
-                ${typeof notice === "string" ? window.escapeHtml(notice) : "The device is restarting."} The page will reload automatically.
+                ${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.
               </p>
             </div>
           `,
@@ -5151,10 +5149,10 @@ if (document.readyState === "loading") {
           isRestarting = false;
           if (typeof window.showErrorModal === "function") {
             window.showErrorModal({
-              message: "An error occurred while restarting the device.",
-              reason: error.message || "Please try again."
+              message: "Homewind did not restart. Try again.",
+              code: error.status
             }, {
-              title: "Device Restart Failed"
+              title: "Restart Failed"
             });
           }
           return;
@@ -5164,12 +5162,12 @@ if (document.readyState === "loading") {
         // Treat as restart in progress and start monitoring.
         isRestarting = true;
         AppModal.open({
-          title: "Device Restarting",
+          title: "Restarting Homewind…",
           icon: "--icon-checked-filled-svg-data",
           content: `
             <div class="modal-content-centered">
               <p class="modal-text">
-                ${typeof notice === "string" ? window.escapeHtml(notice) : "The device is restarting."} The page will reload automatically.
+                ${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.
               </p>
             </div>
           `,
@@ -5191,13 +5189,12 @@ if (document.readyState === "loading") {
   function performWifiReset() {
     // Show loading state
     AppModal.open({
-      title: "Resetting WiFi...",
+      title: "Resetting Wi-Fi…",
       icon: "--icon-spinner-svg-data",
-      subline: "Please wait",
       content: `
         <div class="modal-content-centered">
           <p class="modal-text">
-            Resetting WiFi configuration and restarting device...
+            Homewind forgets the Wi-Fi network and restarts.
           </p>
         </div>
       `,
@@ -5212,7 +5209,7 @@ if (document.readyState === "loading") {
     })
       .then((response) => {
         if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
+          throw Object.assign(new Error(`Error ${response.status}`), { status: response.status });
         }
         return response.json();
       })
@@ -5220,12 +5217,12 @@ if (document.readyState === "loading") {
         // Success - show message and start monitoring
         isRestarting = true;
         AppModal.open({
-          title: "WiFi Reset Complete",
+          title: "Wi-Fi Reset Complete",
           icon: "--icon-checked-filled-svg-data",
           content: `
             <div class="modal-content-centered">
               <p class="modal-text">
-                WiFi configuration has been reset. The device is restarting...
+                Homewind is restarting. Then connect to the Homewind Wi-Fi network to set up Wi-Fi again.
               </p>
             </div>
           `,
@@ -5239,10 +5236,10 @@ if (document.readyState === "loading") {
         isRestarting = false;
         if (typeof window.showErrorModal === "function") {
           window.showErrorModal({
-            message: "An error occurred while resetting WiFi configuration.",
-            reason: error.message || "Please try again."
+            message: "Homewind could not reset Wi-Fi. Try again.",
+            code: error.status
           }, {
-            title: "WiFi Reset Failed",
+            title: "Wi-Fi Reset Failed",
             buttonLabel: "Close"
           });
         }
@@ -5260,13 +5257,12 @@ if (document.readyState === "loading") {
   function performFactoryReset() {
     // Show loading state
     AppModal.open({
-      title: "Performing Factory Reset...",
+      title: "Performing Factory Reset…",
       icon: "--icon-spinner-svg-data",
-      subline: "Please wait",
       content: `
         <div class="modal-content-centered">
           <p class="modal-text">
-            Resetting all settings and restarting device...
+            Erasing all settings. Homewind restarts.
           </p>
         </div>
       `,
@@ -5281,7 +5277,7 @@ if (document.readyState === "loading") {
     })
       .then((response) => {
         if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
+          throw Object.assign(new Error(`Error ${response.status}`), { status: response.status });
         }
         return response.json();
       })
@@ -5290,15 +5286,15 @@ if (document.readyState === "loading") {
         // Success is only known after the reboot (maintenance status report).
         isRestarting = true;
         const apNote = data && data.ap_mode_after_reboot
-          ? `<p class="fw-modal-notes">The WiFi credentials are erased too: the device starts in access-point mode. After reconnecting, the result is in Maintenance/Status (${MAINTENANCE_STATUS_API_ENDPOINT}).</p>`
+          ? `<p class="fw-modal-notes">Wi-Fi is erased too. Connect to the Homewind Wi-Fi network to set it up again.</p>`
           : "";
         AppModal.open({
-          title: "Performing Factory Reset...",
+          title: "Performing Factory Reset…",
           icon: "--icon-spinner-svg-data",
           content: `
             <div class="modal-content-centered">
               <p class="modal-text">
-                Erasing settings. The device is restarting...
+                Erasing all settings. Homewind restarts.
               </p>
               ${apNote}
             </div>
@@ -5319,7 +5315,7 @@ if (document.readyState === "loading") {
                 isRestarting = false;
                 clearInterval(pollTimer);
                 if (window.FirmwareUpdate && typeof window.FirmwareUpdate.showRestartRequired === "function") {
-                  window.FirmwareUpdate.showRestartRequired("The factory reset could not stop BLE and fans in time. Nothing was erased.",
+                  window.FirmwareUpdate.showRestartRequired("Homewind could not stop Bluetooth and the fans in time. Nothing was erased.",
                                                             "Factory Reset Failed");
                 }
               }
@@ -5343,8 +5339,8 @@ if (document.readyState === "loading") {
         isRestarting = false;
         if (typeof window.showErrorModal === "function") {
           window.showErrorModal({
-            message: "An error occurred while performing factory reset.",
-            reason: error.message || "Please try again."
+            message: "The factory reset did not start. Try again.",
+            code: error.status
           }, {
             title: "Factory Reset Failed",
             buttonLabel: "Close"
@@ -5360,9 +5356,9 @@ if (document.readyState === "loading") {
    */
   function performFanReset() {
     AppModal.open({
-      title: "Resetting Fan Setup...",
+      title: "Resetting Fan Setup…",
       icon: "--icon-spinner-svg-data",
-      content: `<div class="modal-content-centered"><p class="modal-text">Switching the fans off and deleting them...</p></div>`,
+      content: `<div class="modal-content-centered"><p class="modal-text">Turning the fans off and removing them…</p></div>`,
       buttons: [],
       actions: false,
     });
@@ -5374,7 +5370,7 @@ if (document.readyState === "loading") {
         method: "POST", headers: window.HW_POST_HEADERS,
       }))
       .then((response) => {
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        if (!response.ok) throw Object.assign(new Error(`Error ${response.status}`), { status: response.status });
         isRestarting = true;
         const pollTimer = setInterval(() => {
           if (!isRestarting) { clearInterval(pollTimer); return; }
@@ -5401,7 +5397,7 @@ if (document.readyState === "loading") {
       })
       .catch((error) => {
         isRestarting = false;
-        window.showErrorModal({ message: "The fan reset could not be started.", reason: error.message || "Please try again." },
+        window.showErrorModal({ message: "The fan setup could not be reset. Try again.", code: error.status },
                               { title: "Reset Fan Setup Failed", buttonLabel: "Close" });
       });
   }
@@ -5422,7 +5418,7 @@ if (document.readyState === "loading") {
             icon: "--icon-checked-filled-svg-data",
             content: `
               <div class="modal-content-centered">
-                <p class="modal-text">All settings have been reset.</p>
+                <p class="modal-text">All settings were erased.</p>
               </div>
             `,
             buttons: [{
@@ -5437,7 +5433,7 @@ if (document.readyState === "loading") {
         }
         const failed = [];
         if (report && (report.failed_mask & 1)) failed.push("settings");
-        if (report && (report.failed_mask & 2)) failed.push("WiFi");
+        if (report && (report.failed_mask & 2)) failed.push("Wi-Fi");
         if (report && (report.failed_mask & 4)) failed.push("trainer");
         throw new Error(failed.length ? "Could not erase: " + failed.join(", ") : "No reset report after reboot");
       })
