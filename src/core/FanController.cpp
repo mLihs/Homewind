@@ -19,6 +19,9 @@
 #if HW_ENABLE_FAN_DYSON
 #include "DysonLocator.h"
 #endif
+#if HW_ENABLE_FAN_SETUP
+#include "../fansetup/FsBuf.h"
+#endif
 
 #if HW_ENABLE_BLE
 #include "../core/FanHRAdapter.h"
@@ -849,7 +852,7 @@ bool FanController::writeSetupFans(uint8_t type, const StoredFan* fans) {
     data.version = NVS_DATA_VERSION;
     data.postConnectSpeed = oldOk ? old.postConnectSpeed : HW_FAN_POST_CONNECT_SPEED;
     data.handshakeTtlS = oldOk && old.version >= 3 ? old.handshakeTtlS : HW_FAN_HANDSHAKE_TTL_S;
-    memset(&old, 0, sizeof(old));
+    fansetup::secureZero(&old, sizeof(old));
     for (uint8_t i = 0; i < MAX_FANS; ++i) {
       const StoredFan& f = fans[i];
       if (!f.used) continue;
@@ -863,7 +866,7 @@ bool FanController::writeSetupFans(uint8_t type, const StoredFan* fans) {
     }
     data.crc16 = Crc16::calcCRC16(reinterpret_cast<uint8_t*>(&data), sizeof(data) - sizeof(data.crc16));
     ok = prefs.putBytes(NVS_KEY_DATA, &data, sizeof(data)) == sizeof(data);
-    memset(&data, 0, sizeof(data));
+    fansetup::secureZero(&data, sizeof(data));
   } else if (ok) {
     hw::DysonFanNvsData old;
     const bool oldOk = prefs.getBytesLength(NVS_KEY_DYSON) == sizeof(old) &&
@@ -873,7 +876,7 @@ bool FanController::writeSetupFans(uint8_t type, const StoredFan* fans) {
     hw::DysonFanNvsData data;
     memset(&data, 0, sizeof(data));
     data.postConnectSpeed = oldOk ? old.postConnectSpeed : HW_FAN_POST_CONNECT_SPEED;
-    memset(&old, 0, sizeof(old));
+    fansetup::secureZero(&old, sizeof(old));
     for (uint8_t i = 0; i < MAX_FANS; ++i) {
       const StoredFan& f = fans[i];
       if (!f.used) continue;
@@ -888,7 +891,7 @@ bool FanController::writeSetupFans(uint8_t type, const StoredFan* fans) {
     hw::dysonFanSeal(data);
     ok = hw::dysonFanValidate(reinterpret_cast<const uint8_t*>(&data), sizeof(data)) == hw::DysonFanLoad::OK &&
          prefs.putBytes(NVS_KEY_DYSON, &data, sizeof(data)) == sizeof(data);
-    memset(&data, 0, sizeof(data));
+    fansetup::secureZero(&data, sizeof(data));
   }
   if (ok) saveStop(2);
 

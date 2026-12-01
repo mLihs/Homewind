@@ -61,6 +61,7 @@ struct Draft {
 
 Draft* s_draft = nullptr;
 SemaphoreHandle_t s_lock = nullptr;
+bool s_frozen = false;  // under s_lock; set once Save is accepted, no change after that
 
 struct Lock {
   Lock() { xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -207,6 +208,16 @@ Result place(Fan& f, int slot) {
   return OK;
 }
 
+// Caller holds the lock.
+SaveBlock blockLocked() {
+  SaveBlock b = SAVE_OK;
+  for (const Slot& s : s_draft->slots) {
+    if (s.check == CHECK_REJECTED) return SAVE_REJECTED;
+    if (s.check == CHECK_PENDING || s.check == CHECK_RUNNING) b = SAVE_CHECKING;
+  }
+  return b;
+}
+
 bool slotOk(int slot, bool allowAuto) {
   return (allowAuto && slot == -1) || (slot >= 0 && slot < kSlots);
 }
@@ -324,7 +335,7 @@ bool save() {
   bool changed = false;
   {
     Lock l;
-    if (!s_draft) return false;
+    if (!s_draft || blockLocked() != SAVE_OK) return false;
     type = s_draft->type;
     for (uint8_t k = 0; k < kSlots; ++k) {
       const Slot& s = s_draft->slots[k];
@@ -360,6 +371,16 @@ void wipe() {
   secureZero(s_draft, sizeof(Draft));
   heap_caps_free(s_draft);
   s_draft = nullptr;
+}
+
+bool checkPending() {
+  if (!s_lock) return false;
+  Lock l;
+  if (!s_draft) return false;
+  for (const Slot& s : s_draft->slots) {
+    if (s.check == CHECK_PENDING) return true;
+  }
+  return false;
 }
 
 bool takeCheck(CheckJob& job) {
@@ -398,15 +419,12 @@ void finishCheck(const CheckJob& job, Check result) {
   if (s.gen == job.gen && s.check == CHECK_RUNNING) s.check = result;
 }
 
-SaveBlock saveBlock() {
+SaveBlock freezeForSave() {
   if (!s_lock) return SAVE_OK;
   Lock l;
   if (!s_draft) return SAVE_OK;
-  SaveBlock b = SAVE_OK;
-  for (const Slot& s : s_draft->slots) {
-    if (s.check == CHECK_REJECTED) return SAVE_REJECTED;
-    if (s.check == CHECK_PENDING || s.check == CHECK_RUNNING) b = SAVE_CHECKING;
-  }
+  const SaveBlock b = blockLocked();
+  if (b == SAVE_OK) s_frozen = true;
   return b;
 }
 
@@ -423,7 +441,7 @@ Result addFromList(size_t i, const char* id, int slot) {
   listFanFor(type, i, id, f, r);
   if (r == OK) {
     Lock l;
-    r = s_draft ? place(f, slot) : NOT_READY;
+    r = !s_draft ? NOT_READY : s_frozen ? ENDING : place(f, slot);
   }
   secureZero(&f, sizeof(f));
   return r;
@@ -434,6 +452,7 @@ Result remove(int slot) {
   if (!slotOk(slot, false)) return BAD_INPUT;
   Lock l;
   if (!s_draft) return NOT_READY;
+  if (s_frozen) return ENDING;
   Fan none;
   memset(&none, 0, sizeof(none));
   setCur(slot, none);
@@ -445,6 +464,7 @@ Result undo(int slot) {
   if (!slotOk(slot, false)) return BAD_INPUT;
   Lock l;
   if (!s_draft) return NOT_READY;
+  if (s_frozen) return ENDING;
   Slot& s = s_draft->slots[slot];
   const int k = s.orig.used ? findSame(s.orig) : -1;
   if (k >= 0 && k != slot) return IN_OTHER_SLOT;
@@ -458,6 +478,7 @@ Result manual(int slot, const char* ip, const char* secret, const char* serial, 
   if (!slotOk(slot, true)) return BAD_INPUT;
   Lock l;
   if (!s_draft || !hw::fanTypeValid(s_draft->type)) return NOT_READY;
+  if (s_frozen) return ENDING;
   const uint8_t type = s_draft->type;
   const Fan* base = slot >= 0 && s_draft->slots[slot].cur.used ? &s_draft->slots[slot].cur : nullptr;
 
@@ -491,6 +512,9 @@ Result manual(int slot, const char* ip, const char* secret, const char* serial, 
       r = fits(secret, hw::kDysonCredMax, isCredChar) ? OK : BAD_INPUT;
     } else if (!sameSerial) {
       r = BAD_INPUT;
+    } else if (strcmp(ip, base->ip) != 0) {
+      // The check sends the password in plain text over MQTT, so only to the stored address.
+      r = SECRET_REQUIRED;
     }
     if (r == OK) {
       copyField(f.id, sizeof(f.id), serial);

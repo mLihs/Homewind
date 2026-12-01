@@ -120,6 +120,7 @@ private:
   char _cachedUrl[64];
 
   bool _setupScreen;
+  bool _setupShown;
   char _setupIp[16];
 };
 

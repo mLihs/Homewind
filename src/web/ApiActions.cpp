@@ -22,6 +22,10 @@
 #include "../core/FanSetupLock.h"
 #include "../core/FanTypeDecision.h"
 #include "WebHelpers.h"
+#include "FanSetupServer.h"
+#if HW_ENABLE_FAN_SETUP
+#include "../fansetup/FsBuf.h"
+#endif
 
 #if HOMEWIND_ENABLE_WEBSOCKET
 #include "../web/WebSocketTelemetry.h"
@@ -207,6 +211,11 @@ void ApiActions::registerRoutes(void* serverPtr) {
   // Not gated: answers 409 maintenance_active itself
   server->on("/api/v1/action/fan/setup", HTTP_POST, [](AsyncWebServerRequest* req) {
     if (!WebHelpers::requireHomewindHeader(req)) return;
+    // The mode accepts no other host, so refuse here before the restart instead of locking the user out
+    if (!FanSetupServer::hostAllowed(req)) {
+      req->send(403, "application/json", "{\"ok\":false,\"error\":\"host_not_allowed\"}");
+      return;
+    }
     handleFanSetup(req);
   });
 #endif
@@ -1358,10 +1367,10 @@ void ApiActions::handleFanSetup(AsyncWebServerRequest* request) {
   FanSetupMode::arm(token, sizeof(token), type, open);
   char json[96];
   snprintf(json, sizeof(json), "{\"ok\":true,\"job\":\"fan_setup\",\"token\":\"%s\"}", token);
-  memset(token, 0, sizeof(token));
+  fansetup::secureZero(token, sizeof(token));
   HW_DEBUG_PRINTLN("[ApiActions] Fan setup requested, fans off and restart");
   request->send(202, "application/json", json);
-  memset(json, 0, sizeof(json));
+  fansetup::secureZero(json, sizeof(json));
 }
 #endif
 

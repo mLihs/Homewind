@@ -360,9 +360,19 @@ void taskMain(void*) {
       default: break;
     }
     s_cmd = CMD_NONE;
+    bool closing;
     {
       Lock l;
       s_work->task[0] = '\0';
+      closing = s_closing;
+    }
+    // A command that outlived the close wait of shutdown() wipes what it brought in itself.
+    if (closing) {
+      destroy(s_xiaomi);
+      destroy(s_dyson);
+      s_xiaomiLoggedIn = false;
+      Lock l;
+      secureZero(s_work, sizeof(Work));
     }
     s_busy = false;
   }
@@ -459,8 +469,11 @@ bool shutdown() {
   }
   // Every step of the task ends within its HTTP timeout and checks s_cancel in between.
   if (s_busy && millis() - s_closeStartMs < kCloseWaitMs) return false;
-  if (s_xiaomi) s_xiaomi->wipeSecrets();
-  if (s_dyson) s_dyson->wipeSecrets();
+  // The sessions belong to a still running task; it wipes them itself when its command ends.
+  if (!s_busy) {
+    if (s_xiaomi) s_xiaomi->wipeSecrets();
+    if (s_dyson) s_dyson->wipeSecrets();
+  }
   Lock l;
   secureZero(s_work, sizeof(Work));
   s_wiped = true;

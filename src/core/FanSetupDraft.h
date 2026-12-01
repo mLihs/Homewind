@@ -19,7 +19,7 @@ namespace FanSetupDraft {
 
 constexpr uint8_t kSlots = 4;
 
-enum Result { OK, BAD_INPUT, NOT_FOUND, FULL, IN_OTHER_SLOT, UNSUPPORTED, NOT_READY };
+enum Result { OK, BAD_INPUT, NOT_FOUND, FULL, IN_OTHER_SLOT, UNSUPPORTED, NOT_READY, SECRET_REQUIRED, ENDING };
 
 /** Connection check of a new or changed slot (FanSetupCheck). */
 enum Check : uint8_t { CHECK_NONE, CHECK_PENDING, CHECK_RUNNING, CHECK_OK, CHECK_REJECTED, CHECK_UNREACHABLE, CHECK_NO_IP };
@@ -48,14 +48,17 @@ bool save();
 /** Loop task, before the restart: zeroes and frees the draft. */
 void wipe();
 
+/** A slot waits for its check. */
+bool checkPending();
 /** Loop task: takes the first slot waiting for its check and marks it running. */
 bool takeCheck(CheckJob& job);
 /** Loop task: the IP found for a Dyson; ignored once the slot changed. */
 void setCheckIp(const CheckJob& job);
 /** Loop task: ignored once the slot changed. */
 void finishCheck(const CheckJob& job, Check result);
-/** Save waits for running checks and refuses a rejected key. */
-SaveBlock saveBlock();
+/** Save waits for running checks and refuses a rejected key. SAVE_OK freezes the draft: every
+ *  change after it answers ENDING, so nothing unchecked reaches save(). */
+SaveBlock freezeForSave();
 
 /** Web handlers. slot -1 = first free slot. i and the id (Xiaomi did, Dyson serial) name a list item. */
 Result addFromList(size_t i, const char* id, int slot);

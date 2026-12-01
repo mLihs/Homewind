@@ -13,6 +13,9 @@
 
 namespace FanSetupServer {
 
+/** DNS rebinding: only the device IP or its own hostname (bare or with a home suffix) may address it. */
+bool hostAllowed(AsyncWebServerRequest* request);
+
 /** Setup mode only. Before the WML routes: the first handler for "/" wins. */
 void registerRoutes(AsyncWebServer* server);
 

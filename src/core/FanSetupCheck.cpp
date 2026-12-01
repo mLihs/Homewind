@@ -136,7 +136,7 @@ Check connectResult() {
 void loop(bool staOnline) {
   switch (s_phase) {
     case IDLE:
-      if (!staOnline || !FanSetupLogin::pause()) return;
+      if (!staOnline || !FanSetupDraft::checkPending() || !FanSetupLogin::pause()) return;
       if (!takeCheck(s_job)) {
         FanSetupLogin::resume();
         return;

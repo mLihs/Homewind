@@ -36,6 +36,8 @@ void sendJson(AsyncWebServerRequest* request, int code, const char* json) {
   request->send(res);
 }
 
+}  // namespace
+
 // DNS rebinding: only the device IP or its own hostname may address it.
 bool hostAllowed(AsyncWebServerRequest* request) {
   char host[64];
@@ -61,6 +63,8 @@ bool hostAllowed(AsyncWebServerRequest* request) {
   }
   return false;
 }
+
+namespace {
 
 bool admit(AsyncWebServerRequest* request) {
   if (!hostAllowed(request)) {
@@ -109,11 +113,11 @@ void handleSession(AsyncWebServerRequest* request) {
   }
   char cookie[96];
   snprintf(cookie, sizeof(cookie), "%s%s; Path=/; HttpOnly; SameSite=Strict", kCookieName, session);
-  memset(session, 0, sizeof(session));
+  fansetup::secureZero(session, sizeof(session));
   AsyncWebServerResponse* res = request->beginResponse(200, "application/json", "{\"ok\":true}");
   addPrivacyHeaders(res);
   res->addHeader("Set-Cookie", cookie);
-  memset(cookie, 0, sizeof(cookie));
+  fansetup::secureZero(cookie, sizeof(cookie));
   request->send(res);
 }
 
@@ -131,7 +135,9 @@ void handleState(AsyncWebServerRequest* request) {
            static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
-  String json(head);
+  String json;
+  json.reserve(6144);  // one allocation (PSRAM above 4 KB) instead of growing per character every 1.5 s
+  json += head;
   FanSetupLogin::appendState(json);
   json += ",\"draft\":";
   FanSetupDraft::appendState(json);
@@ -244,6 +250,8 @@ void sendDraftResult(AsyncWebServerRequest* request, FanSetupDraft::Result r) {
     case FanSetupDraft::NOT_FOUND: sendJson(request, 409, "{\"ok\":false,\"error\":\"list_changed\"}"); break;
     case FanSetupDraft::FULL: sendJson(request, 409, "{\"ok\":false,\"error\":\"full\"}"); break;
     case FanSetupDraft::IN_OTHER_SLOT: sendJson(request, 409, "{\"ok\":false,\"error\":\"in_other_slot\"}"); break;
+    case FanSetupDraft::SECRET_REQUIRED: sendJson(request, 400, "{\"ok\":false,\"error\":\"secret_required\"}"); break;
+    case FanSetupDraft::ENDING: sendJson(request, 409, "{\"ok\":false,\"error\":\"ending\"}"); break;
     default: sendJson(request, 503, "{\"ok\":false,\"error\":\"not_ready\"}"); break;
   }
 }
@@ -292,7 +300,7 @@ void handleSave(AsyncWebServerRequest* request) {
     sendJson(request, 409, "{\"ok\":false,\"error\":\"busy\"}");
     return;
   }
-  switch (FanSetupDraft::saveBlock()) {
+  switch (FanSetupDraft::freezeForSave()) {
     case FanSetupDraft::SAVE_CHECKING: sendJson(request, 409, "{\"ok\":false,\"error\":\"checking\"}"); return;
     case FanSetupDraft::SAVE_REJECTED: sendJson(request, 409, "{\"ok\":false,\"error\":\"rejected\"}"); return;
     default: break;

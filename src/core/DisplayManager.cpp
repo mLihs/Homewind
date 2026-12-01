@@ -102,7 +102,8 @@ DisplayManager::DisplayManager()
   , _hrMinusEnabled(true)
   , _lastPollMs(0)
   , _lastWakeMs(0)
-  , _setupScreen(false) {
+  , _setupScreen(false)
+  , _setupShown(false) {
   _setupIp[0] = '\0';
   _cachedHRName[0] = '\0';
   _powerName[0] = '\0';
@@ -488,12 +489,13 @@ void DisplayManager::showAPScreen() {
 
 void DisplayManager::showSetupScreen(const char* ip) {
   if (!_initialized || !ip) return;
-  if (_setupScreen && strcmp(ip, _setupIp) == 0) return;
+  _setupScreen = true;  // even when the lock fails below: the next loop draws it
+  if (_setupShown && strcmp(ip, _setupIp) == 0) return;
   if (!lcd_lvgl_lock(100)) return;
   homewind_show_setup_screen(ip);
   powersave_lock();
   lcd_lvgl_unlock();
-  _setupScreen = true;
+  _setupShown = true;
   strlcpy(_setupIp, ip, sizeof(_setupIp));
 }
 

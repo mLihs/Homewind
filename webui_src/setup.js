@@ -27,6 +27,7 @@
     ending: "The fan setup is ending already.",
     checking: "Homewind is checking a fan. Try again in a moment.",
     rejected: "A fan rejected its key. Change or remove that fan first.",
+    secret_required: "A new IP address needs the MQTT password again.",
   };
   const BADGE = { new: "New", replaced: "Replaced", updated: "Updated" };
   const checking = (s) => s.check === "pending" || s.check === "running";
@@ -115,6 +116,7 @@
   function closeModal() {
     flow = null;
     onClose = null;
+    mBody.textContent = "";  // no entered key or password stays in the hidden dialog
     bd.classList.remove("is-open");
     bd.setAttribute("aria-hidden", "true");
     document.body.classList.remove("app-modal-open");
@@ -128,7 +130,7 @@
 
   const errBox = () => `<div class="fan-modal-error" id="merr" aria-live="polite"></div>`;
   const field = (label, attrs) => `<div class="hr-modal-label">${label}</div>` +
-    `<input class="fan-token-input fan-token-input-full" autocomplete="off" spellcheck="false" ${attrs}>`;
+    `<input class="fan-token-input fan-token-input-full" ${/autocomplete=/.test(attrs) ? "" : 'autocomplete="off" '}spellcheck="false" ${attrs}>`;
 
   function showErr(text) {
     const e = $("merr");

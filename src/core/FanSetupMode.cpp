@@ -187,8 +187,10 @@ void loop(bool staOnline, bool apActive) {
   const uint32_t now = millis();
   if (staOnline) s_lastStaMs = now;
   FanSetupDraft::begin(s_fanType);
-  FanSetupLogin::loop(staOnline);
-  if (!s_ending) FanSetupCheck::loop(staOnline);
+  if (!s_ending) {
+    FanSetupLogin::loop(staOnline);
+    FanSetupCheck::loop(staOnline);
+  }
   // A QR code waiting for the phone, a running region scan or a fan check is no idle session.
   if (FanSetupLogin::busy() || FanSetupCheck::busy()) noteActivity();
   const char* why = nullptr;
@@ -213,7 +215,7 @@ void loop(bool staOnline, bool apActive) {
     HW_DEBUG_PRINTF("[FanSetup] End (%s), restarting into normal mode\n", why);
     FanSetupCheck::stop();
   }
-  // NVS writes only once the login task (PSRAM stack) is gone.
+  // NVS writes only once the login task is idle and its secrets are wiped, or its close wait ran out.
   if (s_done || !FanSetupLogin::shutdown()) return;
   s_done = true;
   if (s_saving && !FanSetupDraft::save()) {

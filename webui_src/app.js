@@ -3489,6 +3489,7 @@ window.startRebootMonitoring = function (options) {
     app_connected: "A training app is connected to Homewind. Disconnect it first.",
     type_required: "Choose the fan manufacturer first.",
     type_mismatch: "The fan manufacturer has changed. Reload the page.",
+    host_not_allowed: "Open Homewind with its IP address or homewind-….local, then start the fan setup again.",
   };
 
   /**
