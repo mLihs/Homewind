@@ -51,7 +51,7 @@
   const state = {
     system: { uptimeMs: 0, freeHeap: 0, largestFreeBlock: 0 },
     sensors: new Map(), // name -> { id,name,type,mac,connected,battery }
-    fans: new Map(),    // id(8) -> { id,token,connected,controlActive }
+    fans: new Map(),    // slot -> { slot,ip,label,connected,controlActive,recovery }
     heartRate: 0,
     firmwareVersion: "",
     firmwareProgress: 0,
@@ -69,12 +69,6 @@
   // ---- HTTP Actions (POST + text/plain) ----
   // CSRF: custom header; same-origin WebUI only. External tools must send X-Homewind: 1
   window.HW_POST_HEADERS = { "X-Homewind": "1" };
-
-  // Fan id for API and DOM: Xiaomi = first 8 of the 32-hex token, Dyson = last 8 of the serial.
-  window.fanIdOf = function (token) {
-    const t = String(token || "");
-    return /^[0-9a-fA-F]{32}$/.test(t) ? t.substring(0, 8) : t.slice(-8);
-  };
 
   async function httpPost(path, params = {}) {
     const url = new URL(path, location.origin);
@@ -95,31 +89,6 @@
     } catch (e) {
       return { ok: false, error: (e && e.message) ? e.message : "Network error" };
     }
-  }
-
-  // Secrets (Dyson credential) go in the form body, not the URL.
-  async function httpPostBody(path, params = {}) {
-    try {
-      const resp = await fetch(path, {
-        method: "POST",
-        headers: window.HW_POST_HEADERS,
-        body: new URLSearchParams(params),
-      });
-      const text = (await resp.text()).trim();
-      if (text === "OK") return { ok: true };
-      if (!resp.ok) return { ok: false, error: text || ("HTTP " + resp.status) };
-      return { ok: true, message: text };
-    } catch (e) {
-      return { ok: false, error: (e && e.message) ? e.message : "Network error" };
-    }
-  }
-
-  // Helper: try to resolve full token from fan id (first 8 chars) via DOM
-  function resolveFanTokenById(id8) {
-    const card = document.querySelector(`[data-fan-id="${id8}"]`);
-    if (!card) return null;
-    const token = card.getAttribute("data-token");
-    return token || null;
   }
 
   // ---- Binary parsing (little-endian) ----
@@ -429,50 +398,16 @@
     }
   }
 
+  // FANS_SNAPSHOT entry -> fan card view
+  function fanViewOf(f) {
+    const participationState = (!f.connected) ? "ERROR" : (f.controlActive ? "ACTIVE" : "INACTIVE");
+    return { slot: f.slot, ip: f.ip, label: f.label, participationState, recovery: f.recovery || 0 };
+  }
+
   function applyFansSnapshot(list) {
     state.fans.clear();
-    list.forEach((f) => state.fans.set(f.id, f));
-
-    // Restore fans into existing FanManager UI if needed
-    // FIX: restoreFans already sets participationState, so we return early to avoid double-update flicker
-    if (window.fanManager && typeof window.fanManager.restoreFans === "function") {
-      const restore = list.map((f) => {
-        const participationState = (!f.connected) ? "ERROR" : (f.controlActive ? "ACTIVE" : "INACTIVE");
-        return { token: f.token, participationState };
-      });
-      // suppress callbacks on restore (matches existing semantics in app.js)
-      window.fanManager.restoreFans(restore, true);
-
-      // Apply recovery UI state (tooltip/disabled) without re-rendering
-      if (typeof window.fanManager.setFanRecoveryState === "function") {
-        list.forEach((f) => window.fanManager.setFanRecoveryState(f.token, f.recovery || 0));
-      }
-      return; // EXIT - restoreFans already handles status, no need for setFanStatus loop
-    }
-
-    // Fallback: Only if restoreFans doesn't exist, use setFanStatus or updateFromApi
-    if (window.fanManager && typeof window.fanManager.setFanStatus === "function") {
-      list.forEach((f) => {
-        const participationState = (!f.connected) ? "ERROR" : (f.controlActive ? "ACTIVE" : "INACTIVE");
-        window.fanManager.setFanStatus(f.token, participationState);
-        if (typeof window.fanManager.setFanRecoveryState === "function") {
-          window.fanManager.setFanRecoveryState(f.token, f.recovery || 0);
-        }
-      });
-    } else if (window.fanManager && typeof window.fanManager.updateFromApi === "function") {
-      // fallback adapter if setFanStatus isn't present
-      list.forEach((f) => {
-        window.fanManager.updateFromApi(f.id, {
-          id: f.id,
-          token: f.token,
-          connected: f.connected,
-          controlActive: f.controlActive,
-        });
-        if (typeof window.fanManager.setFanRecoveryState === "function") {
-          window.fanManager.setFanRecoveryState(f.token, f.recovery || 0);
-        }
-      });
-    }
+    list.forEach((f) => state.fans.set(f.slot, f));
+    if (window.fanManager) window.fanManager.restoreFans(list.map(fanViewOf));
   }
 
   function applyDiscoveryResults(results) {
@@ -682,7 +617,8 @@
 
       case FRAME.FANS_SNAPSHOT: {
         // Fixed-size format: [count:uint8][fan1:35][fan2:35][fan3:35][fan4:35]
-        // Fan: [token:32][connected:1][controlActive:1][recovery:1]
+        // Fan: [slot:1][ip:4][label:27][connected:1][controlActive:1][recovery:1]
+        // label: Xiaomi model or Dyson serial, null-padded
         // recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action), 3=credential rejected
         if (u8.length < off + 1) return;
         fansSinceOpen = true;
@@ -692,30 +628,21 @@
         
         for (let i = 0; i < count && i < 4; i++) {
           if (off + FAN_ENTRY_SIZE > u8.length) break;
-          
-          // Read token (fixed 32 bytes, null-terminated)
-          const tokenBytes = u8.subarray(off, off + 32);
-          const tokenNullIdx = tokenBytes.indexOf(0);
-          let token = "";
+          const slot = u8[off];
+          const ip = Array.from(u8.subarray(off + 1, off + 5)).join(".");
+          const labelBytes = u8.subarray(off + 5, off + 32);
+          const nul = labelBytes.indexOf(0);
+          let label = "";
           try {
-            token = (tokenNullIdx >= 0)
-              ? td.decode(tokenBytes.subarray(0, tokenNullIdx))
-              : td.decode(tokenBytes);
+            label = td.decode(nul >= 0 ? labelBytes.subarray(0, nul) : labelBytes);
           } catch (e) {
-            token = "";  // Fallback on decode error
+            label = "";
           }
           off += 32;
-          
-          // Read connected (1 byte)
           const connected = u8[off] !== 0; off += 1;
-          
-          // Read controlActive (1 byte)
           const controlActive = u8[off] !== 0; off += 1;
-
-          // Read recovery (1 byte)
           const recovery = u8[off] | 0; off += 1;
-
-          list.push({ id: window.fanIdOf(token), token, connected, controlActive, recovery });
+          list.push({ slot, ip, label, connected, controlActive, recovery });
         }
         applyFansSnapshot(list);
         return;
@@ -928,24 +855,9 @@
     trainerForget: () => httpPost("/api/v1/action/trainer/forget", {}),
 
     // Fan controls
-    setFanControlState: (id8, controlState) => {
-      const token = resolveFanTokenById(id8) || id8;
-      return httpPost("/api/v1/action/fan/control", {
-        token,
-        controlState,
-      });
-    },
-    addFan: (token) => httpPost("/api/v1/action/fan/add", { token }),
-    addDysonFan: (serial, ptype, cred, ip) => httpPostBody("/api/v1/action/fan/add", { serial, ptype, cred, ip }),
-    setFanType: (type) => httpPost("/api/v1/action/fan/type", { type }),
-    updateFan: (oldToken, newToken) => httpPost("/api/v1/action/fan/update", { oldToken, newToken }),
-    // ip and/or cred; the credential goes in the form body, not the URL
-    updateDyson: (serial, ip, cred) => httpPostBody("/api/v1/action/fan/update",
-      Object.assign({ token: serial }, ip ? { ip } : {}, cred ? { cred } : {})),
-    removeFan: (id8) => {
-      const token = resolveFanTokenById(id8) || id8;
-      return httpPost("/api/v1/action/fan/remove", { token });
-    },
+    setFanControlState: (slot, controlState) =>
+      httpPost("/api/v1/action/fan/control", { slot, controlState }),
+    fanViewOf,
 
     firmwareSearch: () => httpPost("/api/v1/action/firmware/search", {}),
     firmwareDownload: () => httpPost("/api/v1/action/firmware/download", {}),
@@ -2461,36 +2373,22 @@ window.startRebootMonitoring = function (options) {
  * ===============================================================
  * FanManager
  * ===============================================================
- * Manages fan tokens, fan cards, and fan-related UI operations.
- * Provides public API for ESP32/Arduino integration.
+ * Fan cards, toggles and the entry into the fan setup mode.
+ *
+ * Fans are addressed by their NVS slot (0..3); tokens and Dyson passwords never
+ * reach the browser. Adding, editing and removing fans happens in the fan setup
+ * mode (Add Fan, or Edit in a fan's detail dialog).
  *
  * Public API:
- * - fanManager.addFanFromToken(token, options) - Add a fan
- * - fanManager.removeFanByToken(token) - Remove by token
- * - fanManager.removeFanByIndex(index) - Remove by index
- * - fanManager.removeAllFans() - Remove all fans
- * - fanManager.restoreFans(fansArray) - Restore all fans from stored values (for Arduino initialization)
- * - fanManager.getFanCount() - Get fan count
- * - fanManager.getTokens() - Get all tokens
+ * - fanManager.restoreFans(fansArray) - Show the fans from FANS_SNAPSHOT / state
+ *   - fansArray[]: { slot, ip, label, participationState, recovery }
+ * - fanManager.getFanCount() - Number of fan cards
+ * - fanManager.getSlots() - Slots of the shown fans
  * - fanManager.refreshAddButtonState() - Refresh button state
- * - fanManager.updateFanToken(oldToken, newToken) - Update token
- * - fanManager.setFanStatus(token, participationState) - Update fan participation state
- *   - participationState: "ACTIVE" | "INACTIVE" | "ERROR"
- *
- * Arduino Integration Callbacks:
- * - window.onFanAdded(token, options) - Called when a fan is successfully added
- *   - token: string - The fan token that was added
- *   - options: object - Options object with {participationState: "ACTIVE"|"INACTIVE"|"ERROR"}
- * - window.onFanRemoved(token) - Called when a fan is successfully removed
- *   - token: string - The fan token that was removed
- * - window.onFanUpdated(oldToken, newToken) - Called when a fan token is updated
- *   - oldToken: string - The previous token value
- *   - newToken: string - The new token value
+ * - fanManager.setFanStatus(slot, participationState) - "ACTIVE" | "INACTIVE" | "ERROR"
+ * - fanManager.setFanRecoveryState(slot, recovery) - 0 normal, 1 recovering, 2 exhausted, 3 rejected
  *
  * Notes:
- * - Tokens are stored in window.fanTokens and synced with DOM
- * - Tokens displayed as first 6 chars + "…" but stored as full 32-char hex
- * - MAX_FANS limits the number of fans that can be added
  * - Button styling: btn-cta (0 fans), btn-primary (1-3 fans), btn-inactive (max fans)
  * - Fan participation states (mapped to toggle switch):
  *   - ACTIVE: Toggle switch ON (green background, white circle on right)
@@ -2500,43 +2398,12 @@ window.startRebootMonitoring = function (options) {
 */
 (function () {
   const MAX_FANS = 4;
-  const TOKEN_LENGTH = 32;
-  const TOKEN_REGEX = /^[0-9a-fA-F]{32}$/;
-  const DYSON_SERIAL_REGEX = /^[A-Za-z0-9-]{1,23}$/;
-  const DYSON_PTYPE_REGEX = /^[A-Za-z0-9]{1,7}$/;
-  const DYSON_CRED_REGEX = /^[!-~]{1,89}$/;
-  const IPV4_REGEX = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
   const FAN_MAKER_LABEL = { xiaomi: "Xiaomi", dyson: "Dyson" };
 
   // null = firmware without the Dyson driver (Xiaomi only, no fan type); else "none" | "xiaomi" | "dyson"
   let fanType = null;
   // system/info has fan_setup=1: Add Fan and Edit go through the fan setup mode
   let fanSetupAvailable = false;
-
-  function isXiaomiToken(token) {
-    return TOKEN_REGEX.test(String(token || ""));
-  }
-
-  // Global token list
-  window.fanTokens = [];
-
-  /**
-   * Debounce utility function - delays function execution until after wait time
-   * @param {Function} func - Function to debounce
-   * @param {number} wait - Wait time in milliseconds
-   * @returns {Function} Debounced function
-   */
-  function debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-      const later = () => {
-        clearTimeout(timeout);
-        func(...args);
-      };
-      clearTimeout(timeout);
-      timeout = setTimeout(later, wait);
-    };
-  }
 
   const addFanButton = document.querySelector("#btn-add-fan");
   const fanGrid = document.querySelector(".fan-grid");
@@ -2545,34 +2412,21 @@ window.startRebootMonitoring = function (options) {
     return;
   }
 
-  /**
-   * Gets the current number of fan cards in the grid.
-   * 
-   * @returns {number} Number of fan cards currently displayed
-   * @private
-   */
   function getFanCount() {
     return fanGrid.querySelectorAll(".fan-card").length;
   }
 
-  /**
-   * Rebuilds the token list from DOM elements.
-   * Synchronizes window.fanTokens with the current state of fan cards in the DOM.
-   * 
-   * @returns {void}
-   * @private
-   */
-  function rebuildTokenListFromDOM() {
-    window.fanTokens = Array.from(fanGrid.querySelectorAll(".fan-card"))
-      .map((card) => card.getAttribute("data-token") || "")
-      .filter(Boolean);
+  function getSlots() {
+    return Array.from(fanGrid.querySelectorAll(".fan-card")).map((card) => Number(card.dataset.slot));
+  }
+
+  function findCard(slot) {
+    return fanGrid.querySelector(`.fan-card[data-slot="${Number(slot)}"]`);
   }
 
   /**
    * Updates the Add Fan button state and styling based on fan count.
    * Applies btn-cta (0 fans), btn-primary (1-3 fans), or btn-inactive (max fans) styling.
-   * 
-   * @returns {void}
    * @private
    */
   function updateAddFanButtonState() {
@@ -2598,98 +2452,7 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Checks if a token is already in use.
-   * Rebuilds token list from DOM before checking to ensure accuracy.
-   * 
-   * @param {string} token - Token to check
-   * @param {string} [excludeToken] - Token to exclude from check (e.g., current token when editing)
-   * @returns {boolean} True if token is already in use, false otherwise
-   * @private
-   */
-  function isTokenInUse(token, excludeToken) {
-    if (!token) return false;
-    const trimmed = token.trim().toLowerCase();
-    const exclude = excludeToken ? excludeToken.trim().toLowerCase() : null;
-    
-    // Rebuild token list from DOM to ensure it's up to date
-    rebuildTokenListFromDOM();
-    
-    return window.fanTokens.some((existingToken) => {
-      const existing = (existingToken || "").trim().toLowerCase();
-      return existing === trimmed && existing !== exclude;
-    });
-  }
-
-  /**
-   * Validates a fan token.
-   * Checks length (32 characters), format (hexadecimal characters only), and optionally duplicates.
-   * 
-   * @param {string} token - Token to validate
-   * @param {Object} [options={}] - Validation options
-   * @param {string} [options.excludeToken] - Token to exclude from duplicate check (for edit mode)
-   * @param {boolean} [options.allowEmpty=false] - If true, empty input returns no error (for real-time validation)
-   * @param {boolean} [options.checkDuplicates=false] - If true, checks if token is already in use
-   * @param {boolean} [options.checkMaxFans=false] - If true, checks if max fans limit is reached
-   * @returns {{valid: boolean, value?: string, message?: string}} Validation result object
-   * @private
-   */
-  function validateToken(token, options = {}) {
-    const { excludeToken = null, allowEmpty = false, checkDuplicates = false, checkMaxFans = false } = options;
-    const trimmed = (token || "").trim();
-    
-    if (trimmed.length === 0) {
-      return { valid: false, message: allowEmpty ? "" : "Please enter a token." };
-    }
-    
-    if (trimmed.length !== TOKEN_LENGTH) {
-      return {
-        valid: false,
-        message: `Token must be exactly ${TOKEN_LENGTH} characters.`,
-      };
-    }
-    
-    if (!TOKEN_REGEX.test(trimmed)) {
-      return {
-        valid: false,
-        message: "Token may contain only hexadecimal characters.",
-      };
-    }
-    
-    if (checkDuplicates && isTokenInUse(trimmed, excludeToken)) {
-      return {
-        valid: false,
-        message: "Token already in use.",
-      };
-    }
-    
-    if (checkMaxFans && getFanCount() >= MAX_FANS) {
-      return {
-        valid: false,
-        message: "Maximum number of fans reached.",
-      };
-    }
-    
-    return { valid: true, value: trimmed };
-  }
-
-  /**
-   * Shortens token for display.
-   * Returns first 6 characters followed by ellipsis, or full token if shorter than 6 characters.
-   * 
-   * @param {string} token - Full token string
-   * @returns {string} Shortened token for display
-   * @private
-   */
-  function shortenToken(token) {
-    if (!token || token.length < 6) return token || "";
-    return token.substring(0, 6) + "…";
-  }
-
-  /**
-   * Renumbers fan names sequentially.
-   * Updates all fan card names to "Fan 1", "Fan 2", etc. based on their order in the grid.
-   * 
-   * @returns {void}
+   * Renumbers fan names sequentially ("Fan 1", "Fan 2", ...) in grid order.
    * @private
    */
   function renumberFanNames() {
@@ -2702,151 +2465,83 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Updates the participation state of a fan card.
-   * Finds the fan card by token and updates its toggle switch state.
-   * 
-   * @param {string} token - Fan token to update
-   * @param {string} state - Participation state ("ACTIVE", "INACTIVE", or "ERROR")
-   * @returns {boolean} True if update was successful, false if token not found or invalid
+   * Updates the participation state of a fan card's toggle switch.
+   * @param {number} slot - Fan slot
+   * @param {string} state - "ACTIVE", "INACTIVE", or "ERROR"
+   * @returns {boolean} False if the slot is not shown or the state is invalid
    */
-  function setFanStatus(token, state) {
-    if (!token || typeof token !== "string") {
+  function setFanStatus(slot, state) {
+    const card = findCard(slot);
+    const switchEl = card ? card.querySelector(".switch") : null;
+    const inputEl = switchEl ? switchEl.querySelector("input[type='checkbox']") : null;
+    if (!switchEl || !inputEl) return false;
+
+    // Remove error class first
+    switchEl.classList.remove("error");
+    switchEl.classList.remove("recovering");
+    switchEl.removeAttribute("title");
+    
+    // Set state based on participation state
+    if (state === "ACTIVE") {
+      inputEl.checked = true;
+    } else if (state === "INACTIVE") {
+      inputEl.checked = false;
+    } else if (state === "ERROR") {
+      inputEl.checked = false;
+      switchEl.classList.add("error");
+    } else {
       return false;
     }
-
-    const searchToken = token.trim().toLowerCase();
-    const cards = fanGrid.querySelectorAll(".fan-card");
-    
-    for (const card of cards) {
-      const storedToken = (card.getAttribute("data-token") || "").toLowerCase();
-      if (storedToken === searchToken) {
-        const switchEl = card.querySelector(".switch");
-        const inputEl = switchEl ? switchEl.querySelector("input[type='checkbox']") : null;
-        
-        if (switchEl && inputEl) {
-          // Remove error class first
-          switchEl.classList.remove("error");
-          switchEl.classList.remove("recovering");
-          switchEl.removeAttribute("title");
-          
-          // Set state based on participation state
-          if (state === "ACTIVE") {
-            inputEl.checked = true;
-          } else if (state === "INACTIVE") {
-            inputEl.checked = false;
-          } else if (state === "ERROR") {
-            inputEl.checked = false;
-            switchEl.classList.add("error");
-          } else {
-            return false;
-          }
-          if (window.startFanAnimation) window.startFanAnimation();
-          return true;
-        }
-      }
-    }
-
-    return false;
+    if (window.startFanAnimation) window.startFanAnimation();
+    return true;
   }
 
   /**
    * Updates fan recovery UI state (tooltip + disabled).
    * recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action), 3=credential rejected
    */
-  function setFanRecoveryState(token, recovery) {
-    if (!token || typeof token !== "string") return false;
-    const searchToken = token.trim().toLowerCase();
-    const cards = fanGrid.querySelectorAll(".fan-card");
-    for (const card of cards) {
-      const storedToken = (card.getAttribute("data-token") || "").toLowerCase();
-      if (storedToken !== searchToken) continue;
+  function setFanRecoveryState(slot, recovery) {
+    const card = findCard(slot);
+    const switchEl = card ? card.querySelector(".switch") : null;
+    const inputEl = switchEl ? switchEl.querySelector("input[type='checkbox']") : null;
+    if (!switchEl || !inputEl) return false;
 
-      const switchEl = card.querySelector(".switch");
-      const inputEl = switchEl ? switchEl.querySelector("input[type='checkbox']") : null;
-      if (!switchEl || !inputEl) return false;
+    // Store recovery state on input (so change handler can respect it)
+    inputEl.dataset.recovery = String(recovery || 0);
 
-      // Store recovery state on input (so change handler can respect it)
-      inputEl.dataset.recovery = String(recovery || 0);
-
-      // Rejected credential: visible hint instead of the token/serial line
-      const tokenEl = card.querySelector(".fan-token");
-      if (tokenEl) {
-        if (!tokenEl.dataset.label) tokenEl.dataset.label = tokenEl.textContent;
-        const rejected = (recovery | 0) === 3;
-        tokenEl.textContent = rejected
-          ? (isXiaomiToken(token) ? "Token rejected · tap the fan" : "Password rejected · tap the fan")
-          : tokenEl.dataset.label;
-        tokenEl.classList.toggle("is-rejected", rejected);
-      }
-
-      // Visual + tooltip
-      switchEl.classList.remove("recovering");
-      if ((recovery | 0) === 1) {
-        switchEl.classList.add("recovering");
-        switchEl.setAttribute("title", "Recovering…");
-      } else if ((recovery | 0) === 2) {
-        // Exhausted: user action required, do NOT disable the switch
-        switchEl.setAttribute("title", "Auto-recovery failed. Toggle to retry.");
-      } else {
-        switchEl.removeAttribute("title");
-      }
-
-      // Disabled logic: in-flight and cooldown are handled by change handler; recovery(1) forces disable.
-      if ((recovery | 0) === 1) {
-        inputEl.disabled = true;
-      } else {
-        // Only re-enable if not in-flight and not cooling down
-        const now = Date.now();
-        const inFlight = inputEl.dataset.inFlight === "1";
-        const until = parseInt(inputEl.dataset.cooldownUntil || "0", 10) || 0;
-        if (!inFlight && now >= until) inputEl.disabled = false;
-      }
-      return true;
+    // Rejected credential: visible hint instead of the model/serial line
+    const tokenEl = card.querySelector(".fan-token");
+    if (tokenEl) {
+      const rejected = (recovery | 0) === 3;
+      tokenEl.textContent = rejected
+        ? (fanType === "dyson" ? "Password rejected · tap the fan" : "Token rejected · tap the fan")
+        : tokenEl.dataset.label;
+      tokenEl.classList.toggle("is-rejected", rejected);
     }
-    return false;
-  }
 
-  /**
-   * Updates a fan token in both UI and global list.
-   * Updates the DOM card's data-token attribute and display text, and synchronizes window.fanTokens.
-   * 
-   * @param {string} oldToken - Old token value
-   * @param {string} newToken - New token value
-   * @returns {void}
-   * @private
-   */
-  function updateFanTokenInUI(oldToken, newToken) {
-    const oldLower = (oldToken || "").toLowerCase();
-    const newTrimmed = (newToken || "").trim();
-    const oldId8 = (oldToken || "").substring(0, 8);
-    const newId8 = newTrimmed.substring(0, 8);
+    // Visual + tooltip
+    switchEl.classList.remove("recovering");
+    if ((recovery | 0) === 1) {
+      switchEl.classList.add("recovering");
+      switchEl.setAttribute("title", "Recovering…");
+    } else if ((recovery | 0) === 2) {
+      // Exhausted: user action required, do NOT disable the switch
+      switchEl.setAttribute("title", "Auto-recovery failed. Toggle to retry.");
+    } else {
+      switchEl.removeAttribute("title");
+    }
 
-    // Update DOM card (token, fan-id, blade and gradient ids for the animation)
-    const cards = fanGrid.querySelectorAll(".fan-card");
-    cards.forEach((card) => {
-      const stored = (card.getAttribute("data-token") || "").toLowerCase();
-      if (stored !== oldLower) return;
-      card.setAttribute("data-token", newTrimmed);
-      card.setAttribute("data-fan-id", newId8);
-      const tokenEl = card.querySelector(".fan-token");
-      if (tokenEl) {
-        tokenEl.textContent = "Token: " + shortenToken(newTrimmed);
-        tokenEl.dataset.label = tokenEl.textContent;
-        tokenEl.classList.remove("is-rejected");
-      }
-      const blades = card.querySelector(`#FanBlades-${oldId8}`);
-      if (blades) blades.id = `FanBlades-${newId8}`;
-      const grad = card.querySelector(`#paint0_linear_477_2350_${oldId8}`);
-      if (grad) grad.id = `paint0_linear_477_2350_${newId8}`;
-      const stroke = card.querySelector(`path[stroke="url(#paint0_linear_477_2350_${oldId8})"]`);
-      if (stroke) stroke.setAttribute("stroke", `url(#paint0_linear_477_2350_${newId8})`);
-    });
-
-    // Update global list
-    window.fanTokens = window.fanTokens.map((t) =>
-      (t || "").toLowerCase() === oldLower ? newTrimmed : t
-    );
-    if (typeof window.startFanAnimation === "function") window.startFanAnimation();
+    // Disabled logic: in-flight and cooldown are handled by change handler; recovery(1) forces disable.
+    if ((recovery | 0) === 1) {
+      inputEl.disabled = true;
+    } else {
+      // Only re-enable if not in-flight and not cooling down
+      const now = Date.now();
+      const inFlight = inputEl.dataset.inFlight === "1";
+      const until = parseInt(inputEl.dataset.cooldownUntil || "0", 10) || 0;
+      if (!inFlight && now >= until) inputEl.disabled = false;
+    }
+    return true;
   }
 
   // Fan art geometry: 7 identical blades and 2 x 44 radial spokes, generated instead of embedded
@@ -2866,39 +2561,43 @@ window.startRebootMonitoring = function (options) {
     return [b + "z", s];
   })();
 
+  /** IP or "" while the fan has none yet. @private */
+  function fanIp(fan) {
+    return fan.ip && fan.ip !== "0.0.0.0" ? fan.ip : "";
+  }
+
+  /** Model or serial, IP and the card line built from both. @private */
+  function setCardInfo(card, fan) {
+    card.dataset.label = fan.label || "";
+    card.dataset.ip = fanIp(fan);
+    const tokenEl = card.querySelector(".fan-token");
+    if (tokenEl) {
+      tokenEl.dataset.label = [card.dataset.label, card.dataset.ip].filter(Boolean).join(" · ");
+      tokenEl.textContent = tokenEl.dataset.label;
+      tokenEl.classList.remove("is-rejected");
+    }
+  }
+
   /**
-   * Creates a new fan card element and adds it to the grid.
-   * Automatically renumbers fan names, updates button state, and calls Arduino callback.
-   * 
-   * @param {string} token - Fan token (32-character hexadecimal string)
-   * @param {Object} [opts={}] - Options object
-   * @param {string} [opts.participationState="INACTIVE"] - Initial participation state ("ACTIVE", "INACTIVE", or "ERROR")
+   * Creates a fan card and adds it to the grid.
+   * @param {{slot: number, ip?: string, label?: string}} fan
+   * @param {Object} [opts={}]
+   * @param {string} [opts.participationState="INACTIVE"] - "ACTIVE", "INACTIVE", or "ERROR"
    * @returns {HTMLElement} Created fan card element
    * @private
    */
-  function createFanCard(token, opts = {}) {
-    const fanName = "Fan " + (getFanCount() + 1);
-    // Default to INACTIVE if no state specified
+  function createFanCard(fan, opts = {}) {
+    const slot = Number(fan.slot);
     const participationState = opts.participationState || "INACTIVE";
-    
-    // Determine initial toggle state
-    let isChecked = false;
-    let hasError = false;
-    if (participationState === "ACTIVE") {
-      isChecked = true;
-    } else if (participationState === "ERROR") {
-      hasError = true;
-    }
+    const isChecked = participationState === "ACTIVE";
+    const switchClass = participationState === "ERROR" ? "switch error" : "switch";
 
     const card = document.createElement("div");
     card.className = "fan-card";
-    card.setAttribute("data-token", token);
-
-    const switchClass = hasError ? "switch error" : "switch";
-    
+    card.dataset.slot = String(slot);
     card.innerHTML = `
-      <div class="fan-art" role="button" tabindex="0" aria-label="Edit fan">
-        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${window.fanIdOf(token)}"><path fill="#b5b5b5" d="${FAN_BLADES}"/></g><path stroke="#d8d8d8" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path stroke="#d8d8d8" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path fill="#fffdfd" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${window.fanIdOf(token)})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path stroke="#e6e6e6" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path stroke="#e0e0e0" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${window.fanIdOf(token)}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#EFEFEF"/><stop offset="1" stop-color="#BABABA"/></linearGradient></defs></svg>
+      <div class="fan-art" role="button" tabindex="0" aria-label="Fan details">
+        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${slot}"><path fill="#b5b5b5" d="${FAN_BLADES}"/></g><path stroke="#d8d8d8" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path stroke="#d8d8d8" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path fill="#fffdfd" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${slot})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path stroke="#e6e6e6" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path stroke="#e0e0e0" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${slot}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#EFEFEF"/><stop offset="1" stop-color="#BABABA"/></linearGradient></defs></svg>
       </div>
       <div class="fan-meta">
         <label class="${switchClass}">
@@ -2906,493 +2605,49 @@ window.startRebootMonitoring = function (options) {
           <span class="slider round"></span>
         </label>
         <div>
-          <div class="fan-name">${fanName}</div>
-          <div class="fan-token">${isXiaomiToken(token) ? "Token: " + shortenToken(token) : "Serial: " + window.escapeHtml(token)}</div>
+          <div class="fan-name"></div>
+          <div class="fan-token"></div>
         </div>
       </div>
     `;
-    
-    // Store fan ID for API v1 (Xiaomi: first 8 of the token, Dyson: last 8 of the serial)
-    card.setAttribute("data-fan-id", window.fanIdOf(token));
-
+    setCardInfo(card, fan);
     fanGrid.appendChild(card);
-
-    // Sync token list with DOM
-    rebuildTokenListFromDOM();
     renumberFanNames();
     updateAddFanButtonState();
-    
-    // Call Arduino callback
-    if (typeof window.onFanAdded === "function") {
-      window.onFanAdded(token, opts);
-    }
-    
     return card;
   }
 
   /**
-   * Validates token input in real-time for Add Fan modal.
-   * Checks length, format, duplicates, and maximum fan count.
-   * 
-   * @param {string} value - Token value to validate
-   * @returns {{valid: boolean, message?: string}} Validation result object
+   * Fan detail dialog: model or serial and IP, Edit opens the fan setup at this slot.
    * @private
    */
-  function validateTokenInput(value) {
-    return validateToken(value, {
-      allowEmpty: true,
-      checkDuplicates: true,
-      checkMaxFans: true
-    });
-  }
-
-  /**
-   * Validates token input for edit modal in real-time.
-   * Excludes oldToken from duplicate check to allow keeping the same token.
-   * 
-   * @param {string} value - Token value to validate
-   * @param {string} oldToken - Original token value to exclude from duplicate check
-   * @returns {{valid: boolean, message?: string}} Validation result object
-   * @private
-   */
-  function validateTokenInputForEdit(value, oldToken) {
-    return validateToken(value, {
-      excludeToken: oldToken,
-      allowEmpty: true,
-      checkDuplicates: true
-    });
-  }
-
-  /**
-   * Opens the Add Fan modal.
-   * Creates modal with token input field, real-time validation, and dynamic save button state.
-   * Save button starts inactive and becomes active (CTA) when valid token is entered.
-   * 
-   * @returns {void}
-   */
-  function openAddFanModal() {
-    if (getFanCount() >= MAX_FANS) return;
-
-    const container = document.createElement("div");
-    container.innerHTML = `
-      <input
-        type="text"
-        class="fan-token-input fan-token-input-full"
-        placeholder="${TOKEN_LENGTH}-char hex token"
-        maxlength="${TOKEN_LENGTH}"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <div class="fan-modal-error" aria-live="polite"></div>
-    `;
-
-    const tokenInput = container.querySelector(".fan-token-input");
-    const errorEl = container.querySelector(".fan-modal-error");
-    let saveButton = null;
-
-    /**
-     * Shows error message in the modal error element.
-     * 
-     * @param {string} msg - Error message to display
-     * @returns {void}
-     * @private
-     */
-    function showError(msg) {
-      if (msg) {
-      errorEl.textContent = msg;
-        errorEl.classList.add("is-visible");
-      } else {
-        errorEl.textContent = "";
-        errorEl.classList.remove("is-visible");
-      }
+  function openFanDetails(card) {
+    const esc = window.escapeHtml;
+    const nameEl = card.querySelector(".fan-name");
+    const inputEl = card.querySelector("input[type='checkbox']");
+    const rejected = inputEl && (inputEl.dataset.recovery | 0) === 3;
+    const dyson = fanType === "dyson";
+    const rows = [
+      `${dyson ? "Serial" : "Model"}: ${esc(card.dataset.label || "not known yet")}`,
+      `IP: ${esc(card.dataset.ip || "not known yet")}`,
+    ];
+    const note = rejected
+      ? `<p class="modal-text">The fan rejected the ${dyson ? "password" : "token"}. Use Edit to enter it again.</p>`
+      : "";
+    const buttons = [{ type: "cancel", label: "Close", className: "btn btn-regular btn-tertiary", closeOnClick: true }];
+    if (fanSetupAvailable) {
+      buttons.push({
+        type: "save", label: "Edit", className: "btn btn-regular btn-cta", closeOnClick: false,
+        onClick: () => { openFanSetupEntry({ fan: card.dataset.slot }); return true; },
+      });
     }
-
-    /**
-     * Clears error message from the modal error element.
-     * 
-     * @returns {void}
-     * @private
-     */
-    function clearError() {
-      errorEl.textContent = "";
-      errorEl.classList.remove("is-visible");
-    }
-
-    /**
-     * Updates Save button state based on token validation.
-     * Enables/disables button and applies appropriate styling.
-     * 
-     * @returns {void}
-     * @private
-     */
-    function updateSaveButtonState() {
-      if (!saveButton) return;
-      const validation = validateTokenInput(tokenInput.value);
-      const isValid = validation.valid;
-      
-      saveButton.disabled = !isValid;
-      if (isValid) {
-        saveButton.classList.remove("btn-inactive");
-      } else {
-        saveButton.classList.add("btn-inactive");
-      }
-    }
-
-    // Real-time validation on input (debounced for performance)
-    const handleInput = debounce(() => {
-      const validation = validateTokenInput(tokenInput.value);
-      if (validation.message) {
-        showError(validation.message);
-      } else {
-        clearError();
-      }
-      updateSaveButtonState();
-    }, TIMING.INPUT_DEBOUNCE_MS);
-
-    tokenInput.addEventListener("input", handleInput);
-
-    setTimeout(() => {
-      tokenInput.focus();
-      // Get save button reference after modal is opened and buttons are created
-      const footer = document.querySelector(".app-modal-footer");
-      if (footer) {
-        saveButton = footer.querySelector('button.btn-cta, button:not(.btn-tertiary)');
-        if (saveButton) {
-          saveButton.disabled = true;
-          saveButton.classList.add("btn-inactive");
-        }
-      }
-    }, 0);
-
     AppModal.open({
-      title: "Add Fan",
-      subline: "Enter a 32-character fan token",
-      content: container,
-      saveLabel: "Save",
-      cancelLabel: "Cancel",
-      showCancel: true,
-      onSave: () => {
-        clearError();
-        const result = validateToken(tokenInput.value);
-
-        if (!result.valid) {
-          showError(result.message);
-          updateSaveButtonState();
-          return false;
-        }
-
-        if (isTokenInUse(result.value)) {
-          showError("Token already in use.");
-          updateSaveButtonState();
-          return false;
-        }
-
-        if (getFanCount() >= MAX_FANS) {
-          showError("Maximum number of fans reached.");
-          updateSaveButtonState();
-          return false;
-        }
-
-        // Call API to add fan (persist to NVS and start discovery)
-        const token = result.value;
-        saveButton.disabled = true;
-        
-        window.ApiV1.addFan(token)
-          .then(apiResult => {
-            saveButton.disabled = false;
-            if (apiResult.ok) {
-              // API call succeeded
-              // NOTE: WebSocket FANS_SNAPSHOT may have already created the card
-              // Only create if it doesn't exist yet (prevents duplicate cards)
-              // Initial state is ERROR because fan is not yet discovered/connected
-              if (!isTokenInUse(token)) {
-                createFanCard(token, { participationState: "ERROR" });
-              }
-              
-              // Call Arduino callback (ERROR = not yet connected)
-              if (typeof window.onFanAdded === "function") {
-                window.onFanAdded(token, { participationState: "ERROR" });
-              }
-
-              tokenInput.value = "";
-              clearError();
-              AppModal.close();
-            } else {
-              // API call failed
-              if (handleFanTypeNotSet(apiResult.error)) {
-                tokenInput.value = "";
-                return;
-              }
-              showError(apiResult.error || 'Failed to add fan');
-              updateSaveButtonState();
-            }
-          })
-          .catch(err => {
-            saveButton.disabled = false;
-            showError('Network error: ' + (err.message || 'Unknown error'));
-            updateSaveButtonState();
-          });
-        
-        return false; // Don't close modal yet, wait for async result
-      },
-      onCancel: () => {
-        tokenInput.value = "";
-        clearError();
-      },
+      title: nameEl ? nameEl.textContent : "Fan",
+      subline: FAN_MAKER_LABEL[fanType] || "",
+      content: `<div class="modal-content-wrapper">${note}${rows.map((r) => `<p class="modal-text">${r}</p>`).join("")}</div>`,
+      buttons,
     });
   }
-
-  /**
-   * Opens the Edit/Delete Fan modal.
-   * Provides real-time validation and dynamic button states:
-   * - Save button starts inactive, becomes CTA when token is changed and valid
-   * - Delete button changes to tertiary when Save becomes CTA
-   * - Real-time validation with error messages
-   * - Cancel resets input to original token value
-   * 
-   * @param {HTMLElement} cardEl - Fan card element to edit
-   * @returns {void}
-   */
-  function openEditFanModal(cardEl) {
-    const oldToken = cardEl.getAttribute("data-token") || "";
-    if (!isXiaomiToken(oldToken)) {
-      openDysonFanModal(oldToken);
-      return;
-    }
-    const container = document.createElement("div");
-
-    const label = document.createElement("div");
-    label.className = "hr-modal-label";
-    label.textContent = "Edit Fan Token";
-
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = oldToken;
-    input.maxLength = TOKEN_LENGTH;
-    input.className = "fan-token-input fan-token-input-full";
-    input.placeholder = `${TOKEN_LENGTH}-char hex token`;
-    input.autocomplete = "off";
-    input.spellcheck = false;
-
-    const errorEl = document.createElement("div");
-    errorEl.className = "fan-modal-error";
-    errorEl.setAttribute("aria-live", "polite");
-
-    container.appendChild(label);
-    container.appendChild(input);
-    container.appendChild(errorEl);
-
-    let saveButton = null;
-    let deleteButton = null;
-
-    /**
-     * Shows error message in the modal error element.
-     * 
-     * @param {string} msg - Error message to display
-     * @returns {void}
-     * @private
-     */
-    function showError(msg) {
-      if (msg) {
-        errorEl.textContent = msg;
-        errorEl.classList.add("is-visible");
-      } else {
-        errorEl.textContent = "";
-        errorEl.classList.remove("is-visible");
-      }
-    }
-
-    /**
-     * Clears error message from the modal error element.
-     * 
-     * @returns {void}
-     * @private
-     */
-    function clearError() {
-      errorEl.textContent = "";
-      errorEl.classList.remove("is-visible");
-    }
-
-    /**
-     * Checks if the current token value has changed from the original.
-     * 
-     * @returns {boolean} True if token has changed, false otherwise
-     * @private
-     */
-    function hasTokenChanged() {
-      const currentValue = input.value.trim();
-      const oldTrimmed = oldToken.trim();
-      return currentValue.toLowerCase() !== oldTrimmed.toLowerCase();
-    }
-
-    /**
-     * Updates Save and Delete button states based on token validation and change status.
-     * Save button becomes CTA when token is changed and valid; Delete becomes tertiary when Save is CTA.
-     * 
-     * @returns {void}
-     * @private
-     */
-    function updateButtonStates() {
-      if (!saveButton || !deleteButton) return;
-
-      const currentValue = input.value.trim();
-      const hasChanged = hasTokenChanged();
-      const validation = validateTokenInputForEdit(currentValue, oldToken);
-      const isValid = validation.valid && hasChanged;
-
-      // Update Save button
-      if (isValid) {
-        // Token changed and valid - make Save button CTA
-        saveButton.disabled = false;
-        saveButton.classList.remove("btn-inactive", "btn-primary");
-        saveButton.classList.add("btn-cta");
-      } else {
-        // Token unchanged or invalid - make Save button inactive
-        saveButton.disabled = true;
-        saveButton.classList.remove("btn-cta", "btn-primary");
-        saveButton.classList.add("btn-inactive");
-      }
-
-      // Update Delete button
-      if (isValid) {
-        // Save is CTA - make Delete tertiary
-        deleteButton.classList.remove("btn-danger");
-        deleteButton.classList.add("btn-tertiary");
-      } else {
-        // Save is inactive - make Delete danger
-        deleteButton.classList.remove("btn-tertiary");
-        deleteButton.classList.add("btn-danger");
-      }
-    }
-
-    // Real-time validation on input (debounced for performance)
-    const handleInput = debounce(() => {
-      const validation = validateTokenInputForEdit(input.value, oldToken);
-      if (validation.message) {
-        showError(validation.message);
-      } else {
-        clearError();
-      }
-      updateButtonStates();
-    }, TIMING.INPUT_DEBOUNCE_MS);
-
-    input.addEventListener("input", handleInput);
-
-    setTimeout(() => {
-      input.focus();
-      // Get button references after modal is opened and buttons are created
-      const footer = document.querySelector(".app-modal-footer");
-      if (footer) {
-        const buttons = footer.querySelectorAll("button");
-        buttons.forEach((btn) => {
-          if (btn.id === "save" || btn.textContent.trim() === "Save") {
-            saveButton = btn;
-          } else if (btn.id === "delete" || btn.textContent.trim() === "Delete") {
-            deleteButton = btn;
-          }
-        });
-        
-        // Initialize button states
-        if (saveButton) {
-          saveButton.disabled = true;
-          saveButton.classList.remove("btn-primary", "btn-cta");
-          saveButton.classList.add("btn-inactive");
-        }
-        if (deleteButton) {
-          deleteButton.classList.remove("btn-tertiary");
-          deleteButton.classList.add("btn-danger");
-        }
-      }
-    }, 0);
-
-    appendFanSetupLink(container, oldToken);
-    AppModal.open({
-      title: "Edit Fan",
-      subline: "Modify fan token or remove fan",
-      content: container,
-      buttons: [
-        {
-          id: "cancel",
-          type: "cancel",
-          label: "Cancel",
-          className: "btn btn-regular btn-tertiary",
-          closeOnClick: true,
-          onClick: () => {
-            // Reset input to original value on cancel
-            input.value = oldToken;
-            clearError();
-          },
-        },
-        {
-          id: "delete",
-          type: "delete",
-          label: "Delete",
-          className: "btn btn-regular btn-danger",
-          closeOnClick: true,
-          onClick: () => {
-            removeFanByToken(oldToken);
-          },
-        },
-        {
-          id: "save",
-          type: "save",
-          label: "Save",
-          className: "btn btn-regular btn-inactive",
-          closeOnClick: false,
-          onClick: () => {
-            clearError();
-            const inputToken = input.value.trim();
-            const validation = validateToken(inputToken);
-
-            if (!validation.valid) {
-              showError(validation.message);
-              updateButtonStates();
-              return false;
-            }
-
-            if (isTokenInUse(validation.value, oldToken)) {
-              showError("Token already in use.");
-              updateButtonStates();
-              return false;
-            }
-
-            // Call API to update fan token (persist to NVS and start discovery)
-            const newToken = validation.value;
-            saveButton.disabled = true;
-            
-            window.ApiV1.updateFan(oldToken, newToken)
-              .then(apiResult => {
-                saveButton.disabled = false;
-                if (apiResult.ok) {
-                  // API call succeeded - update UI
-                  updateFanTokenInUI(oldToken, newToken);
-                  cardEl.setAttribute("data-token", newToken);
-                  
-                  // Call Arduino callback
-                  if (typeof window.onFanUpdated === "function") {
-                    window.onFanUpdated(oldToken, newToken);
-                  }
-
-                  AppModal.close();
-                } else {
-                  // API call failed
-                  showError(apiResult.error || 'Failed to update fan');
-                  updateButtonStates();
-                }
-              })
-              .catch(err => {
-                saveButton.disabled = false;
-                showError('Network error: ' + (err.message || 'Unknown error'));
-                updateButtonStates();
-              });
-            
-            return false; // Don't close modal yet, wait for async result
-          },
-        },
-      ],
-    });
-  }
-
 
   /**
    * Applies the fan type from system/info: button label and manufacturer line.
@@ -3457,57 +2712,6 @@ window.startRebootMonitoring = function (options) {
     });
   }
 
-  /**
-   * The page still holds a manufacturer the firmware no longer has (e.g. after a
-   * factory or fan reset): switch to the manufacturer choice instead of failing.
-   * @private
-   */
-  function handleFanTypeNotSet(error) {
-    if (error !== "fan_type_not_set") return false;
-    AppModal.close();
-    setFanType("none");
-    openFanTypeModal();
-    return true;
-  }
-
-  /**
-   * Fan type not chosen yet: pick the manufacturer, store it, wait for the reboot.
-   * @private
-   */
-  function openFanTypeModal() {
-    const choose = (type) => {
-      AppModal.open({
-        title: "Restarting...",
-        icon: "--icon-spinner-svg-data",
-        content: `<div class="modal-content-centered"><p class="modal-text">Homewind restarts with ${FAN_MAKER_LABEL[type]} fans. The page will reload automatically.</p></div>`,
-        buttons: [],
-        actions: false,
-      });
-      window.ApiV1.setFanType(type).then((res) => {
-        if (!res.ok) {
-          window.showErrorModal({ message: "The fan manufacturer could not be set.", reason: res.error ? String(res.error) : undefined },
-                                { title: "Fan Manufacturer" });
-          return;
-        }
-        window.startRebootMonitoring({ endpoint: "/api/v1/system/info" });
-      });
-      return true;
-    };
-    AppModal.open({
-      title: "Fan Manufacturer",
-      subline: "One per Homewind",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts after the choice. To switch later, use Fan Reset in Reset All Settings.</p></div>`,
-      buttons: [
-        { type: "save", label: "Xiaomi", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: () => choose("xiaomi") },
-        { type: "save", label: "Dyson", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: () => choose("dyson") },
-        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-      ],
-      onOpen: () => {
-        const footerEl = document.querySelector(".app-modal-footer");
-        if (footerEl) footerEl.classList.add("app-modal-footer-vertical");
-      },
-    });
-  }
 
   const FAN_SETUP_ERRORS = {
     maintenance_active: "Homewind is busy with another task. Please try again in a moment.",
@@ -3520,7 +2724,7 @@ window.startRebootMonitoring = function (options) {
 
   /**
    * Fan setup mode entry: manufacturer (when none is set), restart question, setup page.
-   * @param {{open?: string, fan?: string}} params - open "add" or a stored fan's token/serial
+   * @param {{open?: string, fan?: string}} params - open "add" or a stored fan's slot
    * @private
    */
   function openFanSetupEntry(params) {
@@ -3605,517 +2809,51 @@ window.startRebootMonitoring = function (options) {
     fail("Homewind did not start the fan setup.", "Reload the page.");
   }
 
-  /** Edit dialogs: link into the fan setup mode for this fan. @private */
-  function appendFanSetupLink(container, token) {
-    if (!fanSetupAvailable) return;
-    const link = document.createElement("button");
-    link.type = "button";
-    link.className = "setup-link";
-    link.textContent = "Edit in Fan Setup";
-    link.addEventListener("click", () => openFanSetupEntry({ fan: token }));
-    container.appendChild(link);
-  }
-
   /**
-   * Add Dyson Fan: serial, product type and local MQTT credential from the Dyson account, IP.
-   * @private
+   * Shows the fans from FANS_SNAPSHOT or the state backfill.
+   * @param {Array<{slot: number, ip?: string, label?: string, participationState?: string, recovery?: number}>} fansArray
    */
-  function openAddDysonFanModal() {
-    if (getFanCount() >= MAX_FANS) return;
-    const container = document.createElement("div");
-    container.className = "dyson-fan-form";
-    container.innerHTML = `
-      <div class="hr-modal-label">Serial number</div>
-      <input type="text" name="serial" class="fan-token-input fan-token-input-full" placeholder="e.g. K3G-EU-ABC1234A" maxlength="23" autocomplete="off" spellcheck="false" />
-      <div class="hr-modal-label">Product type</div>
-      <input type="text" name="ptype" class="fan-token-input fan-token-input-full" placeholder="e.g. 438E" maxlength="7" autocomplete="off" spellcheck="false" />
-      <div class="hr-modal-label">MQTT password</div>
-      <input type="text" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="off" spellcheck="false" />
-      <div class="hr-modal-label">IP address</div>
-      <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
-      <div class="fan-modal-error" aria-live="polite"></div>
-    `;
-    const field = (n) => container.querySelector(`input[name="${n}"]`);
-    const errorEl = container.querySelector(".fan-modal-error");
-    let saveButton = null;
+  function restoreFans(fansArray) {
+    if (!Array.isArray(fansArray)) return;
+    const fans = fansArray.filter((f) => f && Number.isInteger(f.slot));
 
-    function showError(msg) {
-      errorEl.textContent = msg || "";
-      errorEl.classList.toggle("is-visible", !!msg);
+    // Same slots: update in place; a rebuild drops the toggle's in-flight lock and cool-down
+    const slots = getSlots();
+    if (fans.length !== slots.length || !fans.every((f, i) => f.slot === slots[i])) {
+      fanGrid.querySelectorAll(".fan-card").forEach((card) => card.remove());
+      fans.forEach((f) => createFanCard(f));
     }
-
-    function validate() {
-      const v = {
-        serial: field("serial").value.trim(),
-        ptype: field("ptype").value.trim(),
-        cred: field("cred").value.trim(),
-        ip: field("ip").value.trim(),
-      };
-      if (!v.serial || !v.ptype || !v.cred || !v.ip) return { valid: false, message: "" };
-      if (!DYSON_SERIAL_REGEX.test(v.serial)) return { valid: false, message: "Serial: letters, digits and dashes, up to 23 characters." };
-      if (!DYSON_PTYPE_REGEX.test(v.ptype)) return { valid: false, message: "Product type: letters and digits, up to 7 characters (e.g. 438E)." };
-      if (!DYSON_CRED_REGEX.test(v.cred)) return { valid: false, message: "Password: up to 89 characters, no spaces." };
-      if (!IPV4_REGEX.test(v.ip)) return { valid: false, message: "Enter an IPv4 address like 192.168.1.50." };
-      if (isTokenInUse(v.serial)) return { valid: false, message: "This fan is already added." };
-      if (getFanCount() >= MAX_FANS) return { valid: false, message: "Maximum number of fans reached." };
-      return { valid: true, value: v };
-    }
-
-    function updateSaveButtonState() {
-      if (!saveButton) return;
-      const ok = validate().valid;
-      saveButton.disabled = !ok;
-      saveButton.classList.toggle("btn-inactive", !ok);
-    }
-
-    container.addEventListener("input", debounce(() => {
-      showError(validate().message);
-      updateSaveButtonState();
-    }, TIMING.INPUT_DEBOUNCE_MS));
-
-    setTimeout(() => {
-      field("serial").focus();
-      const footer = document.querySelector(".app-modal-footer");
-      if (footer) {
-        saveButton = footer.querySelector('button.btn-cta, button:not(.btn-tertiary)');
-        updateSaveButtonState();
-      }
-    }, 0);
-
-    AppModal.open({
-      title: "Add Dyson Fan",
-      subline: "Values from the Dyson account (e.g. opendyson)",
-      content: container,
-      saveLabel: "Save",
-      cancelLabel: "Cancel",
-      showCancel: true,
-      onSave: () => {
-        const result = validate();
-        if (!result.valid) {
-          showError(result.message || "Please fill in all fields.");
-          return false;
-        }
-        const v = result.value;
-        saveButton.disabled = true;
-        window.ApiV1.addDysonFan(v.serial, v.ptype, v.cred, v.ip).then((apiResult) => {
-          saveButton.disabled = false;
-          if (!apiResult.ok) {
-            if (handleFanTypeNotSet(apiResult.error)) {
-              field("cred").value = "";
-              return;
-            }
-            const messages = {
-              fan_exists: "This fan is already added.",
-              no_free_slot: "All fan slots are in use.",
-              busy: "Homewind is busy. Please try again.",
-            };
-            showError(messages[apiResult.error] || apiResult.error || "Failed to add fan");
-            return;
-          }
-          field("cred").value = "";
-          if (!isTokenInUse(v.serial)) createFanCard(v.serial, { participationState: "ERROR" });
-          AppModal.close();
-        });
-        return false;
-      },
-      onCancel: () => { field("cred").value = ""; },
+    fans.forEach((f) => {
+      setCardInfo(findCard(f.slot), f);
+      setFanStatus(f.slot, f.participationState || "INACTIVE");
+      setFanRecoveryState(f.slot, f.recovery | 0);
     });
-  }
-
-  /**
-   * Dyson fan details: the serial is the identity; IP and password can be changed (empty = unchanged).
-   * @private
-   */
-  function openDysonFanModal(serial) {
-    const container = document.createElement("div");
-    container.className = "dyson-fan-form";
-    container.innerHTML = `
-      <p class="dyson-fan-serial">${window.escapeHtml(serial)}</p>
-      <div class="hr-modal-label">New IP address</div>
-      <input type="text" name="ip" class="fan-token-input fan-token-input-full" placeholder="e.g. 192.168.1.50" maxlength="15" autocomplete="off" spellcheck="false" inputmode="decimal" />
-      <p class="modal-text-muted">Only needed if Homewind cannot find the fan. Tip: give the fan a fixed IP in your router.</p>
-      <div class="hr-modal-label">New MQTT password</div>
-      <input type="text" name="cred" class="fan-token-input fan-token-input-full" placeholder="88 characters from the Dyson account" maxlength="89" autocomplete="off" spellcheck="false" />
-      <p class="modal-text-muted">Leave empty to keep the stored password.</p>
-      <div class="fan-modal-error" aria-live="polite"></div>
-    `;
-    const input = container.querySelector('input[name="ip"]');
-    const credInput = container.querySelector('input[name="cred"]');
-    const errorEl = container.querySelector(".fan-modal-error");
-    let saveButton = null;
-
-    function showError(msg) {
-      errorEl.textContent = msg || "";
-      errorEl.classList.toggle("is-visible", !!msg);
-    }
-
-    // Something to save, and every filled field valid
-    function fieldsValid() {
-      const ip = input.value.trim();
-      const cred = credInput.value.trim();
-      return (ip || cred) && (!ip || IPV4_REGEX.test(ip)) && (!cred || DYSON_CRED_REGEX.test(cred));
-    }
-
-    function updateSaveButtonState() {
-      if (!saveButton) return;
-      const ok = !!fieldsValid();
-      saveButton.disabled = !ok;
-      saveButton.classList.toggle("btn-inactive", !ok);
-      saveButton.classList.toggle("btn-cta", ok);
-    }
-
-    const onInput = debounce(() => {
-      const ip = input.value.trim();
-      const cred = credInput.value.trim();
-      showError(ip && !IPV4_REGEX.test(ip) ? "Enter an IPv4 address like 192.168.1.50."
-        : cred && !DYSON_CRED_REGEX.test(cred) ? "Password: up to 89 characters, no spaces." : "");
-      updateSaveButtonState();
-    }, TIMING.INPUT_DEBOUNCE_MS);
-    input.addEventListener("input", onInput);
-    credInput.addEventListener("input", onInput);
-
-    // Stored values as placeholders: the IP and the first 12 password characters
-    fetch(`/api/v1/action/fan/info?id=${encodeURIComponent(serial)}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.text() : ""))
-      .then((text) => {
-        const ip = (/^ip=(.+)$/m.exec(text) || [])[1];
-        const cred = (/^cred=(.+)$/m.exec(text) || [])[1];
-        if (ip && ip !== "0.0.0.0") input.placeholder = ip;
-        if (cred) credInput.placeholder = `${cred}…`;
-      })
-      .catch(() => {});
-
-    setTimeout(() => {
-      const footer = document.querySelector(".app-modal-footer");
-      if (footer) {
-        saveButton = Array.from(footer.querySelectorAll("button")).find((b) => b.textContent.trim() === "Save") || null;
-        updateSaveButtonState();
-      }
-    }, 0);
-
-    appendFanSetupLink(container, serial);
-    AppModal.open({
-      title: "Edit Fan",
-      subline: "Dyson fan",
-      content: container,
-      buttons: [
-        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "delete", label: "Delete", className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { removeFanByToken(serial); } },
-        {
-          type: "save",
-          label: "Save",
-          className: "btn btn-regular btn-inactive",
-          closeOnClick: false,
-          onClick: () => {
-            if (!fieldsValid()) return false;
-            const ip = input.value.trim();
-            const cred = credInput.value.trim();
-            saveButton.disabled = true;
-            window.ApiV1.updateDyson(serial, ip, cred).then((apiResult) => {
-              saveButton.disabled = false;
-              if (!apiResult.ok) {
-                showError(/busy/.test(apiResult.error || "") ? "Homewind is busy. Please try again." : (apiResult.error || "Failed to save"));
-                return;
-              }
-              credInput.value = "";
-              AppModal.close();
-            });
-            return false;
-          },
-        },
-      ],
-    });
-  }
-
-  /**
-   * Adds a fan from token (public API).
-   * Validates token, checks maximum fan count, and creates fan card if valid.
-   * 
-   * @param {string} token - Fan token (32-character hexadecimal string)
-   * @param {Object} [options={}] - Options object
-   * @param {string} [options.participationState="INACTIVE"] - Initial participation state ("ACTIVE", "INACTIVE", or "ERROR")
-   * @returns {{success: boolean, error?: string}} Result object with success status and optional error message
-   */
-  function addFanFromToken(token, options = {}) {
-    const trimmedToken = (token || "").trim();
-    const result = (!isXiaomiToken(trimmedToken) && DYSON_SERIAL_REGEX.test(trimmedToken))
-      ? { valid: true, value: trimmedToken }
-      : validateToken(token);
-    if (!result.valid) {
-      return { success: false, error: result.message };
-    }
-
-    if (getFanCount() >= MAX_FANS) {
-      return { success: false, error: "Maximum number of fans reached." };
-    }
-
-    createFanCard(result.value, options);
-    // Note: onFanAdded callback is called in createFanCard()
-    return { success: true };
-  }
-
-  /**
-   * Removes a fan by token (public API).
-   * Finds fan card by token, removes it from DOM, and calls Arduino callback.
-   * 
-   * @param {string} token - Token to remove
-   * @returns {boolean} True if fan was removed, false if token not found or invalid
-   */
-  function removeFanByToken(token) {
-    const search = (token || "").trim().toLowerCase();
-    if (!search) return false;
-
-    // Find the card first to get the full token
-    const cards = fanGrid.querySelectorAll(".fan-card");
-    let cardToRemove = null;
-    let removedToken = null;
-
-    cards.forEach((card) => {
-      if (cardToRemove) return;
-      const stored = (card.getAttribute("data-token") || "").toLowerCase();
-      if (stored === search) {
-        removedToken = card.getAttribute("data-token"); // Get original case
-        cardToRemove = card;
-      }
-    });
-
-    if (!cardToRemove) {
-      return false;
-    }
-
-    // Flag to ensure we only remove once (handles race conditions with WebSocket updates)
-    let removed = false;
-    
-    // Helper to safely remove the card (only once)
-    const doRemove = () => {
-      if (removed) return false;
-      
-      // Check if card still exists and is a child of fanGrid
-      if (!cardToRemove || !cardToRemove.parentNode || cardToRemove.parentNode !== fanGrid) {
-        removed = true; // Mark as handled even if already gone
-        return false;
-      }
-      
-      try {
-        fanGrid.removeChild(cardToRemove);
-        removed = true;
-        renumberFanNames();
-        rebuildTokenListFromDOM();
-        updateAddFanButtonState();
-        return true;
-      } catch (err) {
-        // Card was already removed (race condition with WebSocket/restoreFans)
-        removed = true;
-        return false;
-      }
-    };
-
-    // Call API to remove fan (sets speed to 0, turns off, deletes from NVS)
-    const fanId = window.fanIdOf(removedToken);
-    // The card stays until the device confirms: else it reappears with the next FANS_SNAPSHOT
-    const showRemoveError = (msg) => window.showErrorModal({ message: "The fan could not be removed.", reason: msg ? String(msg) : undefined }, { title: "Fan Not Removed" });
-    window.ApiV1.removeFan(fanId)
-      .then(apiResult => {
-        if (!apiResult.ok) {
-          showRemoveError(apiResult.error && (apiResult.error.message || apiResult.error));
-          return;
-        }
-        // Call Arduino callback only if we actually removed it
-        if (doRemove() && typeof window.onFanRemoved === "function") {
-          window.onFanRemoved(removedToken);
-        }
-      })
-      .catch(err => showRemoveError(err && err.message));
-
-    return true; // Return true immediately (async removal)
-  }
-
-  /**
-   * Removes a fan by index (public API).
-   * Removes fan card at specified index, renumbers remaining fans, and calls Arduino callback.
-   * 
-   * @param {number} index - Zero-based index of fan to remove
-   * @returns {boolean} True if fan was removed, false if index is invalid
-   */
-  function removeFanByIndex(index) {
-    const cards = fanGrid.querySelectorAll(".fan-card");
-    const idx = Number(index);
-
-    if (Number.isNaN(idx) || idx < 0 || idx >= cards.length) return false;
-
-    const card = cards[idx];
-    const token = card.getAttribute("data-token");
-    fanGrid.removeChild(card);
-
-    renumberFanNames();
-    rebuildTokenListFromDOM();
     updateAddFanButtonState();
-    
-    // Call Arduino callback
-    if (typeof window.onFanRemoved === "function") {
-      window.onFanRemoved(token);
-    }
-    
-    return true;
   }
 
   /**
-   * Removes all fans (public API).
-   * Removes all fan cards from DOM and calls Arduino callback for each removed fan.
-   * 
-   * @returns {void}
-   */
-  function removeAllFans() {
-    const tokens = [...window.fanTokens];
-    fanGrid.querySelectorAll(".fan-card").forEach((card) =>
-      fanGrid.removeChild(card)
-    );
-    rebuildTokenListFromDOM();
-    updateAddFanButtonState();
-    
-    // Call Arduino callback for each removed fan
-    if (typeof window.onFanRemoved === "function") {
-      tokens.forEach((token) => {
-        window.onFanRemoved(token);
-      });
-    }
-  }
-
-  /**
-   * Restores all fans from stored values (for Arduino initialization).
-   * Clears existing fans and adds all fans from the provided array.
-   * This function is typically called by Arduino on page load to restore fans from Preferences/NVS.
-   * 
-   * @param {Array<Object>} fansArray - Array of fan objects to restore
-   * @param {string} fansArray[].token - Fan token (32-character hexadecimal string)
-   * @param {string} [fansArray[].participationState="INACTIVE"] - Initial participation state ("ACTIVE", "INACTIVE", or "ERROR")
-   * @param {boolean} [suppressCallbacks=false] - If true, suppresses Arduino callbacks during restore
-   * @returns {{success: boolean, restored: number, errors: Array<string>}} Result object with restore status
-   * 
-   * @example
-   * // Arduino calls this on page load:
-   * fanManager.restoreFans([
-   *   { token: "412a2c36f14d0939238635f96f73d71c", participationState: "ACTIVE" },
-   *   { token: "a1b2c3d4e5f6789012345678901234ab", participationState: "INACTIVE" }
-   * ]);
-   */
-  function restoreFans(fansArray, suppressCallbacks = false) {
-    if (!Array.isArray(fansArray)) {
-      return { success: false, restored: 0, errors: ["Invalid input: expected array"] };
-    }
-
-    // Same token list: update states only; a rebuild drops the toggle's in-flight lock and cool-down
-    const norm = (t) => String(t || "").trim().toLowerCase();
-    if (fansArray.length === window.fanTokens.length &&
-        fansArray.every((f, i) => f && norm(f.token) === norm(window.fanTokens[i]))) {
-      fansArray.forEach((f) => setFanStatus(f.token, f.participationState || "INACTIVE"));
-      updateAddFanButtonState();
-      return { success: true, restored: fansArray.length };
-    }
-
-    // Clear existing fans silently (without callbacks)
-    const existingTokens = [...window.fanTokens];
-    fanGrid.querySelectorAll(".fan-card").forEach((card) =>
-      fanGrid.removeChild(card)
-    );
-    rebuildTokenListFromDOM();
-    
-    // Optionally call callbacks for removed fans
-    if (!suppressCallbacks && typeof window.onFanRemoved === "function") {
-      existingTokens.forEach((token) => {
-        window.onFanRemoved(token);
-      });
-    }
-
-    // Restore fans from array
-    let restored = 0;
-    const errors = [];
-
-    for (const fan of fansArray) {
-      if (!fan || typeof fan !== "object") {
-        errors.push("Invalid fan object in array");
-        continue;
-      }
-
-      const token = fan.token;
-      if (!token || typeof token !== "string") {
-        errors.push("Fan object missing or invalid token");
-        continue;
-      }
-
-      const options = {
-        participationState: fan.participationState || "INACTIVE", // Default to INACTIVE
-      };
-
-      // Temporarily suppress callback if requested
-      let originalCallback = null;
-      if (suppressCallbacks) {
-        originalCallback = window.onFanAdded;
-        window.onFanAdded = undefined;
-      }
-
-      const result = addFanFromToken(token, options);
-      
-      // Restore callback
-      if (suppressCallbacks && originalCallback !== undefined) {
-        window.onFanAdded = originalCallback;
-      }
-
-      if (result.success) {
-        restored++;
-      } else {
-        errors.push(`Failed to restore fan ${token}: ${result.error || "Unknown error"}`);
-      }
-    }
-
-    updateAddFanButtonState();
-
-    return {
-      success: errors.length === 0,
-      restored: restored,
-      errors: errors.length > 0 ? errors : undefined,
-    };
-  }
-
-  /**
-   * Initializes event listeners for fan management.
-   * Attaches click handlers to Add Fan button and fan cards, and updates button state.
-   * 
-   * @returns {void}
+   * Attaches the Add Fan, card and toggle handlers.
    * @private
    */
   function initializeFanManager() {
     loadFanType();
-    // Add Fan button handler
     addFanButton.addEventListener("click", (evt) => {
       evt.preventDefault();
-      if (addFanButton.disabled) return;
-      if (fanSetupAvailable) openFanSetupEntry({ open: "add" });
-      else if (fanType === "none") openFanTypeModal();
-      else if (fanType === "dyson") openAddDysonFanModal();
-      else openAddFanModal();
+      if (addFanButton.disabled || !fanSetupAvailable) return;
+      openFanSetupEntry({ open: "add" });
     });
 
-    // Fan card click handler (for editing) - only trigger on fan-art clicks
     fanGrid.addEventListener("click", (evt) => {
-      // Only open edit modal if clicking on fan-art element
       const fanArt = evt.target.closest(".fan-art");
-      if (!fanArt) return;
-      
-      // Find the parent fan-card element
-      const card = fanArt.closest(".fan-card");
-      if (!card) return;
-      openEditFanModal(card);
+      const card = fanArt ? fanArt.closest(".fan-card") : null;
+      if (card) openFanDetails(card);
     });
     
     // Fan toggle switch handler (event delegation)
     fanGrid.addEventListener("change", (evt) => {
       if (evt.target.type === "checkbox" && evt.target.closest(".fan-card")) {
         const card = evt.target.closest(".fan-card");
-        const token = card.getAttribute("data-token");
-        if (!token) return;
-        
-        const fanId = window.fanIdOf(token);
+        const slot = Number(card.dataset.slot);
         const controlState = evt.target.checked ? "ACTIVE" : "INACTIVE";
         
         // If system is recovering this fan, ignore user toggles (should already be disabled)
@@ -4129,7 +2867,7 @@ window.startRebootMonitoring = function (options) {
         evt.target.disabled = true;
         
         // Use POST action directly (same principle as Firmware Update: POST for actions, WebSocket for status)
-        window.ApiV1.setFanControlState(fanId, controlState)
+        window.ApiV1.setFanControlState(slot, controlState)
           .then(result => {
             delete evt.target.dataset.inFlight;
             // Cooldown (3s) after every action to prevent rapid toggling
@@ -4186,31 +2924,6 @@ window.startRebootMonitoring = function (options) {
   }
 
   /**
-   * Update fan from API v1 data (for incremental updates)
-   */
-  function updateFromApi(id, fanData) {
-    const token = fanData.token;
-    if (!token) return;
-    
-    // Find fan card by token (first 8 chars match id)
-    const cards = fanGrid.querySelectorAll(".fan-card");
-    for (const card of cards) {
-      const cardToken = card.getAttribute("data-token");
-      if (cardToken && window.fanIdOf(cardToken) === id) {
-        // Update control state
-        const controlState = fanData.controlState || "INACTIVE";
-        setFanStatus(cardToken, controlState);
-        
-        // Update connected status if available
-        if (fanData.connected !== undefined) {
-          // Could add visual indicator for connection status if needed
-        }
-        break;
-      }
-    }
-  }
-  
-  /**
    * Calculates fan speed from heart rate and min/max HR settings.
    * Linear interpolation between min and max HR.
    * 
@@ -4244,7 +2957,7 @@ window.startRebootMonitoring = function (options) {
     const accel = 400;
     const decel = 200;
     
-    const fanAnimations = new Map(); // token -> { angle, speed, targetSpeed }
+    const fanAnimations = new Map(); // slot -> { angle, speed, targetSpeed }
     let animationFrameId = null;
     let lastTime = performance.now();
 
@@ -4306,17 +3019,16 @@ window.startRebootMonitoring = function (options) {
       const fanCards = fanGrid.querySelectorAll(".fan-card");
       
       fanCards.forEach((card) => {
-        const token = card.getAttribute("data-token");
-        if (!token) return;
+        const slot = card.dataset.slot;
 
         const checkbox = card.querySelector('input[type="checkbox"]');
         const isActive = checkbox && checkbox.checked && !card.querySelector(".switch.error");
         const targetSpeed = (isActive && calculatedSpeed > 0) ? (maxSpeed * calculatedSpeed / 100) : 0;
 
-        let anim = fanAnimations.get(token);
+        let anim = fanAnimations.get(slot);
         if (!anim) {
           anim = { angle: 0, speed: 0, targetSpeed: 0 };
-          fanAnimations.set(token, anim);
+          fanAnimations.set(slot, anim);
         }
 
         anim.targetSpeed = targetSpeed;
@@ -4334,8 +3046,7 @@ window.startRebootMonitoring = function (options) {
           hasActiveFans = true;
           anim.angle = (anim.angle + anim.speed * dt) % 360;
           
-          const fanId = window.fanIdOf(token);
-          const blades = document.getElementById(`FanBlades-${fanId}`);
+          const blades = document.getElementById(`FanBlades-${slot}`);
           if (blades) {
             blades.setAttribute("transform", `rotate(${anim.angle.toFixed(2)} ${centerX} ${centerY})`);
           }
@@ -4367,8 +3078,8 @@ window.startRebootMonitoring = function (options) {
 
     // Start animation on first fan card creation
     const originalCreateFanCard = createFanCard;
-    createFanCard = function(token, opts) {
-      const card = originalCreateFanCard(token, opts);
+    createFanCard = function(fan, opts) {
+      const card = originalCreateFanCard(fan, opts);
       startAnimation();
       return card;
     };
@@ -4395,19 +3106,12 @@ window.startRebootMonitoring = function (options) {
 
   // Public API
   window.fanManager = {
-    addFanFromToken,
-    removeFanByToken,
-    removeFanByIndex,
-    removeAllFans,
     restoreFans,
     refreshAddButtonState: updateAddFanButtonState,
     getFanCount,
-    getTokens: () => [...window.fanTokens],
-    updateFanToken: updateFanTokenInUI,
+    getSlots,
     setFanStatus,
     setFanRecoveryState,
-    rebuildTokenListFromDOM,
-    updateFromApi,
     getFanType: () => fanType,
     isFanSetupAvailable: () => fanSetupAvailable,
   };
@@ -4415,15 +3119,10 @@ window.startRebootMonitoring = function (options) {
   // Backfill fans from WS state if snapshot arrived before fanManager existed
   (function bootstrapFansFromState() {
     if (!window.ApiV1 || typeof window.ApiV1.getState !== "function") return;
-    if (typeof getFanCount === "function" && getFanCount() > 0) return;
+    if (getFanCount() > 0) return;
     const wsState = window.ApiV1.getState();
     const list = (wsState && Array.isArray(wsState.fans)) ? wsState.fans : [];
-    if (!list.length || typeof restoreFans !== "function") return;
-    const restore = list.map((f) => {
-      const participationState = (!f.connected) ? "ERROR" : (f.controlActive ? "ACTIVE" : "INACTIVE");
-      return { token: f.token, participationState };
-    });
-    restoreFans(restore, true);
+    if (list.length) restoreFans(list.map(window.ApiV1.fanViewOf));
   })();
 
   // Initialize when DOM is ready
@@ -6332,7 +5031,7 @@ if (document.readyState === "loading") {
 
   function confirmSwitchManufacturer(type) {
     const old = FAN_MAKERS[window.fanManager.getFanType()];
-    const count = window.fanManager.getTokens().length;
+    const count = window.fanManager.getFanCount();
     const lost = count ? `Your ${count} ${old} fan${count === 1 ? "" : "s"} will be deleted.` : `No ${old} fans are stored.`;
     AppModal.open({
       title: `Switch to ${FAN_MAKERS[type]}?`,
@@ -6742,10 +5441,10 @@ if (document.readyState === "loading") {
       buttons: [],
       actions: false,
     });
-    const tokens = (window.fanManager && typeof window.fanManager.getTokens === "function") ? window.fanManager.getTokens() : [];
-    const offs = tokens.map((t) => window.ApiV1.setFanControlState(window.fanIdOf(t), "INACTIVE").catch(() => null));
+    const slots = window.fanManager ? window.fanManager.getSlots() : [];
+    const offs = slots.map((slot) => window.ApiV1.setFanControlState(slot, "INACTIVE").catch(() => null));
     Promise.all(offs)
-      .then(() => new Promise((resolve) => setTimeout(resolve, tokens.length ? 1500 : 0)))
+      .then(() => new Promise((resolve) => setTimeout(resolve, slots.length ? 1500 : 0)))
       .then(() => fetch(FAN_RESET_API_ENDPOINT, {
         method: "POST", headers: window.HW_POST_HEADERS, body: type ? new URLSearchParams({ type }) : undefined,
       }))

@@ -266,7 +266,7 @@ curl -X POST http://homewind-XXXXXXXX.local/api/v1/action/fan/add -H "X-Homewind
   --data-urlencode "cred=$DYSON_CRED" --data-urlencode ip=192.168.178.171
 ```
 
-For Dyson, `fan/control` and `fan/remove` take `id` = the last 8 characters of the serial (or `token` = the full serial).
+For Dyson, `fan/remove` takes `id` = the last 8 characters of the serial (or `token` = the full serial).
 
 `POST /api/v1/action/fan/update` (Dyson), `id` plus `ip=<IPv4>` and/or `cred=<credential>`: new IP and/or new local MQTT credential for a stored fan; serial and product type stay. Send `cred` in the form body, like in `fan/add`. Saved in `fans_dys`, the fan reconnects at once; a new credential also clears a rejected login. `200 OK` queued; `400` missing `id`, neither `ip` nor `cred`, invalid `ip` or `cred` (`Invalid cred`: over 89 characters, spaces or non-ASCII); `404` unknown fan; `409` maintenance; `503` `busy` (queue full, retry). Homewind also finds a moved Dyson on its own (mDNS, then router DNS) once the retries on the stored IP are exhausted; this is the manual fallback.
 
@@ -296,7 +296,7 @@ Switches the fans off and restarts (~1.5 s later) into the fan setup mode: WiFi 
 
 Form body `type` = `xiaomi` or `dyson`: required while `fan_type` is not set; the choice stays in RTC RAM for the mode and is not stored. With `fan_type` set, `type` may be left out and must match when given.
 
-What the setup page opens first: `open=add` the add flow, `fan=<Xiaomi token or Dyson serial>` the slot of that stored fan (an unknown fan opens the overview). Kept in RTC RAM with the token.
+What the setup page opens first: `open=add` the add flow, `fan=<slot 0–3>` that slot (any other value opens the overview). Kept in RTC RAM with the token.
 
 **Response**: `202` `{"ok":true,"job":"fan_setup","token":"<32 hex>"}`; `400` with `error` `bad_type` (unknown value), `type_required` or `type_mismatch`; `409` with `error` `maintenance_active` (maintenance or a setup start already running), `update_running` or `app_connected` (an app on the trainer mirror); `403` `host_not_allowed` when the request did not come via the device IP or its hostname (the mode would refuse that host).
 
@@ -317,20 +317,20 @@ In the mode (all requests only via the device IP or its hostname, otherwise `403
 
 #### Control Fan
 ```
-POST /api/v1/action/fan/control?id=<fan-id>&active=<true|false>
+POST /api/v1/action/fan/control?slot=<0-3>&active=<true|false>
 ```
 Enable/disable fan control (participation in HR-driven speed control).
 
 **Parameters**:
-- `id` (required): Fan identifier (token)
-- `active` (required): Control state (`true` or `false`)
+- `slot` (required): Fan slot 0–3, as in `FANS_SNAPSHOT`. `token` and `id` are no longer accepted (`400`), so no token reaches a browser.
+- `active` (required): Control state (`true` or `false`), or `controlState` = `ACTIVE` / `INACTIVE`
 
 **Response**: `"OK"` or `"ERR:<message>"`
 
 **Status Codes**:
 - `200 OK`: Fan control state changed successfully
 - `400 Bad Request`: Missing or invalid parameters
-- `404 Not Found`: Fan not configured in NVS
+- `404 Not Found`: No fan in this slot
 - `500 Server Error`: Failed to set fan control state (fan not yet discovered/connected)
 - `503 Service Unavailable`: System not ready
 
@@ -900,13 +900,16 @@ const connected = frame[13];
 [fan1...fanN]             // Fan entries
 ```
 
-**Fan Entry**:
+**Fan Entry** (fixed 35 bytes):
 ```
-[token_len:uint8]         // Fan token length
-[token:bytes]             // Fan token string (hex, not null-terminated)
+[slot:uint8]              // NVS slot 0-3, the fan's address for fan/control
+[ip:4]                    // IPv4, 0.0.0.0 while unknown
+[label:27]                // Xiaomi model or Dyson serial, null-padded
 [connected:uint8]         // Connection status (0=disconnected, 1=connected)
 [control_active:uint8]    // Control active status (0=inactive, 1=active)
+[recovery:uint8]          // 0=normal, 1=recovering, 2=exhausted, 3=credential rejected
 ```
+The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and label).
 
 **Fan State Interpretation**:
 

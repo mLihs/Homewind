@@ -17,7 +17,7 @@
  * 
  * FANS_SNAPSHOT (0x07) - Snapshot:
  *   [count:uint8][fan1...fanN]
- *   Fan entry: [token_len:uint8][token:bytes][connected:uint8][control_active:uint8]
+ *   Fan entry (35 B): [slot:1][ip:4][label:27][connected:1][control_active:1][recovery:1]
  * 
  * SENSOR_CONN_STATE (0x03) - Delta:
  *   [name_len:uint8][name:bytes][connected:uint8]
@@ -803,7 +803,8 @@ size_t WebSocketTelemetry::buildSensorsSnapshot(uint8_t* buffer, size_t bufferSi
 
 size_t WebSocketTelemetry::buildFansSnapshot(uint8_t* buffer, size_t bufferSize) {
   // Format: [count:uint8][fan1:35][fan2:35][fan3:35][fan4:35]
-  // Fan entry (35 bytes): [token:32][connected:1][control_active:1][recovery:1]
+  // Fan entry (35 bytes): [slot:1][ip:4][label:27][connected:1][control_active:1][recovery:1]
+  // label: Xiaomi model or Dyson serial; the Xiaomi token never leaves the device
   // recovery: 0=normal, 1=recovering (auto), 2=exhausted (needs user action)
   // Fixed-size entries, but we only emit `count` entries (smaller payload).
   
@@ -836,7 +837,12 @@ size_t WebSocketTelemetry::buildFansSnapshot(uint8_t* buffer, size_t bufferSize)
   for (uint8_t n = 0; n < configuredCount; n++) {
     const FanConfig& cfg = configuredFans[n];
     const uint8_t i = places[n];
-    const char* token = cfg.token;
+    char label[27] = {};  // null-padded on the wire
+    strlcpy(label, g_fanController->fanType() == FanDriverType::Dyson ? cfg.token : cfg.model, sizeof(label));
+    if (!label[0]) {
+      FanSlotView v;
+      if (FanBus::slot(i, v)) strlcpy(label, v.model, sizeof(label));
+    }
     
     // Check buffer space
     if (offset + FAN_ENTRY_SIZE > bufferSize) {
@@ -871,15 +877,10 @@ size_t WebSocketTelemetry::buildFansSnapshot(uint8_t* buffer, size_t bufferSize)
     // NOTE: Fans with IP 0.0.0.0 are freshly added - always show ERROR until discovery completes.
     // This prevents stale discovered entries from showing wrong status after delete + re-add.
     
-    // Write token (fixed 32 bytes, null-padded)
-    size_t tokenLen = strlen(token);
-    if (tokenLen > 32) tokenLen = 32;  // Truncate if too long
-    memcpy(buffer + offset, token, tokenLen);
-    // Zero-pad remaining bytes
-    if (tokenLen < 32) {
-      memset(buffer + offset + tokenLen, 0, 32 - tokenLen);
-    }
-    offset += 32;
+    buffer[offset++] = i;
+    for (uint8_t k = 0; k < 4; k++) buffer[offset++] = cfg.ip[k];
+    memcpy(buffer + offset, label, sizeof(label));
+    offset += sizeof(label);
     
     // Write connected status (1 byte)
     buffer[offset++] = connected ? 1 : 0;

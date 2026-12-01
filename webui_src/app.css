@@ -1063,13 +1063,6 @@
     padding: var(--spc-md);
   }
 
-  .dyson-fan-serial {
-    font-size: var(--font-size-body-medium);
-    color: var(--text-muted);
-    text-align: center;
-    margin: 0;
-  }
-
   .dyson-fan-form .hr-modal-label {
     font-weight: var(--font-weight-bold);
     margin: var(--spc-xl) 0 0 0;

@@ -91,8 +91,6 @@ public:
   bool ready() const { return initialized; }
   /** None until a type is chosen (only possible with HW_ENABLE_FAN_DYSON). */
   FanDriverType fanType() const { return _type; }
-  /** Slot of a stored fan by Xiaomi token or Dyson serial, -1 if none. */
-  int slotOf(const String& token) const { return findFanIndex(token); }
   bool fanTypeResolved() const { return _typeResolved; }
 #if HW_ENABLE_FAN_DYSON
   /** Writes NVS fan_type once while the type is None; takes effect after a reboot. */

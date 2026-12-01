@@ -69,7 +69,7 @@ Die UI begrenzt die Anzeige/Logik mit `MAX_FANS` (z. B. 4) und nutzt `fanManager
 
 | Quelle | WebSocket-Frame | Inhalt | Verwendung im UI |
 |--------|----------------|--------|------------------|
-| Snapshot beim Connect / alle ~30 s / nach Refresh | `FANS_SNAPSHOT` (0x07) | `[count:uint8][fan1:35]…[fanN:35]` | `count` = Fan Count; pro Fan: token(32), connected(1), controlActive(1), recovery(1). UI baut daraus die Fan-Cards und `getFanCount()` |
+| Snapshot beim Connect / alle ~30 s / nach Refresh | `FANS_SNAPSHOT` (0x07) | `[count:uint8][fan1:35]…[fanN:35]` | `count` = Fan Count; pro Fan: slot(1), ip(4), label(27: Xiaomi-Modell oder Dyson-Seriennummer), connected(1), controlActive(1), recovery(1). UI baut daraus die Fan-Cards und `getFanCount()` |
 
 **Refresh:** `POST /api/v1/action/telemetry/refresh?client_id=<id>` markiert Snapshots als dirty; beim nächsten `loopFlush()` erhält der Client erneut `FANS_SNAPSHOT` (und ggf. `SENSORS_SNAPSHOT`).
 
@@ -83,9 +83,9 @@ Die UI begrenzt die Anzeige/Logik mit `MAX_FANS` (z. B. 4) und nutzt `fanManager
 
 | Aktion im UI | HTTP API | Handler | Parameter |
 |--------------|----------|---------|-----------|
-| Lüfter ein/aus (Teilnahme an HR-Steuerung) | `POST /api/v1/action/fan/control` | `handleFanControl` | `token`, `controlState` (`ACTIVE` oder `INACTIVE`) |
+| Lüfter ein/aus (Teilnahme an HR-Steuerung) | `POST /api/v1/action/fan/control` | `handleFanControl` | `slot`, `controlState` (`ACTIVE` oder `INACTIVE`) |
 
-**Implementierung UI:** `setFanControlState(token, controlState)` → `httpPost("/api/v1/action/fan/control", { token, controlState })`. Throttling: schnelle Toggles (&lt; 500 ms) können abgelehnt werden.
+**Implementierung UI:** `setFanControlState(slot, controlState)` → `httpPost("/api/v1/action/fan/control", { slot, controlState })`. Throttling: schnelle Toggles (&lt; 500 ms) können abgelehnt werden.
 
 ### Backend → UI
 

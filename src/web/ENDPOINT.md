@@ -72,7 +72,7 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 |--------|-------|-------------|
 | POST | `/api/v1/action/fan/add` | Add fan by 32-hex token (`?token=`); with fan type Dyson: form fields `serial`, `ptype`, `cred`, `ip`. Used by WebUI and by Token Extractor / external tools — see `docs/05_APIS.md`. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
 | POST | `/api/v1/action/fan/update` | Replace a fan token (`old_token`, `new_token`); Dyson: `id` with new `ip` and/or `cred`. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
-| POST | `/api/v1/action/fan/control` | Control fan (Power, Speed, etc.) |
+| POST | `/api/v1/action/fan/control` | Fan on/off in the HR control: `slot` (0–3, from `FANS_SNAPSHOT`) and `controlState` or `active` |
 | POST | `/api/v1/action/fan/step` | Shift HR range ±5 bpm (`dir=up|down`; up = more wind; since 2.3) |
 | POST | `/api/v1/action/fanmode/set` | Set fan mode / FTP / cooldown |
 | POST | `/api/v1/action/fanmode/cycle` | Cycle Pure → Smart → Hybrid → Pure (since 2.3) |

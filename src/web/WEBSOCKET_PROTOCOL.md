@@ -62,11 +62,13 @@ Total: 12 bytes
 
 **Fan entry (fixed 35 bytes):**
 ```
-[token:32][connected:1][control_active:1][recovery:1]
+[slot:1][ip:4][label:27][connected:1][control_active:1][recovery:1]
 ```
 
 - `count`: Number of fans (0-4, only `count` entries sent, each entry is fixed 35 bytes)
-- `token`: Fan token string (hex, fixed 32 bytes, null-terminated, null-padded)
+- `slot`: NVS slot 0-3; addresses the fan in `fan/control`
+- `ip`: IPv4 address, 0.0.0.0 while unknown
+- `label`: Xiaomi model or Dyson serial (27 bytes, null-padded); the Xiaomi token is not sent (before: `[token:32]` in these 32 bytes)
 - `connected`: Connection status (0 = disconnected, 1 = connected)
 - `control_active`: Control active status (0 = inactive, 1 = active)
 - `recovery`: Recovery UI state (0 = normal, 1 = recovering, 2 = exhausted, 3 = credential rejected)

@@ -18,12 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fan setup mode, normal-mode lock (#27, U8):** `fan/add`, `fan/update`, `fan/remove` and `fan/type` (and paths below them) answer `409 fan_setup_required`; fans and the manufacturer are set in the fan setup mode only. The lock table sits in `src/core/FanSetupLock.h`, checked in the maintenance gate before every gated action; host test `tests/fan_setup_lock_test.cpp`. `fan/control`, `fan/step`, `fanmode/*`, `fan/reset` and `factory_reset` stay. The WebUI's old Add/Edit dialogs still call the locked endpoints until U10.
 - **Fan setup mode, save result (#27):** the mode stores how it ended in RTC memory; the next normal boot reports it in `system/info` as `fan_setup_result=saved|unchanged|failed|ended`. After Save the WebUI shows "Fans Saved" or "Fans Not Saved" once in the tab that saved.
 
+### Changed
+- **No fan tokens in the browser (#27, U9):** `FANS_SNAPSHOT` sends per fan `[slot:1][ip:4][label:27]` (label = Xiaomi model or Dyson serial) in place of the 32-byte token; entries stay 35 bytes. `fan/control` takes `slot=` (0–3) only; `token=` or `id=` answer `400`. `fan/setup` takes `fan=<slot>`. The WebUI fan cards show model or serial and IP and are keyed by slot.
+- **WebUI fans (#27, U10):** tapping a fan opens a detail dialog (model or serial, IP, a rejected key) with Edit, which opens the fan setup at that slot; Add Fan opens the fan setup. Firmware without the mode (`HW_ENABLE_FAN_SETUP=0`) has no add or edit path in the WebUI.
+
 ### Fixed
 - **Fan setup mode, review (#27, unreleased):** a Dyson manual entry that keeps the stored credential but changes the IP answers `400 secret_required` (the connection check would send the credential in plain text to the new address). An accepted Save freezes the draft; later changes answer `409 ending`, so nothing unchecked is stored. `fan/setup` refuses a request that did not come via the device IP or hostname (`403 host_not_allowed`) instead of restarting into a mode that would lock that browser out. Ending the mode wipes the login secrets in the login task when a cloud request was still running; the setup page clears the dialog with entered keys when it closes, and the Dyson e-mail, code and password fields get their intended `autocomplete` hints (a duplicate `autocomplete="off"` overrode them). The connection check pauses the cloud login only while a slot waits for its check (a login no longer got a stray `409 checking`), and no login or check starts once the mode ends. The Touch shows the setup screen from the first loop even if the display lock failed once. Secret buffers are cleared with a wipe the compiler keeps. The first boot after the mode zeroes the free PSRAM once: a software restart keeps it, and a cloud request that outlived the close wait may have left secrets there.
 
 ### Removed
 - `tools/build.sh --no-ble` and `HW_DIAG_NO_BLE`: the fan setup mode is the real boot path without BLE now.
 - `GET /api/v1/action/fan/info`: it returned the first 12 characters of the Dyson credential for the old Edit dialog; editing moved into the fan setup mode (#27, U8).
+- WebUI Add Fan, Edit Fan and manufacturer dialogs of normal mode (token, Dyson serial, credential and IP entry, remove); they called the endpoints locked in U8 (#27, U10).
 
 ## [2.7.0] - 2026-11-30
 

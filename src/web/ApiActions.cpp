@@ -931,26 +931,16 @@ void ApiActions::handleFanControl(AsyncWebServerRequest* request) {
     return;
   }
   
-  String token;
-  // Try token first, then id (first 8 chars of token)
-  if (!getStringParam(request, "token", token, false)) {
-    if (!getStringParam(request, "id", token, false)) {
-      sendError(request, 400, "Missing token or id parameter");
-      return;
-    }
-  }
-  
-  // Resolve token from ID (8 chars) to full token (32 chars)
-  if (!resolveFanToken(token)) {
+  // The slot addresses the fan, so no token reaches the browser or a request
+  int slot = -1;
+  if (!getIntParam(request, "slot", slot, true)) return;
+  FanConfig cfg;
+  if (slot < 0 || slot >= FanController::MAX_FANS || !g_fanController->getFanConfig(slot, cfg)) {
     sendError(request, 404, "Fan not found");
     return;
   }
-  
-  if (!validateFanIdentity(token)) {
-    sendError(request, 400, "Invalid fan token");
-    return;
-  }
-  
+  const String token(cfg.token);
+
   bool active;
   // Support both "active" and "controlState" parameters
   // OPTIMIZATION: Use fixed buffer instead of String
@@ -1354,10 +1344,8 @@ void ApiActions::handleFanSetup(AsyncWebServerRequest* request) {
   if (openParam && openParam->value() == "add") {
     open = FanSetupMode::kOpenAdd;
   } else if (fanParam) {
-#if HW_ENABLE_FANS
-    const int slot = g_fanController ? g_fanController->slotOf(fanParam->value()) : -1;
-    if (slot >= 0) open = static_cast<uint8_t>(slot);
-#endif
+    const String& v = fanParam->value();
+    if (v.length() == 1 && v[0] >= '0' && v[0] <= '3') open = static_cast<uint8_t>(v[0] - '0');
   }
   if (!FanSetupMode::requestEnter()) {
     request->send(409, "application/json", "{\"ok\":false,\"error\":\"maintenance_active\"}");
