@@ -44,6 +44,7 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 | POST | `/api/v1/action/sensor/connect` | Connect sensor |
 | POST | `/api/v1/action/sensor/disconnect` | Disconnect sensor |
 | POST | `/api/v1/action/sensor/delete` | Delete sensor |
+| POST | `/api/v1/action/sensor/set` | Add a sensor from discovery (`generation`, `index`, optional `force=1`) |
 | POST | `/api/v1/action/sensor/reload` | Reload sensor |
 | POST | `/api/v1/action/sensor/server/pause` | Pause BLE server |
 | POST | `/api/v1/action/sensor/server/resume` | Resume BLE server |
@@ -80,10 +81,13 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 | POST | `/api/v1/action/fan/discovery/stop` | Stop fan discovery |
 | POST | `/api/v1/action/fan/remove` | Remove fan. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
 | POST | `/api/v1/action/fan/type` | Set fan type once (`type=xiaomi|dyson`, 409 if set), reboots — `HW_ENABLE_FAN_DYSON` only. With `HW_ENABLE_FAN_SETUP`: `409 fan_setup_required` |
-| POST | `/api/v1/action/fan/reset` | Fan Reset: erase all fans + fan type (maintenance `fan_reset`), reboot — `HW_ENABLE_FAN_DYSON` only |
+| POST | `/api/v1/action/fan/reset` | Erase all fans and the manufacturer (maintenance `fan_reset`), then reboot — `HW_ENABLE_FAN_DYSON`. The web UI calls this **Reset Fan Setup** |
 | POST | `/api/v1/action/fan/setup` | Restart into the fan setup mode (`type`, `open=add` or `fan=<slot>`); `202` with a one-time token for `/setup/session` — `HW_ENABLE_FAN_SETUP` only |
+| POST | `/api/v1/action/heartrate/setmin` | Heart-rate range minimum |
+| POST | `/api/v1/action/heartrate/setmax` | Heart-rate range maximum |
+| POST | `/api/v1/action/telemetry/refresh` | Push telemetry snapshots (`client_id` optional) |
 
-In the fan setup mode the server answers only `/`, `/setup/*` (session, state, draft, logins, save, cancel) and `GET /api/v1/system/info`; every other `/api/` path gives `503`. Details: `docs/05_APIS.md`, Fan Setup Mode.
+In the fan setup mode the server answers only `/`, `/setup/session`, `/setup/state`, `/setup/done`, `/setup/draft/*`, `/setup/dyson/code`, `/setup/dyson/verify`, `/setup/xiaomi/start`, `/setup/xiaomi/region`, `/setup/login/cancel` and `GET /api/v1/system/info`. There is no `/setup/save` or `/setup/cancel`. Every other `/api/` path gives `503`. Details: `docs/05_APIS.md`, Fan Setup Mode.
 
 ### Firmware Actions
 
@@ -93,6 +97,7 @@ In the fan setup mode the server answers only `/`, `/setup/*` (session, state, d
 | POST | `/api/v1/action/firmware/download` | Download firmware |
 | POST | `/api/v1/action/firmware/install` | Install firmware |
 | POST | `/api/v1/action/firmware/abort` | Abort firmware update |
+| GET | `/api/v1/action/firmware/status` | Firmware update state and progress |
 
 ### System Actions
 
@@ -170,21 +175,7 @@ Settings API for persistent configuration.
 
 Routes are registered in `App.cpp` → `initWeb()`:
 
-```cpp
-// Static Assets: Automatically in WebServerManager::begin()
-webServer->begin();
-
-// API Actions: TODO - not automatically registered yet
-// ApiActions* actions = ...;
-// actions->registerRoutes(webServer->getServer());
-
-// API Settings: TODO - not automatically registered yet
-// ApiSettings* settings = ...;
-// settings->registerRoutes(webServer->getServer(), this->settings);
-
-// WebSocket: Automatically in WebSocketTelemetry::begin()
-telemetry->begin(webServer->getServer());
-```
+`App::initWeb()` calls `webServer->begin()`, then registers routes. In fan setup mode that is `FanSetupServer::registerRoutes` and `ApiActions::registerFanSetupModeRoutes`. In normal mode it is `ApiActions::registerRoutes` and `ApiSettings::registerRoutes`. The WebSocket is started with the telemetry object on the same server (`/ws`).
 
 ## Feature Flags
 
@@ -193,7 +184,7 @@ Endpoints are controlled by the following feature flags:
 - `HW_ENABLE_WEB` (default: 1) - Enable WebServer
 - `HOMEWIND_ENABLE_API_ACTIONS` (default: `HW_ENABLE_WEB`) - Enable Action API
 - `HOMEWIND_ENABLE_API_SETTINGS` (default: `HW_ENABLE_WEB && HW_ENABLE_NVS`) - Enable Settings API
-- `HOMEWIND_ENABLE_WEBSOCKET` (default: 0) - Enable WebSocket
+- `HOMEWIND_ENABLE_WEBSOCKET` (default: 1) - Enable WebSocket. `HOMEWIND_WEBSOCKET_PORT` (81) is defined in `Config.h` and not used; `/ws` is on the HTTP server port
 
 See `src/app/Config.h` for details.
 
@@ -206,7 +197,7 @@ See `src/app/Config.h` for details.
 
 ### Connect Sensor
 ```bash
-curl -X POST "http://192.168.1.100/api/v1/action/sensor/connect?name=HR_Sensor"
+curl -X POST "http://192.168.1.100/api/v1/action/sensor/connect?name=HR_Sensor" -H "X-Homewind: 1"
 ```
 
 ### Get Setting
@@ -216,7 +207,7 @@ curl "http://192.168.1.100/api/v1/settings/get?key=wifi_ssid"
 
 ### Set Setting
 ```bash
-curl -X POST "http://192.168.1.100/api/v1/settings/set?key=wifi_ssid&value=MyWiFi"
+curl -X POST "http://192.168.1.100/api/v1/settings/set?key=wifi_ssid&value=MyWiFi" -H "X-Homewind: 1"
 ```
 
 ### Connect WebSocket

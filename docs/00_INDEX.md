@@ -2,7 +2,7 @@
 
 **Version**: 2.7.0
 **Platform**: ESP32 (Arduino Core)  
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-01
 
 ---
 
@@ -23,13 +23,11 @@ This documentation provides comprehensive information about the Homewind ESP32 W
 - **[06_STATE_MACHINES.md](./06_STATE_MACHINES.md)** – All state machines (boot, firmware update, etc.)
 
 ### 🔧 Implementation Details
-- **[04_COMPONENTS.md](./04_COMPONENTS.md)** – Detailed documentation of all components and classes
-- **[05_APIS.md](./05_APIS.md)** – HTTP API endpoints and WebSocket binary protocol
+- **[04_COMPONENTS.md](./04_COMPONENTS.md)** – Detailed documentation of all components and classes (display: DisplayManager)
+- **[05_APIS.md](./05_APIS.md)** – HTTP API, fan setup mode (`/setup`), WebSocket binary protocol
 - **[UI_TO_BACKEND_FLOW.md](./UI_TO_BACKEND_FLOW.md)** – UI ↔ Backend data flow (sensors, heartrate, fan count, fan state)
-- **[DISPLAY_INTEGRATION_CONCEPT.md](./DISPLAY_INTEGRATION_CONCEPT.md)** – HomeWindWSAmoled display integration concept
-- **[DISPLAY_UPDATE_BUG_ANALYSIS.md](./DISPLAY_UPDATE_BUG_ANALYSIS.md)** – LVGL mutex race condition analysis (root cause)
-- **[DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md](./DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md)** – Dirty-flag implementation review
-- **[BOOT_AND_AP_SCREEN_IMPLEMENTATION_PLAN.md](./BOOT_AND_AP_SCREEN_IMPLEMENTATION_PLAN.md)** – Boot-Screen und AP/Captive-Portal-Screen (✅ implementiert v1.4.51)
+- **[TRAINER_PROXY_DESIGN.md](./TRAINER_PROXY_DESIGN.md)** – Smart-trainer GATT mirror
+- **[FAN_POWER_HR_CONCEPT.md](./FAN_POWER_HR_CONCEPT.md)** – Fan modes Pure / Smart / Hybrid
 
 ### 👨‍💻 Development
 - **[07_DEVELOPMENT.md](./07_DEVELOPMENT.md)** – Build instructions, configuration, extending the library
@@ -39,8 +37,7 @@ This documentation provides comprehensive information about the Homewind ESP32 W
 - **Website copy (Trainer mirror):** `Website/docs/WEBSITE_TRAINER_MIRROR.md` (EN/DE Setup, FAQ, UI error texts — publish when Trainer GA)
 
 ### 🔧 Troubleshooting
-- **[BOOT_LOOP_8MB_FLASH.md](./BOOT_LOOP_8MB_FLASH.md)** – Boot loop on 8MB flash boards (XIAO ESP32-S3)
-- **[PSRAM_IMPLEMENTATION_GUIDE.md](./PSRAM_IMPLEMENTATION_GUIDE.md)** – PSRAM usage and implementation guide
+- PSRAM and the ESP32 core: [../README.md](../README.md) and [../ARDUINO_SETUP.md](../ARDUINO_SETUP.md)
 
 ---
 
@@ -57,7 +54,7 @@ This documentation provides comprehensive information about the Homewind ESP32 W
 - **State machine queries**: [06_STATE_MACHINES.md](./06_STATE_MACHINES.md), [03_BOOT_FLOW.md](./03_BOOT_FLOW.md)
 - **API queries**: [05_APIS.md](./05_APIS.md)
 - **Known limitations**: [08_OPEN_TOPICS.md](./08_OPEN_TOPICS.md)
-- **Display/LVGL**: [DISPLAY_UPDATE_BUG_ANALYSIS.md](./DISPLAY_UPDATE_BUG_ANALYSIS.md), [DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md](./DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md), [BOOT_AND_AP_SCREEN_IMPLEMENTATION_PLAN.md](./BOOT_AND_AP_SCREEN_IMPLEMENTATION_PLAN.md)
+- **Display/LVGL**: [04_COMPONENTS.md](./04_COMPONENTS.md) → DisplayManager; Touch library: `HomeWindWSAmoled/docs/DOCUMENTATION.md`
 
 ### For Contributors
 - **Adding features**: [07_DEVELOPMENT.md](./07_DEVELOPMENT.md) → "Extending the Library"
@@ -90,14 +87,14 @@ Binary protocol for server→client telemetry with snapshot/delta frames and dir
 See: [05_APIS.md](./05_APIS.md) → "WebSocket Protocol", [../src/web/WEBSOCKET_PROTOCOL.md](../src/web/WEBSOCKET_PROTOCOL.md)
 
 ### Firmware Updates
-OTA updates via GitHub with state machine: `idle → searching → downloading → installing`
+OTA updates via GitHub with state machine: `idle → searching → ready_to_update → quiescing → downloading → installing`. An admitted download that aborts or fails stays stopped until reboot (`restart_required`).
 
 See: [06_STATE_MACHINES.md](./06_STATE_MACHINES.md) → "Firmware Update State Machine", [04_COMPONENTS.md](./04_COMPONENTS.md) → "FirmwareUpdateManager"
 
 ### Display / LVGL Integration
 Deferred dirty-flag pattern for safe cross-task display updates. All LVGL calls centralized in `DisplayManager::loop()` under `lcd_lvgl_lock()`.
 
-See: [DISPLAY_UPDATE_BUG_ANALYSIS.md](./DISPLAY_UPDATE_BUG_ANALYSIS.md), [DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md](./DISPLAY_UPDATE_IMPLEMENTATION_REVIEW.md)
+See: [04_COMPONENTS.md](./04_COMPONENTS.md) → DisplayManager
 
 ---
 
@@ -110,8 +107,8 @@ See: [DISPLAY_UPDATE_BUG_ANALYSIS.md](./DISPLAY_UPDATE_BUG_ANALYSIS.md), [DISPLA
 - `src/web/WEBSOCKET_PROTOCOL.md` – WebSocket protocol specification (see [05_APIS.md](./05_APIS.md))
 
 ### External Libraries
-- **BluetoothBikeSensorServer** (≥ 3.2.1, API `BikeSensor.h`) – BLE sensor relay (✅ integrated via BLERelayManager)
-- **SmartMiFanAsync** – Fan control (✅ integrated via FanController)
+- **BluetoothBikeSensorServer** (≥ 3.3.5, API `BikeSensor.h`) – BLE sensor relay (✅ integrated via BLERelayManager)
+- **SmartMiFanAsync** 3.0.0 and **DysonFanAsync** 0.3.0 (via FanCommon) – Fan control (✅ integrated via FanController)
 - **GitFirmwareUpdate** – OTA update engine (✅ integrated via FirmwareUpdateManager)
 - **HomeWindWSAmoled** – AMOLED display (✅ integrated via DisplayManager)
 - **ESPAsyncWebServer** – Web server foundation
@@ -138,4 +135,4 @@ See: [DISPLAY_UPDATE_BUG_ANALYSIS.md](./DISPLAY_UPDATE_BUG_ANALYSIS.md), [DISPLA
 
 ---
 
-**Last Documentation Review**: 2026-02-20
+**Last Documentation Review**: 2026-12-01

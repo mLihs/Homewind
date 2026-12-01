@@ -99,12 +99,11 @@ Homewind follows a **modular, layered architecture** with clear boundaries and o
 
 **FirmwareUpdateManager** (`FirmwareUpdateManager.h/cpp`)
 - OTA update state machine
-- GitHub integration
+- `latest.json` (default URLs on homewind.io; a GitHub raw URL works too)
 - Progress tracking and callbacks
 
-**FanController** (`FanController.h/cpp`) ✅ **Implemented** – SmartMiFanAsync integration
-- Interface for fan management
-- Needs SmartMiFanAsync integration
+**FanController** (`FanController.h/cpp`) ✅ **Implemented** – SmartMiFanAsync (Xiaomi) and DysonFanAsync (Dyson)
+- Fan management and NVS; fans are changed in the fan setup mode
 
 **BLERelayManager** (`BLERelayManager.h/cpp`) ✅ **Implemented**
 - BLE sensor relay management (HR, CSC, power sensors)
@@ -148,9 +147,9 @@ Homewind follows a **modular, layered architecture** with clear boundaries and o
 - AP fallback mode
 - Non-blocking connection handling
 
-**Settings Store** (`src/settings/SettingsStore.h/cpp`) 🚧 **Stub**
-- Interface for persistent storage
-- NVS implementation pending
+**Settings Store** (`src/settings/SettingsStore.h/cpp`) 🚧 **Stub for keys**
+- `get`/`set` do not persist
+- `factoryReset()` clears the `homewind` namespace
 
 ---
 
@@ -229,11 +228,11 @@ HOMEWIND_ENABLE_API_SETTINGS = 1   // Settings API (if NVS enabled)
 
 ### SettingsStore
 - **Manages**: Persistent settings storage
-- **Depends on**: NVS/Preferences (pending implementation)
-- **Used by**: App, ApiSettings, ApiActions (factory reset)
+- **Depends on**: NVS/Preferences. `get`/`set`/`list` are stubs (they do not store keys). `factoryReset()` clears the `homewind` namespace
+- **Used by**: Factory Reset (`App` → `clearSettingsForFactoryReset`). Wi-Fi, fans and sensors otherwise store their own blobs in that namespace
 
 ### FirmwareUpdateManager
-- **Manages**: OTA update state machine, GitHub integration
+- **Manages**: OTA update state machine and the `latest.json` check
 - **Depends on**: GitFirmwareUpdate library
 - **Used by**: App, ApiActions
 

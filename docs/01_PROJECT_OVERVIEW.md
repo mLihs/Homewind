@@ -2,30 +2,29 @@
 
 ## What is Homewind?
 
-**Homewind** is an ESP32-based WebUI library designed for fitness/cycling applications. It provides a modular, feature-gated architecture for managing BLE sensors (heart rate, cadence), smart fans, and firmware updates through a web-based interface.
+**Homewind** is ESP32-S3 firmware for fitness and cycling. It relays BLE sensors (heart rate, cadence, power, and a smart trainer), drives a Xiaomi or Dyson fan from heart rate and power, and serves a web UI with firmware updates.
 
 ---
 
 ## Purpose
 
 Homewind serves as the control and monitoring system for:
-- **BLE Sensor Relay**: Acts as a Bluetooth Low Energy relay for fitness sensors (HR monitors, cadence sensors)
-- **Smart Fan Control**: Manages Xiaomi Smart Mi Fan devices via BLE
+- **BLE Sensor Relay**: Heart rate, cadence and power, plus a smart-trainer GATT mirror, relayed to the training app
+- **Smart Fan Control**: Xiaomi fans over Wi-Fi (miIO) or Dyson fans over local MQTT. One manufacturer, up to 4 fans, stored in Fan Setup
 - **Telemetry**: Real-time sensor data streaming to web clients via WebSocket
-- **Firmware Updates**: Over-the-air (OTA) updates from GitHub releases
+- **Firmware Updates**: Over-the-air updates from `latest.json` on homewind.io (HTTP)
 - **Web Interface**: Modern, responsive web UI for configuration and monitoring
 
 ---
 
 ## Target Use Cases
 
-### Primary Use Case: PulseFanSync
-Homewind powers the **PulseFanSync** system, which:
-1. Connects to BLE fitness sensors (heart rate, cadence)
-2. Relays sensor data via BLE to fitness apps/devices (as a Bluetooth relay)
-3. Controls smart fans based on sensor data (heart rate-based fan speed)
-4. Provides web UI for configuration and monitoring
-5. Supports firmware updates without physical access
+### Primary use
+1. Connects to BLE fitness sensors (heart rate, cadence, power) and, optionally, a smart trainer
+2. Relays that data via BLE to Zwift or Rouvy (one Bluetooth device; the trainer is a GATT mirror)
+3. Sets fan speed from heart rate (Pure, Smart, Hybrid). The manufacturer's cloud is used only in Fan Setup, on the device, to fetch the fan key
+4. Provides a web UI (and, on Touch, the AMOLED UI) for configuration and monitoring
+5. Supports firmware updates from the web UI
 
 ### Secondary Use Cases
 - Standalone BLE sensor relay for fitness applications
@@ -61,7 +60,7 @@ Homewind powers the **PulseFanSync** system, which:
    - Dirty-flag + loop-flush architecture
 
 5. **Firmware Updates (OTA)**
-   - GitHub-based releases
+   - `latest.json` on homewind.io (Touch and Basic have different URLs). The library can also read a GitHub raw URL
    - Async download with progress tracking
    - JavaScript callback injection for UI updates
    - Maintenance mode during updates
@@ -74,8 +73,9 @@ Homewind powers the **PulseFanSync** system, which:
    - Non-blocking connection handling
 
 7. **Settings Storage**
-   - NVS-based persistence (stub implementation)
-   - HTTP API for settings management
+   - Wi-Fi, fans and sensors each persist in their own NVS blob (`NVSConfigBus`)
+   - `SettingsStore` (`src/settings/`): `get`/`set` do not persist. `factoryReset()` clears the `homewind` namespace and is what Factory Reset calls
+   - HTTP API for the settings that go through `ApiSettings`
 
 8. **Serial Debug Commands** (via `HW_ENABLE_SERIAL_COMMANDS`)
    - `h` - Heap info (Initial, Free, Used since boot, Largest block, Fragmentation%)
@@ -108,9 +108,9 @@ Homewind powers the **PulseFanSync** system, which:
 
 ### 🚧 Partially Implemented
 
-1. **Settings Store** (stub implementation)
-   - Interface complete
-   - NVS implementation pending
+1. **Settings Store** (key API is a stub)
+   - `get`/`set` do not write NVS
+   - `factoryReset()` clears the `homewind` namespace
 
 ### 📋 Planned Features
 
@@ -123,10 +123,9 @@ Homewind powers the **PulseFanSync** system, which:
 ## Hardware Requirements
 
 ### Minimum Requirements
-- **Microcontroller**: ESP32 (any variant: ESP32, ESP32-S2, ESP32-S3, ESP32-C3)
-- **Flash**: 4MB minimum (for firmware + web assets)
-- **RAM**: 200KB free heap (typical)
+- **Microcontroller**: ESP32-S3. Homewind Touch: Waveshare ESP32-S3-Touch-AMOLED-1.64 (16 MB flash). Homewind Basic: Seeed XIAO ESP32-S3 (8 MB flash)
 - **WiFi**: Built-in (STA/AP mode)
+- **PSRAM**: on for both boards (Touch: Enabled; XIAO: OPI)
 
 ### Optional Hardware
 - **BLE**: For sensor relay (ESP32 native)
@@ -149,17 +148,21 @@ Homewind powers the **PulseFanSync** system, which:
 ### External Libraries
 | Library | Version | Purpose | Feature Gate |
 |---------|---------|---------|--------------|
-| **ESPAsyncWebServer** | ≥1.2.3 | Async HTTP server | `HW_ENABLE_WEB` |
-| **AsyncTCP** | ≥1.1.1 | TCP for ESPAsyncWebServer | `HW_ENABLE_WEB` |
+| **ESP Async WebServer** | 3.12.0 | Async HTTP server and `AsyncWebSocket` | `HW_ENABLE_WEB` |
+| **Async TCP** | 3.5.0 | TCP for the web server | `HW_ENABLE_WEB` |
+| **ArduinoJson** | 7.4.3 | JSON for API and settings | settings / OTA |
 
 ### Project Libraries (included in workspace)
 | Library | Purpose | Feature Gate |
 |---------|---------|--------------|
-| **BluetoothBikeSensorServer** | BLE sensor relay (HR, CSC, power) | `HW_ENABLE_BLE` |
-| **SmartMiFanAsync** | Xiaomi Smart Mi Fan control | `HW_ENABLE_FANS` |
-| **HomeWindWSAmoled** | AMOLED display (HR, CSC, Fans, QR) | `HW_ENABLE_DISPLAY` |
-| **GitFirmwareUpdate** | GitHub-based OTA updates | `HW_ENABLE_OTA` |
-| **wifiMangerLite** | WiFi Captive Portal (Production mode) | `HW_WIFI_BACKEND_WML` |
+| **BluetoothBikeSensorServer** 3.3.5 | BLE sensor relay (HR, CSC, power, trainer mirror) | `HW_ENABLE_BLE` |
+| **FanCommon** 1.0.0 | Shared fan types and the work arena | `HW_ENABLE_FANS` |
+| **SmartMiFanAsync** 3.0.0 | Xiaomi / Smartmi fan control (miIO) | `HW_ENABLE_FANS` |
+| **DysonFanAsync** 0.3.0 | Dyson fan control (local MQTT) | `HW_ENABLE_FAN_DYSON` |
+| **HomeWindWSAmoled** 1.11.0 | AMOLED display (HR, power, cadence, fans, QR) | `HW_ENABLE_DISPLAY` |
+| **GitFirmwareUpdate** 1.0.4 | HTTP firmware updates (GitHub `latest.json`) | `HW_ENABLE_OTA` |
+| **wifiMangerLite** 3.1.1 | WiFi captive portal | `HW_WIFI_BACKEND_WML` |
+| **NVSUtilityLibrary** 1.0.1 | NVS JSON/MessagePack blobs | with wifiMangerLite |
 
 ### WiFi Backend Selection (compile-time)
 
@@ -168,9 +171,9 @@ Homewind supports two WiFi backends, selected via `HW_DEV_MODE` in `Config.h`:
 | Mode | Flag | Backend | Use Case |
 |------|------|---------|----------|
 | **Development** | `HW_DEV_MODE=1` | `WiFiService` (fixed credentials) | Fast iteration, known network |
-| **Production** | `HW_DEV_MODE=0` | `wifiMangerLite` (Captive Portal) | End-user deployment, no hardcoded creds |
+| **Production** (default) | `HW_DEV_MODE=0` | `wifiMangerLite` (Captive Portal) | End-user deployment, no hardcoded creds |
 
-**Development Mode (Default):**
+**Development Mode:**
 - WiFi credentials defined in `Config.h` (`HW_WIFI_SSID`, `HW_WIFI_PASS`)
 - Instant boot to configured network
 - AP fallback on connection failure
@@ -191,38 +194,25 @@ Homewind supports two WiFi backends, selected via `HW_DEV_MODE` in `Config.h`:
 - Boot order: WiFi hardware init → WebServer creation → WiFiManagerLite/Portal init
 
 ### Installation (Arduino IDE)
-```
-Tools → Manage Libraries → Search:
-- ESPAsyncWebServer (by me-no-dev)
-- AsyncTCP (by me-no-dev)
-```
-
-### Installation (PlatformIO)
-```ini
-lib_deps =
-    me-no-dev/ESP Async WebServer@^1.2.3
-    me-no-dev/AsyncTCP@^1.1.1
-```
+Release builds use `tools/build.sh` (see [../README.md](../README.md)). The web server libraries are ESP Async WebServer 3.12.0 and Async TCP 3.5.0, not the 1.x `me-no-dev` packages.
 
 ---
 
 ## Project Status
 
-### Current State: **Beta**
+### Current firmware: **2.7.0**
 
 - **Boot System**: ✅ Fully functional
 - **Web Server**: ✅ Fully functional
 - **WebSocket Telemetry**: ✅ Fully functional
-- **Firmware Updates**: ✅ Fully functional (OTA via GitHub)
-- **WiFi Management**: ✅ Dual backend (Dev: fixed creds, Prod: Captive Portal)
-- **Settings Storage**: ✅ NVS-based persistence
-- **BLE Sensor Relay**: ✅ Fully functional (HR, CSC, power sensors)
-- **Fan Control**: ✅ Fully functional (Xiaomi Smart Mi Fans)
+- **Firmware Updates**: ✅ Fully functional (HTTP `latest.json`; default URL is homewind.io, not GitHub)
+- **WiFi Management**: ✅ Dual backend (Dev: fixed creds, Prod: Captive Portal; production is the default)
+- **Settings Storage**: modules store their own NVS blobs. `SettingsStore` get/set are stubs; its `factoryReset()` clears the `homewind` namespace
+- **BLE Sensor Relay**: ✅ HR, CSC, power, and the trainer mirror (on in release builds)
+- **Fan Control**: ✅ Xiaomi or Dyson, set in Fan Setup (`HW_ENABLE_FAN_SETUP`)
 
 ### Compilation Status
-- ✅ Compiles successfully (green build)
-- ✅ All features disabled by default
-- ✅ Minimal dependencies (only ESP32 Arduino Core)
+- Release builds are `tools/build.sh` for Touch and Basic. Feature gates in `src/app/Config.h` default to on (web, BLE, fans, Dyson, fan setup, trainer mirror, OTA, display).
 
 ---
 

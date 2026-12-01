@@ -81,7 +81,7 @@ Detailed board settings and background: [ARDUINO_SETUP.md](ARDUINO_SETUP.md).
 
 ### 1. ESP32 core
 
-Boards Manager → **esp32 by Espressif Systems**, version **3.3.12** (or 3.3.7). **Do not use 3.3.11:** its precompiled libraries keep Wi-Fi and lwIP buffers out of PSRAM, only about 11 KB of internal heap remain, WebSocket frames get lost and the firmware update in the web UI hangs at "Searching Update…".
+Boards Manager → **esp32 by Espressif Systems**, version **3.3.12** (or 3.3.7). **Do not use 3.3.11:** its precompiled libraries keep Wi-Fi and lwIP buffers out of PSRAM, only about 11 KB of internal heap remain, WebSocket frames get lost and the firmware update in the web UI hangs at "Checking for Updates…".
 
 Before a core update, check that the setting is on:
 
@@ -146,14 +146,14 @@ Homewind libraries (by the author):
 
 | Library | Version | Purpose |
 | --- | --- | --- |
-| [BluetoothBikeSensorServer](https://github.com/mLihs/BluetoothBikeSensorServer) | 3.3.3 (required: ≥ 3.3.3, API `BikeSensor.h`) | Relays heart rate, speed/cadence and power from BLE sensors to a local GATT server |
-| [SmartMiFanAsync](https://github.com/mLihs/SmartMiFanAsync) | 2.0.1 (required: ≥ 2.0.1) | Non-blocking Xiaomi / Smartmi fan control over miIO |
+| [BluetoothBikeSensorServer](https://github.com/mLihs/BluetoothBikeSensorServer) | 3.3.5 (required: ≥ 3.3.5, API `BikeSensor.h`) | Relays heart rate, speed/cadence and power from BLE sensors to a local GATT server |
+| [SmartMiFanAsync](https://github.com/mLihs/SmartMiFanAsync) | 3.0.0 (required: ≥ 3.0.0, with FanCommon) | Non-blocking Xiaomi / Smartmi fan control over miIO |
 | DysonFanAsync | 0.3.0 | Non-blocking Dyson fan control over local MQTT |
 | FanCommon | 1.0.0 | Shared types of the fan libraries |
 | [GitFirmwareUpdate](https://github.com/mLihs/GitFirmwareUpdate) | 1.0.4 | OTA firmware updates |
-| [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.1.0 (required: ≥ 3.1.0) | Wi-Fi setup via captive portal, NVS storage |
+| [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.1.1 (required: ≥ 3.1.1) | Wi-Fi setup via captive portal, NVS storage |
 | [NVSUtilityLibrary](https://github.com/mLihs/NVSUtilityLibrary) | 1.0.1 | NVS settings storage (JSON) |
-| [HomeWindWSAmoled](https://github.com/mLihs/HomeWindWSAmoled) | 1.9.0 | AMOLED display UI with LVGL (Touch only) |
+| [HomeWindWSAmoled](https://github.com/mLihs/HomeWindWSAmoled) | 1.11.0 | AMOLED display UI with LVGL (Touch only) |
 | DebugLog | 1.1.0 | Logging |
 
 Third-party libraries (Library Manager):
@@ -300,7 +300,7 @@ Run `tools/build_webui.py` after changing anything in `webui_src/`. The script e
 ### Troubleshooting
 
 - **Serial output stops after `[App] Initializing core...`:** PSRAM is disabled. Set Tools → PSRAM → Enabled.
-- **Firmware update in the web UI hangs at "Searching Update…":** ESP32 core 3.3.11. Use 3.3.12 or 3.3.7.
+- **Firmware update in the web UI hangs at "Checking for Updates…":** ESP32 core 3.3.11. Use 3.3.12 or 3.3.7.
 - **No output in the serial monitor:** set USB CDC On Boot → Enabled.
 - **ESP32 platform not found:** install the ESP32 Arduino core via Tools → Board → Boards Manager.
 - **`ESPAsyncWebServer.h` not found:** install ESPAsyncWebServer, or disable the web server in `Config.h`.

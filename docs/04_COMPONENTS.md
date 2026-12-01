@@ -209,7 +209,7 @@ public:
 
 **Status**: ✅ **Implemented** – Fully integrated with SmartMiFanAsync library
 
-**Purpose**: Manages Xiaomi Smart Mi Fan devices with SmartConnect discovery and NVS configuration.
+**Purpose**: Manages one manufacturer's fans (Xiaomi over miIO, or Dyson over local MQTT) with discovery and NVS configuration. Fans are added in the fan setup mode.
 
 **Key Responsibilities**:
 - Fan discovery (SmartConnect)
@@ -217,7 +217,7 @@ public:
 - Telemetry integration (markTelemetryDirty → WebSocket, markFansDirty → DisplayManager)
 - NVS persistence for fan configurations
 
-**Integration**: SmartMiFanAsync library. Display updates via `DisplayManager::markFansDirty()` (deferred, no direct LVGL calls).
+**Integration**: SmartMiFanAsync (Xiaomi) and DysonFanAsync (Dyson), shared types from FanCommon. Display updates via `DisplayManager::markFansDirty()` (deferred, no direct LVGL calls).
 
 ---
 
@@ -227,7 +227,7 @@ public:
 
 **Status**: ✅ **Implemented** – Integrated with HomeWindWSAmoled library (compile-time: `HW_ENABLE_DISPLAY`)
 
-**Purpose**: Bridges Homewind data (HR, power, cadence, badges, fan control, fans, URL) to the AMOLED display. Uses deferred dirty-flag pattern for safe cross-task LVGL updates. Requires HomeWindWSAmoled ≥ 1.9.0.
+**Purpose**: Bridges Homewind data (HR, power, cadence, badges, fan control, fans, URL) to the AMOLED display. Uses deferred dirty-flag pattern for safe cross-task LVGL updates. Requires HomeWindWSAmoled 1.11.0 (fan setup screen since 1.9.0; "Setup Fans" with no fans since 1.10.0).
 
 **Architecture**: All `homewind_set_*` (LVGL) calls are centralized in `DisplayManager::loop()` under `lcd_lvgl_lock()`. BLE/Fan callbacks only set dirty flags and cache values – no direct LVGL calls from NimBLE or Arduino tasks.
 
@@ -540,7 +540,7 @@ public:
 
 **File**: `src/settings/SettingsStore.h`, `src/settings/SettingsStore.cpp`
 
-**Status**: 🚧 **Stub** - Interface complete, NVS implementation pending
+**Status**: 🚧 **Stub for keys** — `get`/`set`/`list` do not persist. `factoryReset()` clears the NVS namespace `homewind` (used by Factory Reset).
 
 **Purpose**: Persistent settings storage (key-value pairs).
 

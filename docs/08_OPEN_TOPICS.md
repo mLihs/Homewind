@@ -8,7 +8,7 @@ Known limitations and ideas that are not scheduled. Done work is in `CHANGELOG.m
 - **Unsigned updates:** the update check and the firmware download use HTTP without a signature (deliberate; a separate ticket covers it).
 - **No settings backup:** there is no export or import of the settings; Factory Reset and Reset Fan Setup only delete.
 - **English only:** WebUI, setup page and Touch display have no translations.
-- **`SettingsStore` is an unused stub** (`src/settings/`): every module stores its own NVS blob. Remove it with the next cleanup.
+- **`SettingsStore` get/set are stubs** (`src/settings/`): they do not store keys. `factoryReset()` does clear the `homewind` NVS namespace (Factory Reset). Every module otherwise stores its own blob there.
 
 ## Ideas (not planned)
 

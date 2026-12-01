@@ -15,7 +15,7 @@ Prototyp zum Konzept `FAN_SETUP_MODE_CONCEPT.md`, Abschnitt 8.1. Er kann nur ein
 ## Bauen und flashen
 
 1. `secrets.example.h` nach `secrets.h` kopieren, WLAN eintragen.
-2. Gleiche Core-Version wie Homewind (ESP32 Arduino Core 3.3.13), keine zusätzlichen Bibliotheken.
+2. Homewind baut mit ESP32 Arduino Core 3.3.12 (oder 3.3.7, nicht 3.3.11). Dieser Sketch wurde mit 3.3.13 gebaut; die Board-Menüs stimmen mit 3.3.12 überein. Keine zusätzlichen Bibliotheken.
 
 XIAO (Basic):
 ```

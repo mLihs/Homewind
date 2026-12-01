@@ -74,7 +74,7 @@ Symptom im Serial Monitor – danach kommt nichts mehr:
 
 ```
 [Heap] BOOT_RAW @00:00:00: free=..., largest=...
-[App] Boot orchestrator started (Homewind v1.4.50)
+[App] Boot orchestrator started (Homewind v2.7.0)
 [App] Initializing core...
 ```
 
@@ -85,14 +85,16 @@ Alle unter `~/Documents/Arduino/libraries/`. Für NimBLE-Arduino muss dort die g
 | Bibliothek | Version |
 |---|---|
 | lvgl | 8.4.0 |
-| HomeWindWSAmoled | 1.9.0 |
+| HomeWindWSAmoled | 1.11.0 |
 | NimBLE-Arduino | 2.5.2+hw1 – gepatchte Workspace-Kopie `NimBLE-Arduino/` (2.3.0–2.5.2 stürzen ab, wenn sich ein Central wie Zwift trennt; siehe `NimBLE-Arduino/PATCHES.md`) |
 | ESP Async WebServer | 3.12.0 |
 | Async TCP | 3.5.0 |
 | ArduinoJson | 7.4.3 |
-| BluetoothBikeSensorServer | 3.2.1 (≥ 3.2.1, API `BikeSensor.h`) |
-| SmartMiFanAsync | 2.0.0 |
-| wifiMangerLite | 3.1.0 (≥ 3.1.0) |
+| BluetoothBikeSensorServer | 3.3.5 (≥ 3.3.5, API `BikeSensor.h`) |
+| FanCommon | 1.0.0 |
+| SmartMiFanAsync | 3.0.0 (≥ 3.0.0, mit FanCommon) |
+| DysonFanAsync | 0.3.0 |
+| wifiMangerLite | 3.1.1 (≥ 3.1.1) |
 | NVSUtilityLibrary | 1.0.1 |
 | DebugLog | 1.1.0 |
 | GitFirmwareUpdate | 1.0.4 |

@@ -74,7 +74,7 @@ enum class BootPhase {
 
 **Code Location**: `App.cpp` → `initNVS()`
 
-**Dependencies**: `SettingsStore` (stub implementation)
+**Dependencies**: `SettingsStore` (key get/set are stubs; `factoryReset()` clears the `homewind` namespace)
 
 ---
 
@@ -413,7 +413,7 @@ Possible recovery mechanisms:
 ### Successful Boot (All Features Enabled)
 
 ```
-[App] Boot orchestrator started (Homewind v0.1.0)
+[App] Boot orchestrator started (Homewind v2.7.0)
 [App] → PH_NVS
 [App] Initializing NVS...
 [App] NVS ready
@@ -436,7 +436,7 @@ Possible recovery mechanisms:
 ### Degraded Boot (WiFi Timeout)
 
 ```
-[App] Boot orchestrator started (Homewind v0.1.0)
+[App] Boot orchestrator started (Homewind v2.7.0)
 [App] → PH_NVS
 [App] NVS ready
 [App] → PH_WIFI

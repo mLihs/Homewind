@@ -93,11 +93,15 @@ PH_* → [timeout/failure] → PH_DEGRADED (or skip to next phase)
 
 **States** (UpdatePhase enum):
 - `PHASE_IDLE`: No update operation in progress
-- `PHASE_SEARCHING`: Checking GitHub for latest release
+- `PHASE_SEARCHING`: Checking `latest.json` for a newer release
 - `PHASE_READY_TO_UPDATE`: Update available, ready to download
-- `PHASE_DOWNLOADING`: Downloading firmware from GitHub
-- `PHASE_INSTALLING`: Installing firmware and rebooting
+- `PHASE_QUIESCING`: Download admitted; BLE and fans are being stopped
+- `PHASE_DOWNLOADING`: Downloading the firmware
+- `PHASE_INSTALLING`: Download returned success (the device normally reboots inside the download)
 - `PHASE_ERROR`: Error occurred
+- `PHASE_ABORTED`: Abort while quiescing
+
+`getStateString()` reports `restart_required` (not a phase) once a download was admitted and then aborted or failed. Sensors and fans stay stopped until reboot.
 
 ### State Transition Diagram
 
@@ -134,11 +138,13 @@ PH_* → [timeout/failure] → PH_DEGRADED (or skip to next phase)
          └──────────────┘
 ```
 
+`requestDownload()` goes `READY_TO_UPDATE` → `QUIESCING` first. The worker moves to `DOWNLOADING` only after BLE and fans have stopped.
+
 **Error Path**:
 ```
 PHASE_* → [error] → PHASE_ERROR
-PHASE_ERROR → [abort/reset] → PHASE_IDLE
 ```
+`abort()` returns to `IDLE` only before a download is admitted. After admission, abort or a failed download sets `restart_required` and does not return to `IDLE`.
 
 ### State Transition Table
 
@@ -148,13 +154,14 @@ PHASE_ERROR → [abort/reset] → PHASE_IDLE
 | `SEARCHING` | `READY_TO_UPDATE` | Search complete | Update available |
 | `SEARCHING` | `IDLE` | Search complete | No update available (same version) |
 | `SEARCHING` | `ERROR` | Search failed | Network error, parse error, etc. |
-| `READY_TO_UPDATE` | `DOWNLOADING` | `requestDownload()` | Not busy, job queue has space |
-| `DOWNLOADING` | `READY_TO_UPDATE` | Download complete | Download successful |
-| `DOWNLOADING` | `ERROR` | Download failed | Network error, insufficient space, etc. |
-| `READY_TO_UPDATE` | `INSTALLING` | `startInstall()` | Firmware downloaded |
-| `INSTALLING` | - | Install complete | System reboots (no return) |
-| `*` | `ERROR` | Operation failed | Any error condition |
-| `*` | `IDLE` | `abort()` | Abort current operation |
+| `READY_TO_UPDATE` | `QUIESCING` | `requestDownload()` | Maintenance admits the download |
+| `QUIESCING` | `DOWNLOADING` | Worker ack | BLE and fans have stopped |
+| `QUIESCING` | `ABORTED` | `abort()` | Restart required |
+| `DOWNLOADING` | reboot | `downloadAndInstall()` succeeds | The device restarts inside the download |
+| `DOWNLOADING` | `ERROR` | Download failed | `restart_required` |
+| `DOWNLOADING` | `INSTALLING` | `startInstall()` | Only if the phase is still `DOWNLOADING`; install is part of the download |
+| `*` | `ERROR` | Operation failed | Before maintenance is admitted, or a failed search |
+| `*` | `IDLE` | `abort()` | Only while maintenance is not yet admitted |
 
 ### Async Operations
 

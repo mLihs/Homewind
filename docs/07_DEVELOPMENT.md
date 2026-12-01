@@ -13,16 +13,10 @@ This document provides instructions for building, configuring, and extending the
   - Install "esp32" by Espressif Systems
 
 ### Optional (Feature-Gated)
-- **ESPAsyncWebServer** - For web server (if `HW_ENABLE_WEB == 1`)
-  - Tools → Manage Libraries → search "ESPAsyncWebServer"
-  - Or: https://github.com/me-no-dev/ESPAsyncWebServer
-- **AsyncTCP** - Required for ESP32 + ESPAsyncWebServer
-  - Automatically installed with ESPAsyncWebServer
-- **WebSockets** - For WebSocket support (if `HOMEWIND_ENABLE_WEBSOCKET == 1`)
-  - Tools → Manage Libraries → search "WebSockets"
-  - Or: https://github.com/Links2004/arduinoWebSockets
-- **GitFirmwareUpdate** - For OTA updates (if `HW_ENABLE_OTA == 1`)
-  - Install from: `../GitFirmwareUpdate/` (local library)
+- **ESP Async WebServer** 3.12.0 and **Async TCP** 3.5.0 — web server and `AsyncWebSocket` (`HW_ENABLE_WEB`, `HOMEWIND_ENABLE_WEBSOCKET`). Not the 1.x/2.x `me-no-dev` package and not `arduinoWebSockets`.
+- **GitFirmwareUpdate** 1.0.4 — OTA (`HW_ENABLE_OTA`), workspace folder next to Homewind
+
+Release builds and the full library list: [../README.md](../README.md) and `tools/build.sh`. ESP32 core **3.3.12** (or 3.3.7, not 3.3.11).
 
 ---
 
@@ -38,14 +32,11 @@ This document provides instructions for building, configuring, and extending the
 
 2. **Open Arduino IDE**
 
-3. **Select Board**:
-   - Tools → Board → ESP32 Arduino → ESP32-S3 Dev Module (or your ESP32 variant)
-   - Tools → CPU Frequency → 240MHz (recommended)
-   - Tools → Partition Scheme → Default 4MB with spiffs (or your preference)
+3. **Select Board**: the Waveshare Touch board or XIAO ESP32-S3, with the settings in [../ARDUINO_SETUP.md](../ARDUINO_SETUP.md) and [../README.md](../README.md). Not "ESP32-S3 Dev Module" and not a 4 MB partition.
 
 4. **Select Port**: Tools → Port → (your ESP32 port)
 
-5. **Compile**: Sketch → Verify/Compile (Ctrl+R / Cmd+R)
+5. **Compile**: `tools/build.sh`. Sketch → Verify in the Arduino IDE does not compile: the script's `build_opt.h` sets `-DBBS_MAX_DISCOVERED=15` and `-DBBS_COMPILE_POWER=1`, and without them `static_assert`s stop the build.
 
 ### PlatformIO
 
@@ -55,9 +46,9 @@ This document provides instructions for building, configuring, and extending the
    platform = espressif32
    board = esp32-s3-devkitc-1
    framework = arduino
-   lib_deps = 
-       me-no-dev/ESPAsyncWebServer@^2.3.0
-       links2004/WebSockets@^2.4.1
+   lib_deps =
+       ESP Async WebServer@3.12.0
+       Async TCP@3.5.0
    lib_extra_dirs = 
        ../libraries
    ```
@@ -133,7 +124,7 @@ Edit `src/app/BuildInfo.h`:
 
 ```cpp
 #define FW_NAME "Homewind"
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "2.7.0"
 #define FW_BUILD_ID "dev"  // Or use git commit hash
 ```
 
