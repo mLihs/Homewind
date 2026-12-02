@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - WebUI Restart & Reset menu: the reset entries come first (Factory Reset, Reset Wi-Fi, Reset Fan Setup), then Restart Homewind and Cancel, set apart by a gap instead of a line. Danger buttons are tinted without a border.
 - WebUI fan card shows the IP only (model or serial stay in the fan details); a tap on the grey area opens the fan details like the fan picture. Fan details on the main page and in the fan setup show label and value on one line ("IP: 192.168.1.50").
 - WebUI grey surfaces: Min/Max HR on grey; grey areas (fan card details, fan details, sensor tiles and sensor list entries) get the same 1 px outline.
-- WebUI sensor overview: tiles with 20 px vertical padding; Remove (sensor and trainer) as a danger button.
+- WebUI sensor overview: tiles with 20 px vertical padding; Remove (sensor and trainer) as a danger button. Cadence and power icons in the Touch colours (#0E7FA3, #7A5AF8); heart rate and trainer stay pink.
 - WebUI JavaScript cleanup: removed the unused window aliases and "Arduino" callbacks of the firmware update (and the INSTALLING state nothing set), `hrPicker`, `onSensorDiscoveryResult`, the modal template fallback, unstyled wrapper elements and a doubled restart dialog; one error-text helper for both error dialogs; HTML templates without indentation whitespace. Main page 29.2 KB gzipped (was 30.4).
 
 ### Documentation
