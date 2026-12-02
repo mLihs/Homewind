@@ -226,7 +226,7 @@
     modal({
       title: fanTitle(f),
       sub: `Slot ${k + 1}${BADGE[s.status] ? ` · ${BADGE[s.status]}` : ""}`,
-      body: `<div>${rows.map(([a, b]) => `<div class="detail-row"><div class="detail-label">${a}</div><div class="detail-value">${esc(b)}</div></div>`).join("")}</div>${errBox()}`,
+      body: `<div class="detail-list">${rows.map(([a, b]) => `<div class="detail-row"><div class="detail-label">${a}</div><div class="detail-value">${esc(b)}</div></div>`).join("")}</div>${errBox()}`,
       buttons,
       vertical: true,
     });

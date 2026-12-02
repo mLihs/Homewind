@@ -968,6 +968,17 @@
   }
 
   /* Label and value rows: fan details on the main page and in the fan setup */
+  .detail-list {
+    background: var(--surface-sunken);
+    border-radius: var(--radius-l);
+    padding: var(--space-3);
+  }
+
+  .detail-list ~ p {
+    margin-top: var(--space-3);
+    text-align: center;
+  }
+
   .detail-row + .detail-row {
     margin-top: var(--space-3);
   }

@@ -2357,7 +2357,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: nameEl ? nameEl.textContent : "Fan",
       subline: [FAN_MAKER_LABEL[fanType], `Slot ${Number(card.dataset.slot) + 1}`].filter(Boolean).join(" · "),
-      content: `${rows.map(([l, v]) => `<div class="detail-row"><div class="detail-label">${l}</div><div class="detail-value">${esc(v || "not known yet")}</div></div>`).join("")}${note}${edit}`,
+      content: `<div class="detail-list">${rows.map(([l, v]) => `<div class="detail-row"><div class="detail-label">${l}</div><div class="detail-value">${esc(v || "not known yet")}</div></div>`).join("")}</div>${note}${edit}`,
       buttons,
     });
   }
