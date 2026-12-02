@@ -517,8 +517,10 @@
     gap: var(--space-2);
   }
 
+  /* The 28 px switch overhangs the 20 px name line so it does not push the details down */
   .fan-head .switch {
     flex-shrink: 0;
+    margin: -4px 0;
   }
 
   .fan-name {
