@@ -2541,8 +2541,9 @@ window.startRebootMonitoring = function (options) {
     });
 
     fanGrid.addEventListener("click", (evt) => {
-      const fanArt = evt.target.closest(".fan-art");
-      const card = fanArt ? fanArt.closest(".fan-card") : null;
+      if (evt.target.closest(".switch")) return;
+      const area = evt.target.closest(".fan-art, .fan-meta");
+      const card = area ? area.closest(".fan-card") : null;
       if (card) openFanDetails(card);
     });
     

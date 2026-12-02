@@ -507,6 +507,7 @@
     border-radius: var(--radius-l);
     background: var(--surface-sunken);
     min-width: 0;
+    cursor: pointer;
   }
 
   /* Name and switch share a line; the switch keeps its size */
