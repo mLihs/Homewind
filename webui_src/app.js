@@ -34,7 +34,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   // Timing constants (global for use across modules)
   window.TIMING = window.TIMING || {
     INPUT_DEBOUNCE_MS: 150,           // Input validation debounce delay
-    SCROLL_DEBOUNCE_MS: 80,           // Scroll event debounce delay
     RECONNECT_BASE_MS: 1000,          // Base delay for WebSocket reconnection
     RECONNECT_MAX_MS: 30000,          // Maximum delay for WebSocket reconnection
     WS_SILENCE_MS: 45000,             // No frame for this long: reconnect (SYSTEM_STATUS comes every 30 s)
@@ -738,26 +737,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   let lastFrameMs = 0;
   let fansSinceOpen = false;   // staged connect delivered the snapshots: no refresh needed
 
-  function ensureIndicator() {
-    let el = document.getElementById("ws-connection-indicator");
-    if (el) return el;
-    el = document.createElement("div");
-    el.id = "ws-connection-indicator";
-    el.style.cssText =
-      "position:fixed;top:8px;right:8px;padding:4px 8px;font-size:11px;background:rgba(0,0,0,0.7);color:#fff;border-radius:4px;z-index:10000;";
-    document.body.appendChild(el);
-    return el;
-  }
-
   function setIndicator(connected) {
-    const el = ensureIndicator();
-    if (connected) {
-      el.textContent = "Connected";
-      el.style.background = "rgba(0,165,84,0.8)";
-    } else {
-      el.textContent = "Disconnected";
-      el.style.background = "rgba(183,183,183,0.8)";
-    }
+    const el = document.getElementById("ws-connection-indicator");
+    if (!el) return;
+    el.textContent = connected ? "Connected" : "Disconnected";
+    el.classList.toggle("chip-success", connected);
   }
 
   function scheduleReconnect() {
@@ -954,6 +938,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     connectWS();
   };
   document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("page-hidden", document.hidden);
     if (!document.hidden) reconnectNow();
   });
   window.addEventListener("online", reconnectNow);
@@ -1156,6 +1141,19 @@ Your ESP32/Arduino code (via WebSocket, HTTP, etc.) can:
 ===============================================================
 */
 
+/**
+ * Dialog layout shared with setup.js: forms, lists and data rows are left-aligned, messages
+ * centered; the close button only shows when no Close or Cancel button is in the footer.
+ */
+window.layoutModal = function (modal, body, footer, closeBtn, allowClose) {
+  const form = !!body.querySelector("input, .picker-wrapper, .sensor-list, .detail-row, .dyson-fan-form");
+  const hasCancel = [...footer.querySelectorAll("button")].some((b) => /^(Close|Cancel)$/.test(b.textContent.trim()));
+  const showClose = allowClose && !hasCancel;
+  modal.classList.toggle("is-form", form);
+  modal.classList.toggle("has-close", showClose);
+  if (closeBtn) closeBtn.hidden = !showClose;
+};
+
 (function () {
   let backdrop = null;
   let modal = null;
@@ -1204,9 +1202,6 @@ Your ESP32/Arduino code (via WebSocket, HTTP, etc.) can:
     
     // Early return if already initialized
     if (backdrop && modal && titleEl && bodyEl && footerEl) {
-      if (closeBtn) {
-        closeBtn.style.display = allowClose ? "" : "none";
-      }
       return;
     }
 
@@ -1280,9 +1275,6 @@ Your ESP32/Arduino code (via WebSocket, HTTP, etc.) can:
     }
 
     closeBtn = backdrop.querySelector(".app-modal-close");
-    if (closeBtn) {
-      closeBtn.style.display = allowClose ? "" : "none";
-    }
 
     // Get or create body and content
     let bodyContainer = backdrop.querySelector(".app-modal-body");
@@ -1574,6 +1566,10 @@ Your ESP32/Arduino code (via WebSocket, HTTP, etc.) can:
 
       footerEl.appendChild(btn);
     });
+
+    // A Close or Cancel button on its own is filled, next to another action it is an outline
+    const only = buttonsToBuild.length === 1 && footerEl.firstChild;
+    if (only && only.classList.contains("btn-tertiary")) only.classList.replace("btn-tertiary", "btn-secondary");
   }
 
   /**
@@ -1599,6 +1595,7 @@ Your ESP32/Arduino code (via WebSocket, HTTP, etc.) can:
     setTitle(currentConfig.title || "", currentConfig.icon, currentConfig.subline);
     setContent(currentConfig.content || "");
     buildFooterButtons(currentConfig);
+    layoutModal(modal, bodyEl, footerEl, closeBtn, allowClose);
 
     // CSS handles visibility, centering & transitions via ".is-open"
     backdrop.classList.add("is-open");
@@ -1728,14 +1725,7 @@ window.showErrorModal = function(error, options = {}) {
   let errorContent = `<p class="modal-text">${text}</p>`;
   
   if (code || reason) {
-    errorContent += `<div class="fw-modal-notes" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">`;
-    if (code) {
-      errorContent += `<div style="font-size: 12px; opacity: 0.8; margin-bottom: 8px;">Error code: <strong>${code}</strong></div>`;
-    }
-    if (reason) {
-      errorContent += `<div style="font-size: 12px; opacity: 0.8;">Reason: ${reason}</div>`;
-    }
-    errorContent += `</div>`;
+    errorContent += `<div class="modal-detail">${code ? `Error code: <strong>${code}</strong>` : ""}${code && reason ? "<br>" : ""}${reason ? `Reason: ${reason}` : ""}</div>`;
   }
 
   window.AppModal.open({
@@ -1750,7 +1740,7 @@ window.showErrorModal = function(error, options = {}) {
     buttons: [{
       type: "cancel",
       label: options.buttonLabel || "Close",
-      className: "btn btn-regular btn-primary",
+      className: "btn btn-regular btn-secondary",
       closeOnClick: true,
       onClick: options.onClose
     }],
@@ -2029,7 +2019,6 @@ window.startRebootMonitoring = function (options) {
       }
 
       const items = Array.from(container.querySelectorAll(".picker-item"));
-      let scrollTimer = null;
 
       /**
        * Gets the currently selected value from the active picker item.
@@ -2120,43 +2109,21 @@ window.startRebootMonitoring = function (options) {
       }
 
       /**
-       * Updates the active picker item based on scroll position.
-       * Called automatically when the user scrolls the picker wheel.
-       * Finds the item closest to the center and updates active state.
-       * 
-       * @returns {void}
+       * Marks the row in the center as active, once per frame while scrolling; snapping is left to CSS.
        * @private
        */
+      let scrollFrame = 0;
       function updateActiveFromScroll() {
+        scrollFrame = 0;
         const center = pickerWindow.scrollTop + pickerWindow.clientHeight / 2;
-        let closestIndex = 0;
-        let closestDist = Infinity;
-
-        items.forEach((item, idx) => {
-          const itemCenter = item.offsetTop + ITEM_HEIGHT / 2;
-          const dist = Math.abs(itemCenter - center);
-          if (dist < closestDist) {
-            closestDist = dist;
-            closestIndex = idx;
-          }
-        });
-
-        items.forEach((item, idx) => {
-          item.classList.toggle("active", idx === closestIndex);
-        });
-
+        const index = clamp(Math.round((center - items[0].offsetTop - ITEM_HEIGHT / 2) / ITEM_HEIGHT), 0, items.length - 1);
+        if (items[index].classList.contains("active")) return;
+        items.forEach((item, idx) => item.classList.toggle("active", idx === index));
         updateSaveButtonState();
-
-        const targetScroll =
-          items[closestIndex].offsetTop + ITEM_HEIGHT / 2 - pickerWindow.clientHeight / 2;
-        pickerWindow.scrollTo({ top: targetScroll, behavior: "smooth" });
       }
 
-      pickerWindow.addEventListener("scroll", function () {
-        if (scrollTimer !== null) {
-          clearTimeout(scrollTimer);
-        }
-        scrollTimer = setTimeout(updateActiveFromScroll, TIMING.SCROLL_DEBOUNCE_MS);
+      pickerWindow.addEventListener("scroll", () => {
+        if (!scrollFrame) scrollFrame = requestAnimationFrame(updateActiveFromScroll);
       });
 
       // Modal öffnen
@@ -2580,17 +2547,17 @@ window.startRebootMonitoring = function (options) {
     card.dataset.slot = String(slot);
     card.innerHTML = `
       <div class="fan-art" role="button" tabindex="0" aria-label="Fan details">
-        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${slot}"><path fill="#b5b5b5" d="${FAN_BLADES}"/></g><path stroke="#d8d8d8" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path stroke="#d8d8d8" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path fill="#fffdfd" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${slot})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path stroke="#e6e6e6" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path stroke="#e0e0e0" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${slot}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop stop-color="#EFEFEF"/><stop offset="1" stop-color="#BABABA"/></linearGradient></defs></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${slot}"><path style="fill:var(--icon-off)" d="${FAN_BLADES}"/></g><path style="stroke:var(--border)" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path style="stroke:var(--border)" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path style="fill:var(--surface)" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${slot})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path style="stroke:var(--surface-sunken)" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path style="stroke:var(--surface-sunken)" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${slot}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--surface-sunken)"/><stop offset="1" style="stop-color:var(--icon-off)"/></linearGradient></defs></svg>
       </div>
       <div class="fan-meta">
-        <label class="${switchClass}">
-          <input type="checkbox" ${isChecked ? 'checked' : ''}>
-          <span class="slider round"></span>
-        </label>
-        <div>
+        <div class="fan-head">
           <div class="fan-name"></div>
-          <div class="fan-token"></div>
+          <label class="${switchClass}">
+            <input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Fan on">
+            <span class="slider"></span>
+          </label>
         </div>
+        <div class="fan-token"></div>
       </div>
     `;
     setCardInfo(card, fan);
@@ -2610,11 +2577,11 @@ window.startRebootMonitoring = function (options) {
     const rejected = inputEl && (inputEl.dataset.recovery | 0) === 3;
     const dyson = fanType === "dyson";
     const rows = [
-      `${dyson ? "Serial" : "Model"}: ${esc(card.dataset.label || "not known yet")}`,
-      `IP: ${esc(card.dataset.ip || "not known yet")}`,
+      [dyson ? "Serial" : "Model", card.dataset.label],
+      ["IP", card.dataset.ip],
     ];
     const note = rejected
-      ? `<p class="modal-text">The fan rejected the ${dyson ? "password" : "token"}. Use Edit to enter it again.</p>`
+      ? `<p class="modal-text fan-modal-error is-visible">The fan rejected the ${dyson ? "password" : "token"}. Use Edit to enter it again.</p>`
       : "";
     const buttons = [{ type: "cancel", label: "Close", className: "btn btn-regular btn-tertiary", closeOnClick: true }];
     // Edit switches at once: this dialog already says what the fan setup does
@@ -2630,7 +2597,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: nameEl ? nameEl.textContent : "Fan",
       subline: [FAN_MAKER_LABEL[fanType], `Slot ${Number(card.dataset.slot) + 1}`].filter(Boolean).join(" · "),
-      content: `<div class="modal-content-wrapper">${note}${rows.map((r) => `<p class="modal-text">${r}</p>`).join("")}${edit}</div>`,
+      content: `<div class="modal-content-wrapper">${rows.map(([l, v]) => `<div class="detail-row"><div class="detail-label">${l}</div><div class="detail-value">${esc(v || "not known yet")}</div></div>`).join("")}${note}${edit}</div>`,
       buttons,
     });
   }
@@ -2928,6 +2895,7 @@ window.startRebootMonitoring = function (options) {
     const centerX = 57;
     const centerY = 57;
     const maxSpeed = 360; // degrees per second
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const accel = 400;
     const decel = 200;
     
@@ -3018,7 +2986,7 @@ window.startRebootMonitoring = function (options) {
         // Update rotation
         if (anim.speed > 0.1) {
           hasActiveFans = true;
-          anim.angle = (anim.angle + anim.speed * dt) % 360;
+          anim.angle = (anim.angle + (reducedMotion.matches ? Math.min(anim.speed, 90) : anim.speed) * dt) % 360;
           
           const blades = document.getElementById(`FanBlades-${slot}`);
           if (blades) {
@@ -3333,14 +3301,14 @@ window.startRebootMonitoring = function (options) {
       AppModal.open({
         title: "Update Available",
         subline: versionText,
-        icon: "--icon-firmware-available-svg-data",
+        icon: "--icon-info-svg-data",
         content: notesHtml,
         buttons: [
           { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
           {
             type: "save",
             label: "Update Now",
-            className: "btn btn-regular btn-primary",
+            className: "btn btn-regular btn-cta",
             closeOnClick: false,
             onClick: () => {
               startDownload();
@@ -3371,7 +3339,7 @@ window.startRebootMonitoring = function (options) {
 
       AppModal.open({
         title: "Up to Date",
-        icon: "--icon-firmware-unavailable-svg-data",
+        icon: "--icon-checked-filled-svg-data",
         content: `
           <div class="fw-modal">
             <p class="modal-text">
@@ -3440,14 +3408,7 @@ window.startRebootMonitoring = function (options) {
       let errorContent = `<p class="modal-text">${text}</p>`;
       
       if (code || reason) {
-        errorContent += `<div class="fw-modal-notes" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">`;
-        if (code) {
-          errorContent += `<div style="font-size: 12px; opacity: 0.8; margin-bottom: 8px;">Error code: <strong>${code}</strong></div>`;
-        }
-        if (reason) {
-          errorContent += `<div style="font-size: 12px; opacity: 0.8;">Reason: ${reason}</div>`;
-        }
-        errorContent += `</div>`;
+        errorContent += `<div class="modal-detail">${code ? `Error code: <strong>${code}</strong>` : ""}${code && reason ? "<br>" : ""}${reason ? `Reason: ${reason}` : ""}</div>`;
       }
 
       if (restartRequired) {
@@ -3546,7 +3507,7 @@ window.startRebootMonitoring = function (options) {
       return `
         <div class="fw-modal">
           <div class="fw-progress">
-            <div class="fw-progress-bar" id="fw-progress-bar" style="width:${pct}%;"></div>
+            <div class="fw-progress-bar" id="fw-progress-bar" style="--p:${pct}"></div>
           </div>
           <div class="fw-progress-label" id="fw-progress-label">${pct}%</div>
         </div>
@@ -3638,7 +3599,7 @@ window.startRebootMonitoring = function (options) {
             }
             const bar = document.getElementById("fw-progress-bar");
             const label = document.getElementById("fw-progress-label");
-            if (bar) bar.style.width = progress + "%";
+            if (bar) bar.style.setProperty("--p", progress);
             if (label) label.textContent = Math.round(progress) + "%";
             if (progress >= 100 || state === "installing") {
               stopFirmwareStatusPolling();
@@ -3693,7 +3654,7 @@ window.startRebootMonitoring = function (options) {
 
       const bar = document.getElementById("fw-progress-bar");
       const label = document.getElementById("fw-progress-label");
-      if (bar) bar.style.width = p + "%";
+      if (bar) bar.style.setProperty("--p", p);
       if (label) label.textContent = Math.round(p) + "%";
 
       if (p >= 100) {
@@ -4500,7 +4461,7 @@ const BLESensorManager = (function () {
     timedProgressTimer = setInterval(() => {
       const bar = document.querySelector(".fw-progress-bar[data-timed]");
       if (!bar) { clearInterval(timedProgressTimer); return; }
-      bar.style.width = `${Math.min(95, (Date.now() - start) / ms * 100)}%`;
+      bar.style.setProperty("--p", Math.min(95, (Date.now() - start) / ms * 100));
     }, 250);
   }
 
@@ -5046,7 +5007,7 @@ if (document.readyState === "loading") {
         {
           type: "delete",
           label: "Factory Reset",
-          className: "btn btn-regular btn-danger",
+          className: "btn btn-regular btn-danger btn-separated",
           closeOnClick: false,
           onClick: () => {
             AppModal.open({
@@ -5055,7 +5016,7 @@ if (document.readyState === "loading") {
               content: `<div class="error-modal"><p class="modal-text-muted">Erases fans, sensors, trainer, Wi-Fi and all settings. Homewind starts like new.</p></div>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
-                { type: "delete", label: "Erase Everything", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
+                { type: "delete", label: "Erase Everything", className: "btn btn-regular btn-danger-fill", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
               ],
             });
             return true;
@@ -5131,7 +5092,7 @@ if (document.readyState === "loading") {
         isRestarting = true;
         AppModal.open({
           title: "Restarting Homewind…",
-          icon: "--icon-checked-filled-svg-data",
+          icon: "--icon-spinner-svg-data",
           content: `
             <div class="modal-content-centered">
               <p class="modal-text">
@@ -5163,7 +5124,7 @@ if (document.readyState === "loading") {
         isRestarting = true;
         AppModal.open({
           title: "Restarting Homewind…",
-          icon: "--icon-checked-filled-svg-data",
+          icon: "--icon-spinner-svg-data",
           content: `
             <div class="modal-content-centered">
               <p class="modal-text">

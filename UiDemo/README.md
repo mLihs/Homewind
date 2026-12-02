@@ -52,7 +52,7 @@ The flows use short timers. Xiaomi: region, a fake QR picture, then "Login confi
 | **Xiaomi / Dyson** | Sets the maker and rebuilds the draft from the demo fans of that maker. |
 | **Other device** | The next `GET /setup/state` is `403` `{"ok":false,"error":"no_session"}`. The page shows "Running on Another Device". |
 | **Save failed** | `save_failed` is true, so the "Fans Not Saved" dialog appears. **Done** does not write the fans back. |
-| **Login error** | The next Xiaomi or Dyson login is accepted (`202`), then finishes with the firmware error text (`Xiaomi rejected the login. Try again.`, or `Dyson request code: HTTP 401 (code or password wrong)` / `Dyson login: HTTP 401 (code or password wrong)`). |
+| **Login error** | The next Xiaomi or Dyson login is accepted (`202`), then finishes with the firmware error text (`Xiaomi rejected the login. Try again.`, or `Dyson request code: HTTP 401 (code or password wrong)` / `Dyson login: HTTP 401 (code or password wrong)`; the page replaces the two Dyson texts with a hint what to check). |
 | **Console** | Show or hide the mock log. |
 | **Reset** | Clear the demo state and return to `demo.html`. |
 | **Hide (H)** | Same as on the main demo. |

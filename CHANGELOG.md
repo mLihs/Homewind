@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - WebUI power and cadence tile: shows 0 instead of "–" until the first valid value, like the Touch; a negative power reading shows 0.
+- WebUI and setup page design review: one token set (colour, type scale, spacing, radius, heights, shadow, motion); pink text and filled buttons in a darker pink (#E3085C) for contrast; fan card with the name on its own line and the switch beside it; switch shows on/off by the track (green/grey) with a white knob; status as chips; button heights 36/44/52 with a 44 px touch area; danger levels (tinted entries, filled Erase Everything, Factory Reset set apart); dialogs without blur, with a short fade, left-aligned forms and lists, and the close button only when no Close or Cancel button is shown; fan details as label/value rows; picker with a selection band and live highlight; update dialogs with info/check icons, Update Now as main action; setup page slots on one card. Pinch zoom allowed, visible keyboard focus, reduced motion respected (waves stop, blades capped), waves pause in a hidden tab. Setup page: "Checking…" without an extra period; the Dyson HTTP 401 texts become a hint what to check. Main page 30.4 KB gzipped (was 30.9), setup page 15.9 KB (was 16.2).
 
 ### Documentation
 - UiDemo: the toolbar can be hidden for screenshots (Hide button, key H, `?bar=0`); `UiDemo/AGENT_TESTING.md` lists every test option for an agent. The unsupported demo Dyson uses product type 999 (475 is supported).

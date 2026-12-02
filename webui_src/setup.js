@@ -36,6 +36,7 @@
   const checkText = (s) => checking(s) ? "Checking…"
     : ({ ok: "Connected", unreachable: "Not reachable", no_ip: "No IP found",
       rejected: type() === "dyson" ? "Password rejected" : "Token rejected" })[s.check] || "";
+  const sentence = (t) => /[.…]$/.test(t) ? t : t + ".";
   const CHECK_HINT = {
     get rejected() { return `Enter the ${type() === "dyson" ? "password" : "token"} again with Edit Manually.`; },
     unreachable: "Check that the fan is on and the IP address is correct. You can still save it.",
@@ -84,6 +85,7 @@
   const mBody = $("app-modal-body");
   const mFoot = bd.querySelector(".app-modal-footer");
   const mClose = bd.querySelector(".app-modal-close");
+  const modalEl = bd.querySelector(".app-modal");
   let onClose = null;
 
   function modal(o) {
@@ -106,8 +108,13 @@
       e.onclick = b.click;
       mFoot.append(e);
     }
+    // Same layout rules as the WebUI dialogs (app.js layoutModal)
+    if (buttons.length === 1 && !buttons[0].cls) mFoot.firstChild.classList.replace("btn-tertiary", "btn-secondary");
+    const showClose = !o.noClose && !buttons.some((b) => /^(Close|Cancel)$/.test(b.label));
+    modalEl.classList.toggle("is-form", !!mBody.querySelector("input, .picker-wrapper, .sensor-list, .detail-row, .dyson-fan-form"));
+    modalEl.classList.toggle("has-close", showClose);
+    mClose.hidden = !showClose;
     onClose = o.noClose ? null : o.onClose || closeModal;
-    mClose.style.display = o.noClose ? "none" : "";
     bd.classList.add("is-open");
     bd.setAttribute("aria-hidden", "false");
     document.body.classList.add("app-modal-open");
@@ -119,7 +126,9 @@
   function closeModal() {
     flow = null;
     onClose = null;
-    mBody.textContent = "";  // no entered key or password stays in the hidden dialog
+    // No entered key or password stays in the hidden dialog; the rest goes after the fade-out
+    mBody.querySelectorAll("input").forEach((i) => { i.value = ""; });
+    setTimeout(() => { if (!bd.classList.contains("is-open")) mBody.textContent = ""; }, 200);
     bd.classList.remove("is-open");
     bd.setAttribute("aria-hidden", "true");
     document.body.classList.remove("app-modal-open");
@@ -172,8 +181,8 @@
         : `<button class="btn btn-small btn-inactive" type="button" disabled>Add</button>`;
       if (s.status !== "free" && s.status !== "removed") {
         name = esc(fanTitle(s));
+        if (BADGE[s.status]) name += `<span class="chip chip-neutral">${BADGE[s.status]}</span>`;
         status = `<span class="sensor-battery">${esc([fanDetail(s), checkText(s)].filter(Boolean).join(" · "))}</span>`;
-        if (BADGE[s.status]) status += `<span class="sensor-badge">${BADGE[s.status]}</span>`;
         btn = `<button class="btn btn-small btn-tertiary" type="button" data-edit="${k}">Edit</button>`;
       }
       return `<div class="sensor-tile"><div class="sensor-info"><div class="sensor-text">` +
@@ -217,7 +226,7 @@
     modal({
       title: fanTitle(f),
       sub: `Slot ${k + 1}${BADGE[s.status] ? ` · ${BADGE[s.status]}` : ""}`,
-      body: `<div class="dyson-fan-form">${rows.map(([a, b]) => `<div class="hr-modal-label">${a}</div><p class="modal-text">${esc(b)}</p>`).join("")}</div>${errBox()}`,
+      body: `<div>${rows.map(([a, b]) => `<div class="detail-row"><div class="detail-label">${a}</div><div class="detail-value">${esc(b)}</div></div>`).join("")}</div>${errBox()}`,
       buttons,
       vertical: true,
     });
@@ -280,6 +289,10 @@
     }
   }
 
+  // Firmware texts name the HTTP status; a 401 gets a hint what to check instead
+  const dysonText = (m) => /^Dyson request code: HTTP 401/.test(m) ? "Dyson did not accept the request. Check the email address and the account country."
+    : /^Dyson login: HTTP 401/.test(m) ? "Dyson did not accept the login. Check the code and the password." : m;
+
   function finish() {
     const l = L();
     const cmd = flow.cmd;
@@ -288,9 +301,9 @@
       if (!l.error) go("list", l.msg);
       else go(l.xiaomi_logged_in ? "list" : "region", l.msg);
     } else if (cmd === "code") {
-      go(l.error ? "email" : "code", l.error ? l.msg : "");
+      go(l.error ? "email" : "code", l.error ? dysonText(l.msg) : "");
     } else if (l.error) {
-      go(l.dyson_code_sent ? "code" : "email", l.msg);
+      go(l.dyson_code_sent ? "code" : "email", dysonText(l.msg));
     } else {
       go("list");
     }
@@ -356,18 +369,15 @@
     const start = Math.max(0, list.findIndex(([v]) => v === flow[key]));
     mark(start);
     scrollTo(start, false);
-    let timer = null;
+    let frame = 0;
     win.addEventListener("scroll", () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
         const center = win.scrollTop + win.clientHeight / 2;
-        let best = 0;
-        items.forEach((el, j) => {
-          if (Math.abs(el.offsetTop + PICKER_ITEM / 2 - center) < Math.abs(items[best].offsetTop + PICKER_ITEM / 2 - center)) best = j;
-        });
-        mark(best);
-        scrollTo(best, true);
-      }, 80);
+        const idx = Math.round((center - items[0].offsetTop - PICKER_ITEM / 2) / PICKER_ITEM);
+        mark(Math.min(items.length - 1, Math.max(0, idx)));
+      });
     });
     win.addEventListener("click", (e) => {
       const idx = items.indexOf(e.target.closest(".picker-item"));
@@ -486,11 +496,11 @@
       const off = !supported(it);
       const detail = flow.kind === "xiaomi"
         ? [it.model, it.ip || "No IP", it.online ? "" : "Offline"]
-        : [it.model, it.serial, !supported(it) ? "Not supported" : it.support === "experimental" ? "Experimental" : ""];
+        : [it.model, it.serial, !off && it.support === "experimental" ? "Experimental" : ""];
       const sel = flow.sel.has(it.i);
       return `<div class="sensor-item${sel ? " selected" : ""}${off ? " is-off" : ""}" data-i="${it.i}"><div class="sensor-text">` +
         `<div class="sensor-name">${esc(it.name || it.model)}</div><span class="sensor-battery">${esc(detail.filter(Boolean).join(" · "))}</span></div>` +
-        `${k >= 0 ? `<span class="sensor-badge">Current</span>` : ""}${sel ? `<div class="sensor-check"></div>` : ""}</div>`;
+        `${off ? `<span class="chip chip-neutral">Not supported</span>` : ""}${k >= 0 ? `<span class="chip chip-success">Current</span>` : ""}${sel ? `<div class="sensor-check"></div>` : ""}</div>`;
     }).join("");
     const xiaomi = flow.kind === "xiaomi";
     const empty = shown.length ? "" : `<p class="modal-text-muted">${items.length
@@ -575,7 +585,7 @@
         title: several ? "Fans Saved" : "Fan Saved",
         icon: "--icon-checked-filled-svg-data",
         body: `<div class="modal-content-centered"><p class="modal-text">${esc(added.map(({ s }) => fanTitle(s)).join(", "))} saved.</p></div>`,
-        buttons: [{ label: "Close", cls: "btn-cta", click: closeModal }],
+        buttons: [{ label: "Close", click: closeModal }],
       });
     }
     const sig = running ? "running" : added.map(({ s }) => s.check).join();
@@ -592,7 +602,7 @@
     }
     const failed = added.filter(({ s }) => s.check !== "ok" && s.check !== "none");
     const rejected = failed.find(({ s }) => s.check === "rejected");
-    const lines = failed.map(({ s, k }) => `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s)}. ${CHECK_HINT[s.check] || ""}`)}</p>`);
+    const lines = failed.map(({ s, k }) => `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${sentence(checkText(s))} ${CHECK_HINT[s.check] || ""}`)}</p>`);
     const each = async (path, list) => {
       for (const { k } of list) await post(path, { slot: k });
       closeModal();
@@ -656,7 +666,7 @@
     modal({
       title: "Not Saved Yet",
       body: `<div class="modal-content-wrapper">${open.map(({ s, k }) =>
-        `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${checkText(s) || "not saved"}.`)}</p>`).join("")}` +
+        `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${sentence(checkText(s) || "not saved")}`)}</p>`).join("")}` +
         `<p class="modal-text">Fan Setup ends without ${open.length > 1 ? "these fans" : "this fan"}.</p></div>`,
       buttons: [{ label: "Back", click: closeModal }, { label: "End Fan Setup", cls: "btn-cta", click: finishSetup }],
     });

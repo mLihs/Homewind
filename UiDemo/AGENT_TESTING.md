@@ -71,7 +71,7 @@ Reach it through **Setup Fans** on the main page; opening it directly shows "Run
 | Xiaomi / Dyson | `SetupDemo.setMaker('dyson')` | Rebuilds the draft from that maker's demo fans, reloads. |
 | Other device | `SetupDemo.otherDevice()` | Next state is `403 no_session`: "Running on Another Device". |
 | Save failed | `SetupDemo.saveFailed()` | "Fans Not Saved" dialog; Done does not write the fans back. |
-| Login error | `SetupDemo.armLoginError()` | The next login ends with the firmware error text ("Xiaomi rejected the login. Try again." or the Dyson HTTP 401 text). |
+| Login error | `SetupDemo.armLoginError()` | The next login ends with the firmware error text ("Xiaomi rejected the login. Try again."; for Dyson the page shows a hint to check the email and country, or the code and password, instead of the HTTP 401 text). |
 | Console | `SetupDemo.toggleConsole()` | Mock log. |
 | Reset | `SetupDemo.reset()` | Clears everything, back to `demo.html`. |
 

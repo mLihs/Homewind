@@ -2,22 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Homewind Fan Setup</title>
 <link rel="icon" href="data:,">
 <!-- Fan setup mode only. build_webui.py inlines app.css and setup.js; app.js is not part of this page -->
 <link rel="stylesheet" href="../webui_src/app.css">
 <style>
-.setup-qr{display:block;width:200px;height:200px;margin:0 auto var(--spc-lg);background:#fff;border-radius:var(--radius-xs)}
-.sensor-item.is-off{opacity:.4;cursor:default}
-.setup-note{margin-top:var(--spc-lg);text-align:center}
-#app-modal-body .modal-text,#app-modal-body .hr-modal-label{text-align:center}
-#app-modal-body .hr-modal-label{font-size:16px}
-.picker-item{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.setup-elsewhere{margin:var(--spc-2xl) 0 var(--spc-lg);text-align:center}
-.setup-elsewhere-icon{width:64px;height:64px;margin:0 auto var(--spc-lg);background:var(--icon-error-svg-data) center/contain no-repeat}
-.setup-elsewhere-title{font-size:var(--font-size-title-medium);font-weight:var(--font-weight-bold);margin-bottom:var(--spc-sm)}
-.setup-elsewhere .modal-text-muted{margin-top:var(--spc-sm)}
+.setup-qr{display:block;width:200px;height:200px;margin:0 auto var(--space-3);background:#fff;border-radius:var(--radius-s)}
+.setup-note{margin-top:var(--space-3);text-align:center}
+.picker-item{font-size:var(--fs-body)}
+.slot-card{gap:0;margin-top:var(--space-4);background:var(--surface);border-radius:var(--radius-xl);box-shadow:var(--shadow-2);overflow:hidden}
+.slot-card .sensor-tile{background:none;border-radius:0;padding:var(--space-2) var(--space-4)}
+.slot-card .sensor-tile+.sensor-tile{border-top:1px solid var(--border)}
+.setup-elsewhere{margin:var(--space-6) 0 var(--space-3);text-align:center}
+.setup-elsewhere-icon{width:64px;height:64px;margin:0 auto var(--space-3);background:var(--icon-error-svg-data) center/contain no-repeat}
+.setup-elsewhere-title{font-size:var(--fs-title-m);line-height:var(--lh-title-m);font-weight:var(--fw-semibold);margin-bottom:var(--space-1)}
+.setup-elsewhere .modal-text-muted{margin-top:var(--space-1)}
 </style>
 <style>
   .demo-toolbar {
@@ -128,7 +128,7 @@
   <div class="system-wrapper">
     <div class="system-title">Fan Setup</div>
     <div class="system-subline" id="sub">Fans and sensors are off until the setup ends.</div>
-    <div class="sensor-list" id="slots"></div>
+    <div class="sensor-list slot-card" id="slots"></div>
     <div class="system-actions">
       <button id="btn-done" class="btn btn-large btn-cta" type="button">Done</button>
     </div>
