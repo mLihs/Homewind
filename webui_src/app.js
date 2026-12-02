@@ -2231,7 +2231,7 @@ window.startRebootMonitoring = function (options) {
     // Store recovery state on input (so change handler can respect it)
     inputEl.dataset.recovery = String(recovery || 0);
 
-    // Rejected credential: visible hint instead of the model/serial line
+    // Rejected credential: visible hint instead of the IP line
     const tokenEl = card.querySelector(".fan-token");
     if (tokenEl) {
       const rejected = (recovery | 0) === 3;
@@ -2288,7 +2288,7 @@ window.startRebootMonitoring = function (options) {
     return fan.ip && fan.ip !== "0.0.0.0" ? fan.ip : "";
   }
 
-  /** Model or serial, IP and the card line built from both. @private */
+  /** Model or serial and IP for the details; the card line shows the IP only. @private */
   function setCardInfo(card, fan) {
     card.dataset.label = fan.label || "";
     card.dataset.ip = fanIp(fan);
@@ -2296,7 +2296,7 @@ window.startRebootMonitoring = function (options) {
     if (nameEl) nameEl.textContent = fan.name || `Fan ${Number(fan.slot) + 1}`;
     const tokenEl = card.querySelector(".fan-token");
     if (tokenEl) {
-      tokenEl.dataset.label = [card.dataset.label, card.dataset.ip].filter(Boolean).join("\n");
+      tokenEl.dataset.label = card.dataset.ip;
       tokenEl.textContent = tokenEl.dataset.label;
       tokenEl.classList.remove("is-rejected");
     }

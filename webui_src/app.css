@@ -990,18 +990,27 @@
     text-align: center;
   }
 
+  .detail-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+  }
+
   .detail-row + .detail-row {
-    margin-top: var(--space-3);
+    margin-top: var(--space-2);
   }
 
   .detail-label {
-    font-size: var(--fs-caption);
-    line-height: var(--lh-caption);
-    font-weight: var(--fw-semibold);
+    flex-shrink: 0;
     color: var(--text-secondary);
   }
 
+  .detail-label::after {
+    content: ":";
+  }
+
   .detail-value {
+    min-width: 0;
     color: var(--text-primary);
     overflow-wrap: anywhere;
   }
