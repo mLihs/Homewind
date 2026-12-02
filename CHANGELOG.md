@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Documentation
+- README, `ARDUINO_SETUP.md`, `docs/07_DEVELOPMENT.md`: ESP32 core 3.3.13, the version the 3.0.0 release was built with (3.3.12 and 3.3.7 also work; not 3.3.11).
 - `THIRD_PARTY_NOTICES.md`: licenses and copyrights of the components in the firmware (Arduino core, ESP-IDF, ESP Async WebServer, Async TCP, ArduinoJson, NimBLE-Arduino, LVGL, Inter) and of the Xiaomi login source (Xiaomi-cloud-tokens-extractor, MIT); README section "Credits".
 
 ## [3.0.0] - 2026-12-02

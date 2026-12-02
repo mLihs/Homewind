@@ -16,7 +16,7 @@ This document provides instructions for building, configuring, and extending the
 - **ESP Async WebServer** 3.12.0 and **Async TCP** 3.5.0 — web server and `AsyncWebSocket` (`HW_ENABLE_WEB`, `HOMEWIND_ENABLE_WEBSOCKET`). Not the 1.x/2.x `me-no-dev` package and not `arduinoWebSockets`.
 - **GitFirmwareUpdate** 1.0.4 — OTA (`HW_ENABLE_OTA`), workspace folder next to Homewind
 
-Release builds and the full library list: [../README.md](../README.md) and `tools/build.sh`. ESP32 core **3.3.12** (or 3.3.7, not 3.3.11).
+Release builds and the full library list: [../README.md](../README.md) and `tools/build.sh`. ESP32 core **3.3.13** (3.3.12 and 3.3.7 also work, not 3.3.11).
 
 ---
 

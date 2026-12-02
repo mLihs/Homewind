@@ -81,7 +81,7 @@ Detailed board settings and background: [ARDUINO_SETUP.md](ARDUINO_SETUP.md).
 
 ### 1. ESP32 core
 
-Boards Manager → **esp32 by Espressif Systems**, version **3.3.12** (or 3.3.7). **Do not use 3.3.11:** its precompiled libraries keep Wi-Fi and lwIP buffers out of PSRAM, only about 11 KB of internal heap remain, WebSocket frames get lost and the firmware update in the web UI hangs at "Checking for Updates…".
+Boards Manager → **esp32 by Espressif Systems**, version **3.3.13** (release builds; 3.3.12 and 3.3.7 also work). **Do not use 3.3.11:** its precompiled libraries keep Wi-Fi and lwIP buffers out of PSRAM, only about 11 KB of internal heap remain, WebSocket frames get lost and the firmware update in the web UI hangs at "Checking for Updates…".
 
 Before a core update, check that the setting is on:
 
@@ -186,7 +186,7 @@ The included `lv_conf.h` already has the required settings: `LV_MEM_CUSTOM 1` wi
 
 Requirements:
 
-- `arduino-cli` with the ESP32 core 3.3.12 installed (`arduino-cli core install esp32:esp32@3.3.12`)
+- `arduino-cli` with the ESP32 core 3.3.13 installed (`arduino-cli core install esp32:esp32@3.3.13`)
 - `python3`
 - These libraries as folders **next to** the Homewind folder (same parent directory): HomeWindWSAmoled, BluetoothBikeSensorServer, NimBLE-Arduino (patched 2.5.2), FanCommon, SmartMiFanAsync, DysonFanAsync, wifiMangerLite, GitFirmwareUpdate, NVSUtilityLibrary, DebugLog. The script compiles these workspace copies and stops if it picks up a copy from `~/Documents/Arduino/libraries/` instead.
 - The other libraries (lvgl, ESP Async WebServer, Async TCP, ArduinoJson) in the Arduino libraries folder, plus `lv_conf.h` as described above.
@@ -300,7 +300,7 @@ Run `tools/build_webui.py` after changing anything in `webui_src/`. The script e
 ### Troubleshooting
 
 - **Serial output stops after `[App] Initializing core...`:** PSRAM is disabled. Set Tools → PSRAM → Enabled.
-- **Firmware update in the web UI hangs at "Checking for Updates…":** ESP32 core 3.3.11. Use 3.3.12 or 3.3.7.
+- **Firmware update in the web UI hangs at "Checking for Updates…":** ESP32 core 3.3.11. Use 3.3.13 (or 3.3.12, 3.3.7).
 - **No output in the serial monitor:** set USB CDC On Boot → Enabled.
 - **ESP32 platform not found:** install the ESP32 Arduino core via Tools → Board → Boards Manager.
 - **`ESPAsyncWebServer.h` not found:** install ESPAsyncWebServer, or disable the web server in `Config.h`.

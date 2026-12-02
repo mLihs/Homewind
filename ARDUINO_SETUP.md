@@ -12,7 +12,7 @@ Board-Einstellungen und Abhängigkeiten, mit denen Homewind auf dem
 ## 1. Board-Paket
 
 - **Boards Manager:** `esp32 by Espressif Systems`
-- **Version:** `3.3.12` (oder `3.3.7`) – **nicht** `3.3.11`
+- **Version:** `3.3.13` (Release-Builds; `3.3.12` und `3.3.7` gehen auch) – **nicht** `3.3.11`
 
 ### Warum nicht 3.3.11
 
@@ -20,11 +20,11 @@ In Core 3.3.11 ist `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP` in den
 vorkompilierten Libraries deaktiviert. WiFi- und lwIP-Puffer landen dann im
 internen RAM statt im PSRAM. Im Betrieb bleiben nur noch ~11 KB interner
 Heap übrig (größter Block ~7 KB). Folge: WebSocket-Frames gehen verloren,
-z. B. bleibt das Firmware-Update in der Web-UI bei „Searching Update…“
+z. B. bleibt das Firmware-Update in der Web-UI bei „Checking for Updates…“
 hängen, obwohl das Gerät das Update gefunden hat.
 
 3.3.12 hat die Einstellung wieder aktiviert und entspricht bei allen
-speicherrelevanten Optionen 3.3.7.
+speicherrelevanten Optionen 3.3.7; 3.3.13 hat sie ebenfalls gesetzt.
 
 Diese Einstellung lässt sich in der Arduino IDE nicht ändern. Vor einem
 Core-Update deshalb prüfen, ob sie gesetzt ist:
