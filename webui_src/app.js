@@ -309,11 +309,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   function openFtpModal() {
     if (!window.AppModal || !state.fanControl) return;
     const container = document.createElement("div");
-    container.innerHTML = `
-      <input type="number" class="fan-token-input fan-token-input-full"
-        min="100" max="500" step="5" inputmode="numeric" />
-      <div class="fan-modal-error" aria-live="polite"></div>
-    `;
+    container.innerHTML = `<input type="number" class="fan-token-input fan-token-input-full" min="100" max="500" step="5" inputmode="numeric" /><div class="fan-modal-error" aria-live="polite"></div>`;
     const input = container.querySelector("input");
     const errorEl = container.querySelector(".fan-modal-error");
     input.value = String(state.fanControl.ftpW);
@@ -951,51 +947,6 @@ const FW_API = {
   status: "/api/v1/action/firmware/status"  // Only used for reboot detection (HTTP polling after restart)
 };
 
-// ===============================================================
-// FIRMWARE UPDATE WINDOW FUNCTIONS (Aliases to ApiV1)
-// These exist for backward compatibility with FirmwareUpdate module.
-// All actions go through ApiV1 (Single Source of Truth).
-// ===============================================================
-
-/**
- * Starts firmware search via ApiV1.
- * @returns {Promise<boolean>} True if search started successfully
- */
-window.searchFirmware = async function () {
-  const result = await window.ApiV1.firmwareSearch();
-  return result && result.ok;
-};
-
-/**
- * Starts firmware download via ApiV1.
- * @returns {Promise<boolean>} True if download started successfully
- */
-window.startFirmwareDownload = async function () {
-  const result = await window.ApiV1.firmwareDownload();
-  return result && result.ok;
-};
-
-/**
- * Starts firmware installation via ApiV1.
- * @returns {Promise<boolean>} True if installation started successfully
- */
-window.startFirmwareInstallation = async function () {
-  const result = await window.ApiV1.firmwareInstall();
-  return result && result.ok;
-};
-
-/**
- * Aborts current firmware update operation via ApiV1.
- * @returns {Promise<boolean>} True if abort succeeded
- */
-window.abortUpdate = async function () {
-  try {
-    const result = await window.ApiV1.firmwareAbort();
-    return result && result.ok;
-  } catch (err) {
-    return false;
-  }
-};
 /*
 ===============================================================
 AppModal – Flexible Modal Framework
@@ -1168,141 +1119,24 @@ window.layoutModal = function (modal, body, footer, closeBtn, allowClose) {
   let currentConfig = null;
   let escKeyHandler = null; // Store ESC handler for cleanup
 
-  // Template fallback if no modal markup exists in HTML
-  const MODAL_TEMPLATE = `
-    <div id="app-modal-backdrop" class="app-modal-backdrop" aria-hidden="true">
-      <div class="app-modal" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
-        <div class="app-modal-header">
-          <div class="app-modal-header-content">
-            <div class="app-modal-icon-wrapper"></div>
-            <h2 id="app-modal-title" class="app-modal-title"></h2>
-            <div class="app-modal-subline"></div>
-          </div>
-          <button type="button" class="app-modal-close" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg></button>
-        </div>
-        <div class="app-modal-body">
-          <div class="app-modal-content"></div>
-        </div>
-        <div class="app-modal-footer"></div>
-      </div>
-    </div>
-  `;
-
   /**
-   * Ensures modal DOM elements exist and are initialized.
-   * Creates modal structure if it doesn't exist and attaches global event handlers.
+   * Looks up the modal elements of the page once and attaches the global event handlers.
    * 
    * @param {boolean|undefined} allowActions - If false, disables close actions (backdrop click, ESC key, close button)
    * @returns {void}
    * @private
    */
   function ensureModalDOM(allowActions) {
-    // Set close permission
     allowClose = allowActions !== false;
-    
-    // Early return if already initialized
-    if (backdrop && modal && titleEl && bodyEl && footerEl) {
-      return;
-    }
-
-    // Find or create backdrop
-    backdrop =
-      document.getElementById("app-modal-backdrop") ||
-      document.getElementById("hr-modal-backdrop");
-
-    if (!backdrop) {
-      const wrapper = document.createElement("div");
-      wrapper.innerHTML = MODAL_TEMPLATE.trim();
-      backdrop = wrapper.firstElementChild;
-      document.body.appendChild(backdrop);
-    }
-
-    // Get or create modal elements
+    if (backdrop) return;
+    backdrop = document.getElementById("app-modal-backdrop");
     modal = backdrop.querySelector(".app-modal");
-    if (!modal) {
-      return;
-    }
-
-    // Get or create header content wrapper
-    let headerContent = backdrop.querySelector(".app-modal-header-content");
-    if (!headerContent) {
-      const header = backdrop.querySelector(".app-modal-header");
-      if (header) {
-        headerContent = document.createElement("div");
-        headerContent.className = "app-modal-header-content";
-        const closeBtn = header.querySelector(".app-modal-close");
-        if (closeBtn) {
-          header.insertBefore(headerContent, closeBtn);
-        } else {
-          header.appendChild(headerContent);
-        }
-      }
-    }
-
-    // Get or create icon wrapper
     iconEl = backdrop.querySelector(".app-modal-icon-wrapper");
-    if (!iconEl && headerContent) {
-      iconEl = document.createElement("div");
-      iconEl.className = "app-modal-icon-wrapper";
-      headerContent.appendChild(iconEl);
-    }
-
-    // Get or create subline
-    sublineEl = backdrop.querySelector(".app-modal-subline");
-    if (!sublineEl && headerContent) {
-      sublineEl = document.createElement("div");
-      sublineEl.className = "app-modal-subline";
-      headerContent.appendChild(sublineEl);
-    }
-
-    // Get or create title
     titleEl = backdrop.querySelector(".app-modal-title");
-    if (!titleEl) {
-      if (headerContent) {
-        titleEl = document.createElement("h2");
-        titleEl.className = "app-modal-title";
-        titleEl.id = "app-modal-title";
-        headerContent.appendChild(titleEl);
-      } else {
-        const header = backdrop.querySelector(".app-modal-header");
-        if (header) {
-          titleEl = document.createElement("h2");
-          titleEl.className = "app-modal-title";
-          titleEl.id = "app-modal-title";
-          header.insertBefore(titleEl, header.firstChild);
-        }
-      }
-    }
-
+    sublineEl = backdrop.querySelector(".app-modal-subline");
     closeBtn = backdrop.querySelector(".app-modal-close");
-
-    // Get or create body and content
-    let bodyContainer = backdrop.querySelector(".app-modal-body");
-    if (!bodyContainer) {
-      bodyContainer = document.createElement("div");
-      bodyContainer.className = "app-modal-body";
-      modal.appendChild(bodyContainer);
-    }
-
-    bodyEl = bodyContainer.querySelector(".app-modal-content");
-    if (!bodyEl) {
-      bodyEl = document.createElement("div");
-      bodyEl.className = "app-modal-content";
-      // Move existing children into content wrapper
-        while (bodyContainer.firstChild) {
-        bodyEl.appendChild(bodyContainer.firstChild);
-        }
-      bodyContainer.appendChild(bodyEl);
-    }
-
-    // Get or create footer
+    bodyEl = backdrop.querySelector(".app-modal-body");
     footerEl = backdrop.querySelector(".app-modal-footer");
-    if (!footerEl) {
-      footerEl = document.createElement("div");
-      footerEl.className = "app-modal-footer";
-      modal.appendChild(footerEl);
-    }
-    
     attachGlobalHandlers();
   }
 
@@ -1673,6 +1507,20 @@ window.escapeHtml = function(str) {
 // Error Modal Utility - Common error handling pattern
 // ===============================================================
 /**
+ * Message paragraph plus optional code and reason from a string or an
+ * {message|error, code, reason} object, escaped.
+ */
+window.errorHtml = function (error, fallback) {
+  const e = error && typeof error === "object" ? error : {};
+  const text = (typeof error === "string" && error.trim()) ? error
+    : typeof e.message === "string" ? e.message : typeof e.error === "string" ? e.error : fallback;
+  const code = (typeof e.code === "string" || typeof e.code === "number") ? window.escapeHtml(String(e.code)) : "";
+  const reason = typeof e.reason === "string" ? window.escapeHtml(e.reason) : "";
+  return `<p class="modal-text">${window.escapeHtml(text)}</p>` + (code || reason
+    ? `<div class="modal-detail">${code ? `Error code: <strong>${code}</strong>` : ""}${code && reason ? "<br>" : ""}${reason ? `Reason: ${reason}` : ""}</div>` : "");
+};
+
+/**
  * Shows an error modal with consistent styling and behavior.
  * Extracts error information from various formats (string, object with message/error/code/reason).
  * 
@@ -1681,62 +1529,16 @@ window.escapeHtml = function(str) {
  * @param {string} [options.title="Error"] - Modal title
  * @param {string} [options.icon] - Icon CSS variable (default: "--icon-error-svg-data")
  * @param {string} [options.subline] - Subline text
- * @param {string} [options.buttonLabel="OK"] - Button label
+ * @param {string} [options.buttonLabel="Close"] - Button label
  * @param {Function} [options.onClose] - Callback when modal is closed
  * @returns {void}
  */
 window.showErrorModal = function(error, options = {}) {
-  if (!window.AppModal) {
-    // Fallback to alert if AppModal is not available
-    const message = typeof error === "string" ? error : (error?.message || error?.error || "An error occurred");
-    alert(message);
-    return;
-  }
-
-  // Extract error information
-  let errorText = "Something went wrong. Try again.";
-  let errorCode = null;
-  let errorReason = null;
-
-  if (typeof error === "string" && error.trim()) {
-    errorText = error;
-  } else if (error && typeof error === "object") {
-    if (typeof error.message === "string") {
-      errorText = error.message;
-    } else if (typeof error.error === "string") {
-      errorText = error.error;
-    }
-    
-    if (typeof error.code === "string" || typeof error.code === "number") {
-      errorCode = String(error.code);
-    }
-    
-    if (typeof error.reason === "string") {
-      errorReason = error.reason;
-    }
-  }
-
-  // Escape HTML using centralized utility
-  const text = window.escapeHtml(errorText);
-  const code = errorCode ? window.escapeHtml(errorCode) : null;
-  const reason = errorReason ? window.escapeHtml(errorReason) : null;
-
-  // Build error content
-  let errorContent = `<p class="modal-text">${text}</p>`;
-  
-  if (code || reason) {
-    errorContent += `<div class="modal-detail">${code ? `Error code: <strong>${code}</strong>` : ""}${code && reason ? "<br>" : ""}${reason ? `Reason: ${reason}` : ""}</div>`;
-  }
-
   window.AppModal.open({
     title: options.title || "Error",
     icon: options.icon || "--icon-error-svg-data",
     subline: options.subline,
-    content: `
-      <div class="modal-content-centered">
-        ${errorContent}
-      </div>
-    `,
+    content: window.errorHtml(error, "Something went wrong. Try again."),
     buttons: [{
       type: "cancel",
       label: options.buttonLabel || "Close",
@@ -1755,13 +1557,7 @@ window.showRebootTakingLonger = function () {
   if (window.AppModal && typeof window.AppModal.open === "function") {
     window.AppModal.open({
       title: "Restart Taking Longer",
-      content: `
-        <div class="modal-content-centered">
-          <p class="modal-text">
-            Wait a moment, then reload the page.
-          </p>
-        </div>
-      `,
+      content: `<p class="modal-text">Wait a moment, then reload the page.</p>`,
       buttons: [{
         type: "save",
         label: "Reload Page",
@@ -1912,22 +1708,18 @@ window.startRebootMonitoring = function (options) {
  * HeartRateManager
  * ===============================================================
  * Manages heart rate display, sensor name, and min/max range picker.
- * Provides public API for ESP32/Arduino integration.
- *
  * Public API:
  * - HeartRateManager.open(mode) - Open heart rate picker ("min" or "max")
  * - HeartRateManager.updateHeartRate(value) - Update displayed heart rate value
  * - HeartRateManager.updateSensorName(name) - Update displayed sensor name
  *
- * Arduino Integration Callbacks:
+ * Hooks (set further down in this file):
  * - window.onMinHeartRateChanged(value) - Called when min heart rate is saved
  *   - value: number - The new min heart rate value
  * - window.onMaxHeartRateChanged(value) - Called when max heart rate is saved
  *   - value: number - The new max heart rate value
  * - window.onHeartRateChanged(value) - Called when heart rate value is updated
  *   - value: number - The new heart rate value
- * - window.onSensorNameChanged(name) - Called when sensor name is updated
- *   - name: string - The new sensor name
  * ===============================================================
  */
   (function () {
@@ -1990,16 +1782,7 @@ window.startRebootMonitoring = function (options) {
 
       // Modal-Content DOM bauen
       const container = document.createElement("div");
-      container.innerHTML = `
-        <div class="picker-wrapper">
-          <div class="picker-window">
-            <div class="picker-spacer"></div>
-            <!-- Items kommen per JS -->
-            <div class="picker-spacer"></div>
-          </div>
-          <div class="picker-highlight"></div>
-        </div>
-      `;
+      container.innerHTML = `<div class="picker-wrapper"><div class="picker-window"><div class="picker-spacer"></div><div class="picker-spacer"></div></div><div class="picker-highlight"></div></div>`;
 
       const pickerWindow = container.querySelector(".picker-window");
 
@@ -2008,7 +1791,6 @@ window.startRebootMonitoring = function (options) {
       let saveButton = null;
 
       // Items einsetzen
-      const spacerTop = pickerWindow.firstElementChild;
       const spacerBottom = pickerWindow.lastElementChild;
 
       for (let v = activeMin; v <= activeMax; v++) {
@@ -2146,7 +1928,7 @@ window.startRebootMonitoring = function (options) {
             const clamped = clamp(chosen, HARD_MIN, maxAllowed);
             hrMinDisplay.textContent = clamped;
             
-            // Call Arduino callback
+            // Saves through the hook set at the end of this module
             if (typeof window.onMinHeartRateChanged === "function") {
               window.onMinHeartRateChanged(clamped, currentMin);
             }
@@ -2155,7 +1937,7 @@ window.startRebootMonitoring = function (options) {
             const clamped = clamp(chosen, minAllowed, HARD_MAX);
             hrMaxDisplay.textContent = clamped;
             
-            // Call Arduino callback
+            // Saves through the hook set at the end of this module
             if (typeof window.onMaxHeartRateChanged === "function") {
               window.onMaxHeartRateChanged(clamped, currentMax);
             }
@@ -2220,7 +2002,6 @@ window.startRebootMonitoring = function (options) {
     const rounded = Math.round(clamped);
     hrValueDisplay.textContent = rounded;
     
-    // Call Arduino callback
     if (typeof window.onHeartRateChanged === "function") {
       window.onHeartRateChanged(rounded);
     }
@@ -2245,12 +2026,6 @@ window.startRebootMonitoring = function (options) {
 
     const trimmedName = name.trim() || "Unnamed sensor";
     hrSensorNameDisplay.textContent = trimmedName;
-    
-    // Call Arduino callback
-    if (typeof window.onSensorNameChanged === "function") {
-      window.onSensorNameChanged(trimmedName);
-    }
-    
     return true;
   }
 
@@ -2263,7 +2038,6 @@ window.startRebootMonitoring = function (options) {
 
   // Expose to global scope
   window.HeartRateManager = HeartRateManager;
-  window.hrPicker = { open: openHeartRatePicker }; // Backward compatibility
 
   /**
    * Saves heart rate setting (min or max) to the server
@@ -2545,21 +2319,7 @@ window.startRebootMonitoring = function (options) {
     const card = document.createElement("div");
     card.className = "fan-card";
     card.dataset.slot = String(slot);
-    card.innerHTML = `
-      <div class="fan-art" role="button" tabindex="0" aria-label="Fan details">
-        <svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${slot}"><path style="fill:var(--icon-off)" d="${FAN_BLADES}"/></g><path style="stroke:var(--border)" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path style="stroke:var(--border)" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path style="fill:var(--surface)" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${slot})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path style="stroke:var(--surface-sunken)" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path style="stroke:var(--surface-sunken)" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${slot}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--surface-sunken)"/><stop offset="1" style="stop-color:var(--icon-off)"/></linearGradient></defs></svg>
-      </div>
-      <div class="fan-meta">
-        <div class="fan-head">
-          <div class="fan-name"></div>
-          <label class="${switchClass}">
-            <input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Fan on">
-            <span class="slider"></span>
-          </label>
-        </div>
-        <div class="fan-token"></div>
-      </div>
-    `;
+    card.innerHTML = `<div class="fan-art" role="button" tabindex="0" aria-label="Fan details"><svg xmlns="http://www.w3.org/2000/svg" width="114" height="114" fill="none" viewBox="0 0 114 114"><g id="FanBlades-${slot}"><path style="fill:var(--icon-off)" d="${FAN_BLADES}"/></g><path style="stroke:var(--border)" stroke-miterlimit="10" d="${FAN_SPOKES}"/><path style="stroke:var(--border)" stroke-linecap="round" stroke-linejoin="round" d="M56.726 83.554c14.418 0 26.106-11.688 26.106-26.106S71.144 31.342 56.726 31.342 30.618 43.03 30.618 57.448s11.688 26.106 26.106 26.106"/><path style="fill:var(--surface)" d="M56.5 69C62.851 69 68 63.851 68 57.5S62.851 46 56.5 46 45 51.149 45 57.5 50.149 69 56.5 69"/><path stroke="url(#paint0_linear_477_2350_${slot})" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M57 113c30.928 0 56-25.072 56-56S87.928 1 57 1 1 26.072 1 57s25.072 56 56 56"/><path style="stroke:var(--surface-sunken)" stroke-linecap="round" stroke-linejoin="round" d="M57 110.255c29.412 0 53.255-23.843 53.255-53.255S86.412 3.745 57 3.745 3.745 27.588 3.745 57 27.588 110.255 57 110.255"/><path style="stroke:var(--surface-sunken)" stroke-linecap="round" stroke-linejoin="round" d="M57 107.367c27.896 0 50.51-22.614 50.51-50.51S84.896 6.347 57 6.347 6.49 28.961 6.49 56.857s22.614 50.51 50.51 50.51"/><defs><linearGradient id="paint0_linear_477_2350_${slot}" x1="57" y1="1" x2="57" y2="113" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--surface-sunken)"/><stop offset="1" style="stop-color:var(--icon-off)"/></linearGradient></defs></svg></div><div class="fan-meta"><div class="fan-head"><div class="fan-name"></div><label class="${switchClass}"><input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Fan on"><span class="slider"></span></label></div><div class="fan-token"></div></div>`;
     setCardInfo(card, fan);
     fanGrid.appendChild(card);
     updateAddFanButtonState();
@@ -2597,7 +2357,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: nameEl ? nameEl.textContent : "Fan",
       subline: [FAN_MAKER_LABEL[fanType], `Slot ${Number(card.dataset.slot) + 1}`].filter(Boolean).join(" · "),
-      content: `<div class="modal-content-wrapper">${rows.map(([l, v]) => `<div class="detail-row"><div class="detail-label">${l}</div><div class="detail-value">${esc(v || "not known yet")}</div></div>`).join("")}${note}${edit}</div>`,
+      content: `${rows.map(([l, v]) => `<div class="detail-row"><div class="detail-label">${l}</div><div class="detail-value">${esc(v || "not known yet")}</div></div>`).join("")}${note}${edit}`,
       buttons,
     });
   }
@@ -2677,7 +2437,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: "Choose Fan Manufacturer",
       subline: "One manufacturer per Homewind",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Which fans do you want to set up? To switch later, go to Restart &amp; Reset › Reset Fan Setup.</p></div>`,
+      content: `<p class="modal-text">Which fans do you want to set up? To switch later, go to Restart &amp; Reset › Reset Fan Setup.</p>`,
       buttons: [
         { type: "save", label: "Xiaomi", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: choose("xiaomi") },
         { type: "save", label: "Dyson", className: "btn btn-regular btn-primary", closeOnClick: false, onClick: choose("dyson") },
@@ -2695,7 +2455,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: "Start Fan Setup?",
       subline: maker ? `${maker} fans` : "",
-      content: `<div class="modal-content-wrapper"><p class="modal-text">Homewind restarts into the fan setup. Fans and sensors stay off until you tap Done. The setup opens in this browser.</p></div>`,
+      content: `<p class="modal-text">Homewind restarts into the fan setup. Fans and sensors stay off until you tap Done. The setup opens in this browser.</p>`,
       buttons: [
         { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
         { type: "save", label: "Start Fan Setup", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: () => { startFanSetup(params); return true; } },
@@ -2707,7 +2467,7 @@ window.startRebootMonitoring = function (options) {
     AppModal.open({
       title: "Starting Fan Setup…",
       icon: "--icon-spinner-svg-data",
-      content: `<div class="modal-content-centered"><p class="modal-text">Homewind turns the fans off and restarts. Fan Setup opens automatically.</p></div>`,
+      content: `<p class="modal-text">Homewind turns the fans off and restarts. Fan Setup opens automatically.</p>`,
       buttons: [],
       actions: false,
     });
@@ -3078,26 +2838,13 @@ window.startRebootMonitoring = function (options) {
 /**
    * FirmwareUpdate
    * --------------
-   * Self-contained state machine for the firmware update flow with Arduino integration.
+   * State machine for the firmware update flow. Actions go through ApiV1 (HTTP);
+   * search results and download progress arrive over the WebSocket.
    *
    * State Flow:
-   *   IDLE → SEARCHING → READY_TO_UPDATE → DOWNLOADING → INSTALLING → RESTARTING → IDLE
-   *     ↓         ↓            ↓              ↓             ↓
-   *   ERROR    ERROR        ABORTED        ERROR        ERROR
-   *
-   * Arduino Functions to Implement (called by JavaScript):
-   *   - window.searchFirmware()              // Step 1: Start firmware search
-   *   - window.startFirmwareDownload()       // Step 3: Start downloading firmware
-   *   - window.startFirmwareInstallation()   // Step 4: Start installing firmware
-   *   - window.abortUpdate()                 // Cancel current operation (optional)
-   *
-   * Arduino Callbacks (called by Arduino to notify JavaScript):
-   *   - window.onFirmwareSearchResult(result)        // Step 1 → Step 2: Search complete
-   *   - window.onFirmwareDownloadProgress(percent)    // Step 3: Download progress (0-100)
-   *   - window.onFirmwareInstallError(error)          // Any phase → Step 5: Update error (can be called during any phase)
-   *   - window.onFirmwareDownloadComplete()           // Step 3 → Step 4: Download complete (optional, 100% also triggers)
-   *   - window.onFirmwareInstallationResult(result)   // Step 4 → Step 5 or RESTARTING: Install result
-   *   - window.onFirmwareRestartComplete()            // RESTARTING → IDLE: Device restarted successfully
+   *   IDLE → SEARCHING → READY_TO_UPDATE → DOWNLOADING → RESTARTING → IDLE
+   *     ↓         ↓            ↓              ↓
+   *   ERROR    ERROR        ABORTED        ERROR
    *
    * Usage:
    *   FirmwareUpdate.start();  // Called when user clicks "Update Firmware" button
@@ -3110,7 +2857,6 @@ window.startRebootMonitoring = function (options) {
       SEARCHING: "searching",
       READY_TO_UPDATE: "ready_to_update",
       DOWNLOADING: "downloading",
-      INSTALLING: "installing",
       RESTARTING: "restarting",
       ERROR: "error",
       ABORTED: "aborted"
@@ -3140,14 +2886,12 @@ window.startRebootMonitoring = function (options) {
         return true;
       }
       
-      // ESP32-OTA: Installation happens automatically during download,
-      // so we skip INSTALLING and go directly to RESTARTING after download.
+      // ESP32-OTA installs during the download: DOWNLOADING goes straight to RESTARTING
       const validTransitions = {
         [STATE.IDLE]: [STATE.SEARCHING, STATE.ERROR],
         [STATE.SEARCHING]: [STATE.READY_TO_UPDATE, STATE.IDLE, STATE.ERROR, STATE.ABORTED],
         [STATE.READY_TO_UPDATE]: [STATE.DOWNLOADING, STATE.ABORTED, STATE.ERROR],
-        [STATE.DOWNLOADING]: [STATE.RESTARTING, STATE.ERROR], // Skip INSTALLING for ESP32-OTA
-        [STATE.INSTALLING]: [STATE.RESTARTING, STATE.ERROR],  // Keep for backward compatibility
+        [STATE.DOWNLOADING]: [STATE.RESTARTING, STATE.ERROR],
         [STATE.RESTARTING]: [STATE.IDLE, STATE.ERROR],
         [STATE.ERROR]: [STATE.IDLE, STATE.RESTARTING], // RESTARTING: "restart_required" → Restart button
         [STATE.ABORTED]: [STATE.IDLE]
@@ -3191,7 +2935,7 @@ window.startRebootMonitoring = function (options) {
 
     /**
      * Starts the firmware update process (Step 1).
-     * Transitions to SEARCHING state, opens modal, and calls Arduino searchFirmware() function.
+     * Transitions to SEARCHING state, opens modal, and starts the search via ApiV1.
      * User can cancel during search, which transitions to ABORTED state.
      * 
      * If the state machine is in ERROR or ABORTED state, it first resets to IDLE before starting.
@@ -3204,7 +2948,6 @@ window.startRebootMonitoring = function (options) {
       if (currentState === STATE.SEARCHING || 
           currentState === STATE.READY_TO_UPDATE || 
           currentState === STATE.DOWNLOADING || 
-          currentState === STATE.INSTALLING || 
           currentState === STATE.RESTARTING) {
         return;
       }
@@ -3293,9 +3036,9 @@ window.startRebootMonitoring = function (options) {
 
       const notesHtml =
         lastSearchResult && lastSearchResult.releaseNotes
-          ? `<div class="fw-modal"><p class="fw-modal-notes">${window.escapeHtml(
+          ? `<p class="fw-modal-notes">${window.escapeHtml(
               String(lastSearchResult.releaseNotes)
-            )}</p></div>`
+            )}</p>`
           : "";
 
       AppModal.open({
@@ -3340,13 +3083,7 @@ window.startRebootMonitoring = function (options) {
       AppModal.open({
         title: "Up to Date",
         icon: "--icon-checked-filled-svg-data",
-        content: `
-          <div class="fw-modal">
-            <p class="modal-text">
-              Homewind is running the latest firmware.
-            </p>
-          </div>
-        `,
+        content: `<p class="modal-text">Homewind is running the latest firmware.</p>`,
         buttons: [
           {
             type: "cancel",
@@ -3373,43 +3110,7 @@ window.startRebootMonitoring = function (options) {
       setState(STATE.ERROR);
       const restartRequired = !!(options && options.restartRequired);
 
-      // Extract error message from various formats
-      let errorText = "The update did not finish. Try again.";
-      let errorCode = null;
-      let errorReason = null;
-
-      if (typeof message === "string" && message.trim()) {
-        errorText = message;
-      } else if (message && typeof message === "object") {
-        // Support structured error objects with code, reason, message, error
-        if (typeof message.message === "string") {
-          errorText = message.message;
-        } else if (typeof message.error === "string") {
-          errorText = message.error;
-        }
-        
-        // Extract error code if provided
-        if (typeof message.code === "string" || typeof message.code === "number") {
-          errorCode = String(message.code);
-        }
-        
-        // Extract error reason if provided
-        if (typeof message.reason === "string") {
-          errorReason = message.reason;
-        }
-      }
-
-      // Use centralized escapeHtml utility (defined globally)
-      const text = window.escapeHtml(errorText);
-      const code = errorCode ? window.escapeHtml(errorCode) : null;
-      const reason = errorReason ? window.escapeHtml(errorReason) : null;
-
-      // Build error content with optional code and reason
-      let errorContent = `<p class="modal-text">${text}</p>`;
-      
-      if (code || reason) {
-        errorContent += `<div class="modal-detail">${code ? `Error code: <strong>${code}</strong>` : ""}${code && reason ? "<br>" : ""}${reason ? `Reason: ${reason}` : ""}</div>`;
-      }
+      let errorContent = window.errorHtml(message, "The update did not finish. Try again.");
 
       if (restartRequired) {
         errorContent += `<p class="fw-modal-notes">Fans and sensors stay off until Homewind restarts.</p>`;
@@ -3436,11 +3137,7 @@ window.startRebootMonitoring = function (options) {
       AppModal.open({
         title: (options && options.title) || "Update Failed",
         icon: "--icon-error-svg-data",
-        content: `
-          <div class="fw-modal">
-            ${errorContent}
-          </div>
-        `,
+        content: errorContent,
         buttons,
       });
       // Reconnect WebSocket after error (e.g. after download failed) so UI works without page reload
@@ -3451,7 +3148,7 @@ window.startRebootMonitoring = function (options) {
 
     /**
      * Handles firmware search result (Step 1 → Step 2).
-     * Called by Arduino via window.onFirmwareSearchResult(). Validates state and routes to appropriate modal.
+     * Called for the FIRMWARE_SEARCH_RESULT WebSocket frame. Validates state and routes to appropriate modal.
      * 
      * @param {Object} result - Search result from Arduino
      * @param {boolean} [result.hasUpdate] - Whether update is available
@@ -3504,19 +3201,12 @@ window.startRebootMonitoring = function (options) {
      */
     function renderDownloadContent(initialPercent) {
       const pct = Math.max(0, Math.min(100, Math.round(initialPercent || 0)));
-      return `
-        <div class="fw-modal">
-          <div class="fw-progress">
-            <div class="fw-progress-bar" id="fw-progress-bar" style="--p:${pct}"></div>
-          </div>
-          <div class="fw-progress-label" id="fw-progress-label">${pct}%</div>
-        </div>
-      `;
+      return `<div class="fw-progress"><div class="fw-progress-bar" id="fw-progress-bar" style="--p:${pct}"></div></div><div class="fw-progress-label" id="fw-progress-label">${pct}%</div>`;
     }
 
     /**
      * Starts firmware download (Step 2 → Step 3).
-     * Transitions to DOWNLOADING state, opens modal with progress bar, and calls Arduino startFirmwareDownload().
+     * Transitions to DOWNLOADING state, opens modal with progress bar, and starts the download via ApiV1.
      * User cannot interact during download.
      * 
      * @returns {void}
@@ -3636,7 +3326,7 @@ window.startRebootMonitoring = function (options) {
 
     /**
      * Handles download progress updates (Step 3).
-     * Called by Arduino via window.onFirmwareDownloadProgress(). Updates progress bar and label.
+     * Called for WebSocket progress frames and status polling. Updates progress bar and label.
      * Automatically transitions to installation when progress reaches 100%.
      * 
      * @param {number} percent - Download progress (0-100)
@@ -3663,217 +3353,8 @@ window.startRebootMonitoring = function (options) {
     }
 
     /**
-     * Handles download completion (e.g. Arduino callback). Alternative to 100% progress.
-     * ESP32-OTA: Show Installing then Restarting; install happens on device after download.
-     * @returns {void}
-     */
-    function handleDownloadComplete() {
-      if (currentState === STATE.RESTARTING) return;
-      if (currentState === STATE.INSTALLING) {
-        openRestarting();
-        return;
-      }
-      if (currentState !== STATE.DOWNLOADING) return;
-      showInstallingThenRestarting();
-    }
-
-    /**
-     * Handles download error (Step 3 → Step 5).
-     * Called by Arduino via window.onFirmwareInstallError(). Validates state and displays error modal.
-     * 
-     * @param {string|Object} error - Error message or error object
-     * @param {string} [error.message] - Error message if object provided
-     * @returns {void}
-     */
-    function handleDownloadError(error) {
-      // Allow errors during any active update state (not IDLE, ERROR, or ABORTED)
-      const activeStates = [
-        STATE.SEARCHING,
-        STATE.READY_TO_UPDATE,
-        STATE.DOWNLOADING,
-        STATE.INSTALLING,
-        STATE.RESTARTING
-      ];
-      
-      if (!activeStates.includes(currentState)) {
-        return;
-      }
-      
-      // Pass error directly to openError - it handles string, object with message/error, or structured object with code/reason
-      openError(error);
-    }
-
-    /**
-     * Opens installation modal (Step 3 → Step 4).
-     * Transitions to INSTALLING state, opens modal, and calls Arduino startFirmwareInstallation().
-     * User cannot interact during installation.
-     * 
-     * @returns {void}
-     * @private
-     */
-    function openInstallation() {
-      // Open modal first (UI feedback)
-      AppModal.open({
-        title: "Installing Update…",
-        icon: "--icon-spinner-svg-data",
-        content: `
-          <div class="fw-modal">
-            <p class="modal-text">
-              Homewind is installing the update and will restart automatically.
-              Do not unplug it.
-            </p>
-          </div>
-        `,
-        buttons: [],
-        actions: false,
-      });
-
-      // If we're already in INSTALLING state (e.g., detected from status polling),
-      // just start monitoring - don't try to start installation again
-      if (currentState === STATE.INSTALLING) {
-        startRebootMonitoring();
-        return;
-      }
-
-      // Only transition state after HTTP call succeeds
-      if (window.ApiV1 && typeof window.ApiV1.firmwareInstall === "function") {
-        window.ApiV1.firmwareInstall().then((result) => {
-          if (result && result.ok) {
-            setState(STATE.INSTALLING);
-            // Start monitoring for device reboot
-            startRebootMonitoring();
-          } else {
-            // HTTP call failed - show error and reset
-            setState(STATE.ERROR);
-            openError(result?.error || "Could not install the update. Try again.");
-          }
-        }).catch((err) => {
-          setState(STATE.ERROR);
-          openError(MSG_NOT_REACHABLE);
-        });
-      } else {
-        setState(STATE.ERROR);
-        openError("Reload the page and try again.");
-      }
-    }
-    
-    /**
-     * Monitors for device reboot after firmware installation.
-     * Polls status endpoint every 3 seconds until device is back online, then refreshes page.
-     * @private
-     */
-    function startRebootMonitoring() {
-      let attempts = 0;
-      const maxAttempts = 20; // 20 attempts × 3 seconds = 60 seconds max
-      const pollInterval = (window.TIMING && window.TIMING.REBOOT_POLL_INTERVAL_MS) || 3000;
-      let monitoringActive = true;
-      
-      const checkReboot = () => {
-        // Stop monitoring if we're no longer in INSTALLING state
-        if (currentState !== STATE.INSTALLING || !monitoringActive) {
-          return;
-        }
-        
-        attempts++;
-        
-        fetch(FW_API.status, { 
-          method: "GET",
-          cache: "no-cache"
-        })
-          .then((r) => {
-            if (r.ok) {
-              // Device is back online - check if we can get status
-              return r.text();
-            } else {
-              throw new Error(`Status check failed: ${r.status}`);
-            }
-          })
-          .then((text) => {
-            // Parse status response
-            const lines = text.split('\n');
-            const params = {};
-            lines.forEach((line) => {
-              const idx = line.indexOf('=');
-              if (idx > 0) {
-                const key = line.substring(0, idx).trim();
-                const value = line.substring(idx + 1).trim();
-                params[key] = value;
-              }
-            });
-            
-            // Device is back online and responding
-            // If state is "idle" or we get a valid response, device rebooted successfully
-            if (params.state === "idle" || params.state === "unavailable" || params.state) {
-              // Device rebooted - refresh page to show new firmware
-              monitoringActive = false;
-              window.location.reload();
-              return; // Stop polling
-            }
-            
-            // Still installing or unknown state - continue polling
-            if (attempts < maxAttempts && monitoringActive) {
-              setTimeout(checkReboot, pollInterval);
-            } else if (monitoringActive) {
-              monitoringActive = false;
-              window.location.reload();
-            }
-          })
-          .catch((err) => {
-            // Connection error - device is likely rebooting
-            // Continue polling until device is back
-            if (attempts < maxAttempts && monitoringActive) {
-              setTimeout(checkReboot, pollInterval);
-            } else if (monitoringActive) {
-              // Refresh anyway - user can manually refresh if needed
-              monitoringActive = false;
-              window.location.reload();
-            }
-          });
-      };
-      
-      // Start polling after a short delay (device needs time to start rebooting)
-      const initialDelay = (window.TIMING && window.TIMING.REBOOT_INITIAL_DELAY_MS) || 3000;
-      setTimeout(checkReboot, initialDelay);
-    }
-
-    
-    /**
-     * Handles installation result (Step 4 → RESTARTING or Step 5).
-     * Called by Arduino via window.onFirmwareInstallationResult(). Validates state and routes to restart or error.
-     * 
-     * @param {boolean|Object} result - Installation result
-     *   - true: Installation successful, proceed to restart
-     *   - false or object with error: Installation failed
-     * @param {string} [result.message] - Error message if failed
-     * @param {string} [result.error] - Alternative error message property
-     * @returns {void}
-     */
-    function handleInstallationResult(result) {
-      if (currentState !== STATE.INSTALLING) {
-        return;
-      }
-
-      // Check if installation was successful
-      const ok = result === true || (result && result !== false && !result.error && !result.message);
-
-      if (ok) {
-        // Installation successful → proceed to restart
-        openRestarting();
-      } else {
-        // Installation failed → show error
-        const msg =
-          result && typeof result.message === "string"
-            ? result.message
-            : result && typeof result.error === "string"
-            ? result.error
-            : "The update did not finish. Try again.";
-        openError(msg);
-      }
-    }
-
-    /**
      * Shows "Installing" modal briefly, then opens Restarting modal and starts reboot monitoring.
-     * Used when download reaches 100% or handleDownloadComplete fires (ESP32-OTA).
+     * Used when the download reaches 100% (ESP32-OTA installs on the device after the download).
      * @private
      */
     function showInstallingThenRestarting() {
@@ -3882,14 +3363,7 @@ window.startRebootMonitoring = function (options) {
       AppModal.open({
         title: "Installing Update…",
         icon: "--icon-spinner-svg-data",
-        content: `
-          <div class="fw-modal">
-            <p class="modal-text">
-              Homewind is installing the update and will restart automatically.
-              Do not unplug it.
-            </p>
-          </div>
-        `,
+        content: `<p class="modal-text">Homewind is installing the update and will restart automatically. Do not unplug it.</p>`,
         buttons: [],
         actions: false,
       });
@@ -3907,16 +3381,7 @@ window.startRebootMonitoring = function (options) {
       AppModal.open({
         title: "Restarting Homewind…",
         icon: "--icon-spinner-svg-data",
-        content: `
-          <div class="fw-modal">
-            <p class="modal-text">
-              Update installed.
-            </p>
-            <p class="fw-modal-notes">
-              This page reloads automatically.
-            </p>
-          </div>
-        `,
+        content: `<p class="modal-text">Update installed.</p><p class="fw-modal-notes">This page reloads automatically.</p>`,
         buttons: [],
         actions: false,
       });
@@ -3933,13 +3398,7 @@ window.startRebootMonitoring = function (options) {
       AppModal.open({
         title: "Restarting Homewind…",
         icon: "--icon-spinner-svg-data",
-        content: `
-          <div class="fw-modal">
-            <p class="modal-text">
-              Homewind is restarting. This page reloads automatically.
-            </p>
-          </div>
-        `,
+        content: `<p class="modal-text">Homewind is restarting. This page reloads automatically.</p>`,
         buttons: [],
         actions: false,
       });
@@ -3966,30 +3425,11 @@ window.startRebootMonitoring = function (options) {
       });
     }
 
-    /**
-     * Handles restart completion (RESTARTING → IDLE).
-     * Called by Arduino via window.onFirmwareRestartComplete(). Validates state, transitions to IDLE, and closes modal.
-     * 
-     * @returns {void}
-     */
-    function handleRestartComplete() {
-      if (currentState !== STATE.RESTARTING) {
-        return;
-      }
-
-      setState(STATE.IDLE);
-      AppModal.close();
-    }
-
     // Public API
     return {
       start,
       handleSearchResult,
       handleDownloadProgress,
-      handleDownloadComplete,
-      handleDownloadError,
-      handleInstallationResult,
-      handleRestartComplete,
       ensureStatusPollingWhenDownloading,
       getState: () => currentState,
       // Maintenance stopped without reboot (e.g. factory reset deadline missed)
@@ -3999,95 +3439,6 @@ window.startRebootMonitoring = function (options) {
 
   // Expose to global scope
   window.FirmwareUpdate = FirmwareUpdate;
-
-
-  /**
-   * Called by Arduino when download completes successfully (Step 3 → Step 4).
-   * Global callback function that routes download completion to FirmwareUpdate module.
-   * Alternative to waiting for 100% progress via onFirmwareDownloadProgress.
-   * 
-   * @returns {void}
-   */
-  window.onFirmwareDownloadComplete = function () {
-    FirmwareUpdate.handleDownloadComplete();
-  };
-
-  /**
-   * Called by Arduino when an error occurs during the firmware update process.
-   * Can be triggered during any phase of the update (searching, downloading, installing, etc.).
-   * Supports simple strings, error objects, or structured error objects with codes and reasons.
-   * 
-   * Note: This function can be called during any active update state:
-   * - SEARCHING: Error checking for updates
-   * - READY_TO_UPDATE: Error before starting download
-   * - DOWNLOADING: Error during download (original use case)
-   * - INSTALLING: Error during installation
-   * - RESTARTING: Error during restart process
-   * 
-   * @param {string|Object} error - Error message or error object
-   * @param {string} [error.message] - Error message if object provided
-   * @param {string} [error.error] - Alternative error message property
-   * @param {string|number} [error.code] - Error code (e.g., "NETWORK_TIMEOUT", "HTTP_404", 1001)
-   * @param {string} [error.reason] - Detailed error reason or description
-   * @returns {void}
-   * 
-   * @example
-   * // Simple string
-   * onFirmwareInstallError("Update failed: Network timeout");
-   * 
-   * // Object with message
-   * onFirmwareInstallError({message: "Update failed: Network timeout"});
-   * 
-   * // Structured error with code and reason
-   * onFirmwareInstallError({
-   *   message: "Update failed",
-   *   code: "NETWORK_TIMEOUT",
-   *   reason: "Connection to server timed out after 30 seconds"
-   * });
-   * 
-   * // Error during search phase
-   * onFirmwareInstallError({
-   *   message: "Failed to check for updates",
-   *   code: "SEARCH_ERROR",
-   *   reason: "Could not connect to GitHub API"
-   * });
-   * 
-   * // Error during installation phase
-   * onFirmwareInstallError({
-   *   message: "Installation failed",
-   *   code: "INSTALL_ERROR",
-   *   reason: "Insufficient flash memory"
-   * });
-   */
-  window.onFirmwareInstallError = function (error) {
-    FirmwareUpdate.handleDownloadError(error);
-  };
-
-  /**
-   * Called by Arduino when installation completes (Step 4 → RESTARTING or Step 5).
-   * Global callback function that routes installation results to FirmwareUpdate module.
-   * 
-   * @param {boolean|Object} result - Installation result
-   *   - true → Success, proceed to restart
-   *   - false or {error: "message"} → Failure, show error
-   * @param {string} [result.message] - Error message if installation failed
-   * @param {string} [result.error] - Alternative error message property
-   * @returns {void}
-   */
-  window.onFirmwareInstallationResult = function (result) {
-    FirmwareUpdate.handleInstallationResult(result);
-  };
-
-  /**
-   * Called by Arduino after successful restart (RESTARTING → IDLE).
-   * Global callback function that routes restart completion to FirmwareUpdate module.
-   * Should be called when the device has restarted and is ready.
-   * 
-   * @returns {void}
-   */
-  window.onFirmwareRestartComplete = function () {
-    FirmwareUpdate.handleRestartComplete();
-  };
 
 
   // Initialize firmware update button (with fallback for dynamic script loading)
@@ -4113,8 +3464,6 @@ window.startRebootMonitoring = function (options) {
 
 /**
  * BLESensorManager - BLE bike sensor setup state machine (HR, CSC, PWR)
- * Arduino: loadConnectedSensors(), getSensorConnectionState(), deleteConfiguredSensor(), startDiscovery(), setConfiguredSensor()
- * Callback: window.onSensorDiscoveryResult(sensors[])
  */
 
 const BLESensorManager = (function () {
@@ -4287,7 +3636,7 @@ const BLESensorManager = (function () {
       AppModal.open({
         title: "Remove Trainer?",
         icon: "--icon-error-svg-data",
-        content: `<div class="error-modal"><p class="modal-text-muted">Homewind forgets this trainer. To mirror it again, add it again.</p></div>`,
+        content: `<p class="modal-text-muted">Homewind forgets this trainer. To mirror it again, add it again.</p>`,
         buttons: [
           { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => openSensorOverview() },
           { type: "delete", label: "Remove", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => {
@@ -4450,11 +3799,10 @@ const BLESensorManager = (function () {
                           { title: "Sensor Not Removed", buttonLabel: "Close", onClose: () => openSensorOverview() });
   }
 
-  const renderDiscoverContent = (type) => `<div class="discover-modal"><p class="modal-text-muted">Searching for ${window.escapeHtml(SENSOR_NOUN[type] || type)}s…</p></div>`;
 
   // Progress bar mapped on the expected time: up to 95 %, then it waits for the result
   let timedProgressTimer = null;
-  const renderTimedProgress = (note) => `<div class="fw-modal"><div class="fw-progress"><div class="fw-progress-bar" data-timed></div></div>${note ? `<p class="modal-text-muted">${note}</p>` : ""}</div>`;
+  const renderTimedProgress = (note) => `<div class="fw-progress"><div class="fw-progress-bar" data-timed></div></div>${note ? `<p class="modal-text-muted">${note}</p>` : ""}`;
   function startTimedProgress(ms) {
     clearInterval(timedProgressTimer);
     const start = Date.now();
@@ -4645,7 +3993,7 @@ const BLESensorManager = (function () {
     AppModal.open({
       title: "Trainer Added",
       icon: "--icon-checked-filled-svg-data",
-      content: `<div class="modal-content-centered"><p class="modal-text-muted">An app is connected to Homewind. Restart Homewind when your ride is over to activate the trainer.</p>${notice}</div>`,
+      content: `<p class="modal-text-muted">An app is connected to Homewind. Restart Homewind when your ride is over to activate the trainer.</p>${notice}`,
       buttons: [
         { type: "cancel", label: "Later", className: "btn btn-regular btn-secondary", closeOnClick: false, onClick: () => openSensorOverview() },
         { type: "save", label: "Restart", className: "btn btn-regular btn-cta", closeOnClick: false, onClick: restart },
@@ -4728,8 +4076,8 @@ const BLESensorManager = (function () {
   }
 
   const renderErrorContent = () => discoveryForTrainer
-    ? `<div class="error-modal"><p class="modal-text-muted">Wake the trainer up, keep it close and search again.</p></div>`
-    : `<div class="error-modal"><p class="modal-text-muted">Make sure the sensor is awake and close by, then search again.</p></div>`;
+    ? `<p class="modal-text-muted">Wake the trainer up, keep it close and search again.</p>`
+    : `<p class="modal-text-muted">Make sure the sensor is awake and close by, then search again.</p>`;
 
   function openError(title, message) {
     setState(STATE.ERROR);
@@ -4737,7 +4085,7 @@ const BLESensorManager = (function () {
     AppModal.open({
       title: title || (discoveryForTrainer ? "No Trainer Found" : "No Sensors Found"),
       icon: "--icon-error-svg-data",
-      content: message ? `<div class="error-modal"><p class="modal-text-muted">${window.escapeHtml(message)}</p></div>` : renderErrorContent(),
+      content: message ? `<p class="modal-text-muted">${window.escapeHtml(message)}</p>` : renderErrorContent(),
       buttons: [
         { type: "cancel", label: "Back", className: "btn btn-regular btn-secondary", closeOnClick: false, onClick: () => openSensorOverview() },
         { type: "save", label: "Search Again", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => startDiscovery(currentDiscoveryType, discoveryForTrainer) }
@@ -4850,7 +4198,7 @@ const BLESensorManager = (function () {
    */
   function _doUpdateSensorOverviewModal() {
     // Check if modal is actually open (AppModal might have been closed externally)
-    const backdrop = document.getElementById("app-modal-backdrop") || document.getElementById("hr-modal-backdrop");
+    const backdrop = document.getElementById("app-modal-backdrop");
     if (!backdrop || !backdrop.classList.contains("is-open")) {
       isSensorOverviewModalOpen = false;
       return;
@@ -4859,12 +4207,12 @@ const BLESensorManager = (function () {
     // Re-render sensor overview and update modal content
     renderSensorOverview().then(function(content) {
       // RE-CHECK modal state after async operation (FIX: race condition)
-      const backdropAfter = document.getElementById("app-modal-backdrop") || document.getElementById("hr-modal-backdrop");
+      const backdropAfter = document.getElementById("app-modal-backdrop");
       if (!backdropAfter || !backdropAfter.classList.contains("is-open") || !isSensorOverviewModalOpen) {
         return; // Modal was closed while we were rendering
       }
       
-      const contentEl = backdropAfter.querySelector(".app-modal-content");
+      const contentEl = backdropAfter.querySelector(".app-modal-body");
       if (contentEl && content !== lastOverviewHtml) {
         lastOverviewHtml = content;
         contentEl.innerHTML = content;
@@ -4914,9 +4262,6 @@ const BLESensorManager = (function () {
 if (typeof window.getAllowedSensorTypes !== "function") {
   window.getAllowedSensorTypes = () => window.DEFAULT_SENSOR_TYPES;
 }
-window.onSensorDiscoveryResult = (sensors) => {
-  if (window.BLESensorManager?.handleDiscoveryResult) window.BLESensorManager.handleDiscoveryResult(sensors);
-};
 // Initialize setup sensors button (with fallback for dynamic script loading)
 function initializeSetupSensorsButton() {
   const btn = document.getElementById("btn-setup-sensors");
@@ -4934,7 +4279,6 @@ if (document.readyState === "loading") {
  * SystemManager
  * ===============================================================
  * Manages system-level operations including reset functionality.
- * Provides public API for ESP32/Arduino integration.
  * ===============================================================
  */
 (function () {
@@ -4976,7 +4320,7 @@ if (document.readyState === "loading") {
             AppModal.open({
               title: "Reset Wi-Fi?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">Homewind forgets the Wi-Fi network and starts Wi-Fi setup. Fans and sensors stay.</p></div>`,
+              content: `<p class="modal-text-muted">Homewind forgets the Wi-Fi network and starts Wi-Fi setup. Fans and sensors stay.</p>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
                 { type: "delete", label: "Reset Wi-Fi", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performWifiReset(); return true; } },
@@ -4995,7 +4339,7 @@ if (document.readyState === "loading") {
             AppModal.open({
               title: "Reset Fan Setup?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">All fans and the manufacturer are removed. Homewind turns the fans off and restarts. Setup Fans then asks for the manufacturer. Heart rate settings, fan mode, sensors and Wi-Fi stay.</p></div>`,
+              content: `<p class="modal-text-muted">All fans and the manufacturer are removed. Homewind turns the fans off and restarts. Setup Fans then asks for the manufacturer. Heart rate settings, fan mode, sensors and Wi-Fi stay.</p>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
                 { type: "delete", label: "Reset Fan Setup", className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { performFanReset(); return true; } },
@@ -5013,7 +4357,7 @@ if (document.readyState === "loading") {
             AppModal.open({
               title: "Erase Everything?",
               icon: "--icon-error-svg-data",
-              content: `<div class="error-modal"><p class="modal-text-muted">Erases fans, sensors, trainer, Wi-Fi and all settings. Homewind starts like new.</p></div>`,
+              content: `<p class="modal-text-muted">Erases fans, sensors, trainer, Wi-Fi and all settings. Homewind starts like new.</p>`,
               buttons: [
                 { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
                 { type: "delete", label: "Erase Everything", className: "btn btn-regular btn-danger-fill", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
@@ -5067,13 +4411,7 @@ if (document.readyState === "loading") {
     AppModal.open({
       title: "Restarting Homewind…",
       icon: "--icon-spinner-svg-data",
-      content: `
-        <div class="modal-content-centered">
-          <p class="modal-text">
-            ${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.
-          </p>
-        </div>
-      `,
+      content: `<p class="modal-text">${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.</p>`,
       buttons: [],
       actions: false,
     });
@@ -5090,19 +4428,6 @@ if (document.readyState === "loading") {
       })
       .then(() => {
         isRestarting = true;
-        AppModal.open({
-          title: "Restarting Homewind…",
-          icon: "--icon-spinner-svg-data",
-          content: `
-            <div class="modal-content-centered">
-              <p class="modal-text">
-                ${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.
-              </p>
-            </div>
-          `,
-          buttons: [],
-          actions: false,
-        });
         beginRebootMonitoring();
       })
       .catch((error) => {
@@ -5120,21 +4445,8 @@ if (document.readyState === "loading") {
         }
         // Connection dropped (e.g. "Load failed") is expected: device restarts and
         // closes the TCP connection before the client receives the full response.
-        // Treat as restart in progress and start monitoring.
+        // Treat as restart in progress and start monitoring (the dialog above stays open).
         isRestarting = true;
-        AppModal.open({
-          title: "Restarting Homewind…",
-          icon: "--icon-spinner-svg-data",
-          content: `
-            <div class="modal-content-centered">
-              <p class="modal-text">
-                ${typeof notice === "string" ? window.escapeHtml(notice) : "Homewind is restarting."} This page reloads automatically.
-              </p>
-            </div>
-          `,
-          buttons: [],
-          actions: false,
-        });
         beginRebootMonitoring();
       });
   }
@@ -5152,13 +4464,7 @@ if (document.readyState === "loading") {
     AppModal.open({
       title: "Resetting Wi-Fi…",
       icon: "--icon-spinner-svg-data",
-      content: `
-        <div class="modal-content-centered">
-          <p class="modal-text">
-            Homewind forgets the Wi-Fi network and restarts.
-          </p>
-        </div>
-      `,
+      content: `<p class="modal-text">Homewind forgets the Wi-Fi network and restarts.</p>`,
       buttons: [],
       actions: false,
     });
@@ -5180,13 +4486,7 @@ if (document.readyState === "loading") {
         AppModal.open({
           title: "Wi-Fi Reset Complete",
           icon: "--icon-checked-filled-svg-data",
-          content: `
-            <div class="modal-content-centered">
-              <p class="modal-text">
-                Homewind is restarting. Then connect to the Homewind Wi-Fi network to set up Wi-Fi again.
-              </p>
-            </div>
-          `,
+          content: `<p class="modal-text">Homewind is restarting. Then connect to the Homewind Wi-Fi network to set up Wi-Fi again.</p>`,
           buttons: [],
           actions: false,
         });
@@ -5220,13 +4520,7 @@ if (document.readyState === "loading") {
     AppModal.open({
       title: "Performing Factory Reset…",
       icon: "--icon-spinner-svg-data",
-      content: `
-        <div class="modal-content-centered">
-          <p class="modal-text">
-            Erasing all settings. Homewind restarts.
-          </p>
-        </div>
-      `,
+      content: `<p class="modal-text">Erasing all settings. Homewind restarts.</p>`,
       buttons: [],
       actions: false,
     });
@@ -5252,14 +4546,7 @@ if (document.readyState === "loading") {
         AppModal.open({
           title: "Performing Factory Reset…",
           icon: "--icon-spinner-svg-data",
-          content: `
-            <div class="modal-content-centered">
-              <p class="modal-text">
-                Erasing all settings. Homewind restarts.
-              </p>
-              ${apNote}
-            </div>
-          `,
+          content: `<p class="modal-text">Erasing all settings. Homewind restarts.</p>${apNote}`,
           buttons: [],
           actions: false,
         });
@@ -5319,7 +4606,7 @@ if (document.readyState === "loading") {
     AppModal.open({
       title: "Resetting Fan Setup…",
       icon: "--icon-spinner-svg-data",
-      content: `<div class="modal-content-centered"><p class="modal-text">Turning the fans off and removing them…</p></div>`,
+      content: `<p class="modal-text">Turning the fans off and removing them…</p>`,
       buttons: [],
       actions: false,
     });
@@ -5377,11 +4664,7 @@ if (document.readyState === "loading") {
           AppModal.open({
             title: "Factory Reset Complete",
             icon: "--icon-checked-filled-svg-data",
-            content: `
-              <div class="modal-content-centered">
-                <p class="modal-text">All settings were erased.</p>
-              </div>
-            `,
+            content: `<p class="modal-text">All settings were erased.</p>`,
             buttons: [{
               type: "save",
               label: "Reload Page",

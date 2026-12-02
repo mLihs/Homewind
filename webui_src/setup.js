@@ -236,7 +236,7 @@
     const s = S.draft.slots[k];
     modal({
       title: "Remove Fan?",
-      body: `<div class="modal-content-wrapper"><p class="modal-text">Homewind removes ${esc(fanTitle(s))} from slot ${k + 1} right away.</p></div>${errBox()}`,
+      body: `<p class="modal-text">Homewind removes ${esc(fanTitle(s))} from slot ${k + 1} right away.</p>${errBox()}`,
       buttons: [{ label: "Cancel", click: () => openSlot(k) }, { label: "Remove Fan", cls: "btn-danger", click: () => slotCall("/setup/draft/remove", k) }],
     });
   }
@@ -467,8 +467,8 @@
       modal({
         title: flowTitle(),
         sub,
-        body: `<div class="discover-modal"><div class="discover-icon"></div><p class="modal-text" id="run-msg"></p>` +
-          `<p class="modal-text-muted" id="run-found"></p></div>`,
+        body: `<div class="discover-icon"></div><p class="modal-text" id="run-msg"></p>` +
+          `<p class="modal-text-muted" id="run-found"></p>`,
         buttons: [{ label: flow.cmd === "region" || L().task === "xiaomi_scan" ? "Stop Search" : "Cancel", click: stopLogin }],
         onClose: stopLogin,
       });
@@ -584,7 +584,7 @@
       return modal({
         title: several ? "Fans Saved" : "Fan Saved",
         icon: "--icon-checked-filled-svg-data",
-        body: `<div class="modal-content-centered"><p class="modal-text">${esc(added.map(({ s }) => fanTitle(s)).join(", "))} saved.</p></div>`,
+        body: `<p class="modal-text">${esc(added.map(({ s }) => fanTitle(s)).join(", "))} saved.</p>`,
         buttons: [{ label: "Close", click: closeModal }],
       });
     }
@@ -595,8 +595,8 @@
       return modal({
         title: several ? "Checking Fans…" : "Checking Fan…",
         icon: "--icon-spinner-svg-data",
-        body: `<div class="modal-content-centered"><p class="modal-text">Homewind checks the ${type() === "dyson" ? "password" : "token"}, ` +
-          `then saves the ${several ? "fans" : "fan"}.</p></div>`,
+        body: `<p class="modal-text">Homewind checks the ${type() === "dyson" ? "password" : "token"}, ` +
+          `then saves the ${several ? "fans" : "fan"}.</p>`,
         buttons: [{ label: "Continue in Background", click: closeModal }],
       });
     }
@@ -614,7 +614,7 @@
     modal({
       title: rejected ? (type() === "dyson" ? "Password Rejected" : "Token Rejected") : `${several ? "Fans" : "Fan"} Not Reachable`,
       icon: "--icon-error-svg-data",
-      body: `<div class="modal-content-wrapper">${lines.join("")}</div>`,
+      body: lines.join(""),
       buttons,
     });
   }
@@ -665,9 +665,9 @@
     if (!open.length) return finishSetup();
     modal({
       title: "Not Saved Yet",
-      body: `<div class="modal-content-wrapper">${open.map(({ s, k }) =>
+      body: `${open.map(({ s, k }) =>
         `<p class="modal-text">${esc(`Slot ${k + 1} (${fanTitle(s)}): ${sentence(checkText(s) || "not saved")}`)}</p>`).join("")}` +
-        `<p class="modal-text">Fan Setup ends without ${open.length > 1 ? "these fans" : "this fan"}.</p></div>`,
+        `<p class="modal-text">Fan Setup ends without ${open.length > 1 ? "these fans" : "this fan"}.</p>`,
       buttons: [{ label: "Back", click: closeModal }, { label: "End Fan Setup", cls: "btn-cta", click: finishSetup }],
     });
   };
@@ -678,7 +678,7 @@
     modal({
       title: "Restarting Homewind…",
       icon: "--icon-spinner-svg-data",
-      body: `<div class="modal-content-centered"><p class="modal-text">${text} This page reloads automatically.</p></div>`,
+      body: `<p class="modal-text">${text} This page reloads automatically.</p>`,
       noClose: true,
     });
   }
@@ -695,7 +695,7 @@
     modal({
       title: "Fan Setup Not Ended",
       icon: "--icon-error-svg-data",
-      body: `<div class="error-modal"><p class="modal-text-muted">${esc(errorText(r))}</p></div>`,
+      body: `<p class="modal-text-muted">${esc(errorText(r))}</p>`,
       buttons: [{ label: "Close", click: closeModal }],
     });
     clearTimeout(loopTimer);
@@ -764,7 +764,7 @@
       modal({
         title: "Fans Not Saved",
         icon: "--icon-error-svg-data",
-        body: `<div class="error-modal"><p class="modal-text-muted">Homewind cannot save more changes. Tap Done, then open Fan Setup again.</p></div>`,
+        body: `<p class="modal-text-muted">Homewind cannot save more changes. Tap Done, then open Fan Setup again.</p>`,
         buttons: [{ label: "Close", click: closeModal }],
       });
     }

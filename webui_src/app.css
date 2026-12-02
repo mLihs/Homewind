@@ -833,7 +833,7 @@
     transition-duration: var(--dur-base);
   }
 
-  /* Messages are centered; dialogs with a form, list or data rows (.is-form) are left-aligned */
+  /* Title and subline are always centered; the body is left-aligned in dialogs with a form, list or data rows (.is-form) */
   .app-modal-header-content {
     display: flex;
     flex-direction: column;
@@ -841,22 +841,13 @@
     text-align: center;
   }
 
-  .app-modal.is-form .app-modal-header-content {
-    align-items: flex-start;
-    text-align: left;
-  }
-
   .app-modal:not(.is-form) .app-modal-body {
     text-align: center;
   }
 
-  /* Room for the close button */
+  /* Room for the close button, on both sides to keep the title centered */
   .app-modal.has-close .app-modal-header-content {
-    padding-right: 36px;
-  }
-
-  .app-modal.has-close:not(.is-form) .app-modal-header-content {
-    padding-left: 36px;
+    padding: 0 36px;
   }
 
   .app-modal-icon-wrapper {
@@ -926,7 +917,7 @@
   }
 
   .app-modal-footer {
-    margin-top: var(--space-6);
+    margin-top: var(--space-5);
     display: flex;
     gap: var(--space-2);
   }
@@ -960,7 +951,7 @@
   }
 
   .modal-text-muted-spaced {
-    margin-top: var(--space-2);
+    margin: var(--space-2) 0 0;
     color: var(--text-secondary);
     font-size: var(--fs-small);
     line-height: var(--lh-small);
@@ -1065,10 +1056,11 @@
   /* ================================================================
      PICKER COMPONENTS
      ================================================================ */
+  /* Three rows: the selected one and one above and below */
   .picker-wrapper {
     position: relative;
     width: 100%;
-    height: 140px;
+    height: 120px;
     overflow: hidden;
     border-radius: var(--radius-l);
     background: var(--surface);
@@ -1076,7 +1068,6 @@
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    margin: var(--space-2) 0 0;
   }
 
   .picker-window {
@@ -1087,8 +1078,8 @@
     scroll-snap-type: y mandatory;
     scrollbar-width: none;
     cursor: pointer;
-    -webkit-mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent);
-    mask-image: linear-gradient(transparent, #000 35%, #000 65%, transparent);
+    -webkit-mask-image: linear-gradient(rgba(0,0,0,.35), #000 33%, #000 67%, rgba(0,0,0,.35));
+    mask-image: linear-gradient(rgba(0,0,0,.35), #000 33%, #000 67%, rgba(0,0,0,.35));
   }
 
   .picker-window::-webkit-scrollbar {
@@ -1096,7 +1087,7 @@
   }
 
   .picker-spacer {
-    height: 50px;
+    height: 40px;
     flex-shrink: 0;
   }
 
@@ -1188,7 +1179,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    margin: var(--space-3) 0 0;
+  }
+
+  * + .sensor-list, * + .select-sensor {
+    margin-top: var(--space-3);
   }
 
   .sensor-tile {
