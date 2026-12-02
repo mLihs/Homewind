@@ -22,7 +22,7 @@
 #endif
 
 #ifndef FW_VERSION
-#define FW_VERSION "3.0.0"
+#define FW_VERSION "3.0.1"
 #endif
 
 // Build ID (set by CI/CD or build script, e.g. git short hash)
