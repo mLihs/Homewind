@@ -6,6 +6,7 @@
     --surface: #FFFFFF;
     --surface-sunken: #E1E7F3;
     --fill-neutral: #D1DAEB;
+    --switch-off: #A0AABB;
     --scrim: rgba(19, 34, 55, 0.5);
 
     --text-primary: #132237;
@@ -1369,7 +1370,7 @@
     height: 28px;
     padding: var(--space-1);
     border-radius: var(--radius-pill);
-    background-color: var(--fill-neutral);
+    background-color: var(--switch-off);
     cursor: pointer;
     transition: background-color var(--dur-base) var(--ease-out);
   }
