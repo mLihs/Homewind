@@ -200,6 +200,7 @@
     border-radius: var(--radius-m);
     padding: var(--space-2) var(--space-3);
     cursor: pointer;
+    background: var(--surface-sunken);
   }
 
   .hr-range-label {
@@ -504,6 +505,7 @@
     gap: var(--space-1);
     margin-top: var(--space-3);
     padding: var(--space-3);
+    border: 1px solid var(--border);
     border-radius: var(--radius-l);
     background: var(--surface-sunken);
     min-width: 0;
@@ -982,6 +984,7 @@
   /* Label and value rows: fan details on the main page and in the fan setup */
   .detail-list {
     background: var(--surface-sunken);
+    border: 1px solid var(--border);
     border-radius: var(--radius-l);
     padding: var(--space-3);
   }
@@ -1220,6 +1223,7 @@
   .sensor-tile {
     min-height: var(--h-row-min);
     background: var(--surface-sunken);
+    border: 1px solid var(--border);
     border-radius: var(--radius-l);
     padding: var(--space-2) var(--space-3);
     display: flex;
@@ -1350,7 +1354,7 @@
   .sensor-item {
     min-height: var(--h-row-min);
     background: var(--surface-sunken);
-    border: 1px solid transparent;
+    border: 1px solid var(--border);
     border-radius: var(--radius-l);
     padding: var(--space-2) var(--space-3);
     display: flex;
