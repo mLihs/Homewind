@@ -28,6 +28,7 @@ That is the whole install. Setup continues on your phone in the browser; later u
 
 - **Fan modes Pure, Smart and Hybrid.** Pure follows your pulse as before. Smart shapes the speed (quick rise, slow cool-down). Hybrid takes the higher of Smart and a power curve from your FTP. Choose the mode in the web UI; default is Pure.
 - **Bluetooth sensor hub for Apple TV.** Pair heart rate, power, speed and cadence sensors once with Homewind. Zwift or Rouvy then see a single Bluetooth device.
+- **No extra app (since 3.0).** Fans are set up on Homewind itself: Xiaomi with a QR code, Dyson with your account login. The Homewind Token Extractor is no longer needed.
 - **No soldering, no programming.** Flash in the browser as above, set it up on your phone, update over the air.
 - **Local while riding.** Homewind talks to the fan over your home Wi-Fi. The manufacturer's cloud is used only once, in Fan Setup, to fetch the fan's key.
 
@@ -36,7 +37,7 @@ That is the whole install. Setup continues on your phone in the browser; later u
 1. Get a supported Xiaomi or Dyson fan and one of the two boards below.
 2. Flash from [homewind.io](https://homewind.io) in Chrome or Edge (see above) — USB in, click Flash, done.
 3. Connect to the `Homewind` Wi-Fi, choose your 2.4 GHz network and follow the setup page.
-4. Click **Setup Fans** in the web UI. Homewind restarts into Fan Setup (fans and sensors are off meanwhile) and opens the setup page in the same browser. Sign in there: Xiaomi with the QR code in the Xiaomi Home app, Dyson with the e-mail code and your Dyson account password. Pick your fans from the list; each one is stored once Homewind has connected to it. Tap Done; Homewind restarts and drives them. A token copied from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor) can be entered by hand on the setup page instead. Tap a fan in the web UI to see it or to change it in Fan Setup.
+4. Click **Setup Fans** in the web UI. Homewind restarts into Fan Setup (fans and sensors are off meanwhile) and opens the setup page in the same browser. Sign in there: Xiaomi with the QR code in the Xiaomi Home app, Dyson with the e-mail code and your Dyson account password. Pick your fans from the list; each one is stored once Homewind has connected to it. Tap Done; Homewind restarts and drives them. No Token Extractor needed; a token you already have (e.g. from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor)) can still be entered by hand on the setup page. Tap a fan in the web UI to see it or to change it in Fan Setup.
 5. Optional: add your Bluetooth sensors in the **BLE** section; for Hybrid, set FTP and cool-down under fan mode.
 
 Full guide: [homewind.io/setup](https://homewind.io/setup/) · German: [homewind.io/de/anleitung](https://homewind.io/de/anleitung/)
