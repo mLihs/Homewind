@@ -33,6 +33,7 @@ Firmware shown in the demo: 2.7.0.
 | **Setup failed** | Sets `sessionStorage` `hw_fan_setup_saved` and reloads. The UI shows "Fans Not Saved" once, because `system/info` then contains `fan_setup_result=failed`. |
 | **Console** | Show or hide the mock log. |
 | **Reset** | Clear the demo state and reload. |
+| **Hide (H)** | Hide the toolbar for screenshots. Key **H** toggles it, `?bar=0` / `?bar=1` hides or shows it on load; the choice holds for the tab and also applies to `setup-demo.html`. |
 
 Demo state (fans, sensors, maker, firmware flag) is kept in `sessionStorage` under `hw_ui_demo_v1`, so a reload keeps the fans.
 
@@ -54,6 +55,7 @@ The flows use short timers. Xiaomi: region, a fake QR picture, then "Login confi
 | **Login error** | The next Xiaomi or Dyson login is accepted (`202`), then finishes with the firmware error text (`Xiaomi rejected the login. Try again.`, or `Dyson request code: HTTP 401 (code or password wrong)` / `Dyson login: HTTP 401 (code or password wrong)`). |
 | **Console** | Show or hide the mock log. |
 | **Reset** | Clear the demo state and return to `demo.html`. |
+| **Hide (H)** | Same as on the main demo. |
 
 ### Setup routes
 
@@ -104,6 +106,7 @@ All addresses, ids, and secrets in the demo are fake (`192.168.1.50`, serial `XX
 UiDemo/
 ├── demo.html         # Main page: toolbar, production markup, and the mock
 ├── setup-demo.html   # Fan setup page: toolbar, production markup, and the setup mock
+├── AGENT_TESTING.md  # Brief for an agent: every test option, scripted fans, screenshots
 └── README.md
 
 webui_src/            # Linked, not copied

@@ -56,7 +56,8 @@
     font-size: 10px;
     margin-left: 2px;
   }
-  body { padding-top: 96px !important; }
+  html:not(.demo-bar-hidden) body { padding-top: 96px !important; }
+  .demo-bar-hidden .demo-toolbar { display: none; }
   .demo-console {
     position: fixed;
     bottom: 0;
@@ -78,6 +79,33 @@
   .demo-console-line.warn { color: #ff0; }
   .demo-console-line.info { color: #6cf; }
 </style>
+<script>
+// Demo bar: Hide button or key H, ?bar=0 hides and ?bar=1 shows it; the choice holds for this tab.
+(function () {
+  const KEY = "hw_demo_bar_hidden";
+  const q = new URLSearchParams(location.search).get("bar");
+  let hidden = q === "0";
+  try {
+    if (q === "0") sessionStorage.setItem(KEY, "1");
+    if (q === "1") sessionStorage.removeItem(KEY);
+    hidden = sessionStorage.getItem(KEY) === "1";
+  } catch (e) { /* ignore */ }
+  document.documentElement.classList.toggle("demo-bar-hidden", hidden);
+  window.DemoBar = {
+    toggle() {
+      const on = document.documentElement.classList.toggle("demo-bar-hidden");
+      try { if (on) sessionStorage.setItem(KEY, "1"); else sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+      window.dispatchEvent(new Event("resize"));
+    },
+  };
+  document.addEventListener("keydown", (e) => {
+    if ((e.key !== "h" && e.key !== "H") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    window.DemoBar.toggle();
+  });
+})();
+</script>
 </head>
 <body>
 
@@ -119,6 +147,7 @@
   <button type="button" class="secondary" onclick="Demo.showFanSetupFailed()" title="Reload and show Fans Not Saved once">Setup failed</button>
   <button type="button" class="secondary" onclick="Demo.toggleConsole()">Console</button>
   <button type="button" class="secondary" onclick="Demo.resetState()">Reset</button>
+  <button type="button" class="secondary" onclick="DemoBar.toggle()" title="Hide this bar; key H or ?bar=1 brings it back">Hide (H)</button>
 </div>
 
 <div id="demo-console" class="demo-console"></div>
@@ -1172,6 +1201,10 @@ window.Demo = {
   fitToolbar() {
     const bar = document.querySelector(".demo-toolbar");
     if (!bar) return;
+    if (!bar.offsetHeight) {
+      document.body.style.removeProperty("padding-top");
+      return;
+    }
     document.body.style.setProperty("padding-top", (bar.offsetHeight + 10) + "px", "important");
   },
 
