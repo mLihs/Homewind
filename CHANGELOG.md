@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- `THIRD_PARTY_NOTICES.md`: licenses and copyrights of the components in the firmware (Arduino core, ESP-IDF, ESP Async WebServer, Async TCP, ArduinoJson, NimBLE-Arduino, LVGL, Inter) and of the Xiaomi login source (Xiaomi-cloud-tokens-extractor, MIT); README section "Credits".
+
 ## [3.0.0] - 2026-12-02
 
 Fans are set up on Homewind itself: Setup Fans restarts into Fan Setup (Wi-Fi and the setup page only; fans and sensors off), where Xiaomi fans come from a QR-code login with Mi Home and Dyson fans from an email-code login. Homewind checks each fan before it stores it. No Token Extractor or opendyson needed; manual entry stays. One wording across WebUI, setup page and Touch.

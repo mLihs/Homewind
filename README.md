@@ -325,6 +325,10 @@ Homewind is free for private use. If it makes your training better, you can [sup
 
 Bug reports, fan models and pull requests are welcome. Please open an [issue](../../issues) first for larger changes.
 
+## Credits
+
+Homewind builds on the Arduino core for ESP32 and ESP-IDF, ESP Async WebServer, Async TCP, ArduinoJson, NimBLE-Arduino and, on the Touch, LVGL and the Inter font. The Xiaomi login in Fan Setup follows Piotr Machowski's [Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor). Thanks to opendyson, libdyson-rest, libdyson-neon and libpurecool for documenting the Dyson interfaces. Licenses and copyrights: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## License
 
 Free for private, non-commercial use. Commercial use requires a separate license. See [LICENSE](LICENSE).
