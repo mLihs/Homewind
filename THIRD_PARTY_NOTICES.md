@@ -58,7 +58,7 @@ License texts: LGPL-2.1 https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html,
 
 | Font | Where | License | Copyright |
 |---|---|---|---|
-| Inter | Touch display (converted to LVGL bitmaps) | SIL Open Font License 1.1 (text: `HomeWindWSAmoled/fonts/Inter/OFL.txt`) | © 2020 The Inter Project Authors, https://github.com/rsms/inter |
+| Inter | Touch display (converted to LVGL bitmaps) | SIL Open Font License 1.1 (text: `HomeWindWSAmoled/fonts/Inter/OFL.txt`) | © 2020 The Inter Project Authors, https://github.com/rsms/inter (downloaded from https://fonts.google.com/specimen/Inter) |
 
 The fan icons on the Touch (`FanFont.ttf`) are Homewind's own. The web UI names Inter, Outfit and SF Compact Display in its CSS but ships no font files; the browser uses its own.
 
