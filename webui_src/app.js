@@ -3558,7 +3558,7 @@ const BLESensorManager = (function () {
         : `<span class="sensor-badge">Mirroring</span>${ready && t.appConnected ? `<span class="sensor-badge">App connected</span>` : ""}`;
       if (!running) {
         buttons.push(`<button class="btn btn-small btn-tertiary trainer-enable-btn" type="button" data-on="${t.enabled ? "0" : "1"}">${t.enabled ? "Pause" : "Resume"}</button>`);
-        buttons.push(`<button class="btn btn-small btn-tertiary trainer-forget-btn" type="button">Remove</button>`);
+        buttons.push(`<button class="btn btn-small btn-danger trainer-forget-btn" type="button">Remove</button>`);
       }
     } else {
       name = "No trainer set up";
@@ -3713,7 +3713,7 @@ const BLESensorManager = (function () {
             // Duplicate: the other sensor type already uses this MAC; not added to the library
             // Connected or not shows in the icon colour
             const duplicate = sensor.Duplicate ? `<span class="sensor-conn-indicator">Already in use</span>` : "";
-            return `<div class="sensor-tile ${statusClass}" data-type="${window.escapeHtml(type)}" data-name="${window.escapeHtml(sensor.Name)}"><div class="sensor-info"><div class="sensor-icon ${iconClass}"></div><div class="sensor-text"><div class="sensor-name">${name}</div><div class="sensor-status"><span class="sensor-battery">Battery: ${battery}</span>${duplicate}</div></div></div><button class="btn btn-small btn-tertiary sensor-remove-btn" type="button">Remove</button></div>`;
+            return `<div class="sensor-tile ${statusClass}" data-type="${window.escapeHtml(type)}" data-name="${window.escapeHtml(sensor.Name)}"><div class="sensor-info"><div class="sensor-icon ${iconClass}"></div><div class="sensor-text"><div class="sensor-name">${name}</div><div class="sensor-status"><span class="sensor-battery">Battery: ${battery}</span>${duplicate}</div></div></div><button class="btn btn-small btn-danger sensor-remove-btn" type="button">Remove</button></div>`;
           }
           const blocked = ruleFull && type !== "HR";
           const addButton = blocked
