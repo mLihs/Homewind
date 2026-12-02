@@ -2371,11 +2371,6 @@ window.startRebootMonitoring = function (options) {
     fanType = type;
     const maker = FAN_MAKER_LABEL[type];
     addFanButton.textContent = maker ? `Setup ${maker} Fans` : "Setup Fans";
-    const makerEl = document.querySelector("#fan-maker");
-    if (makerEl) {
-      makerEl.textContent = maker || "";
-      makerEl.hidden = !maker;
-    }
   }
 
   // Retries while the firmware is still starting (fan_type=unknown) or unreachable;

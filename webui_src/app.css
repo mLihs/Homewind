@@ -458,18 +458,6 @@
     gap: var(--space-4);
   }
 
-  /* Belongs to the fan grid: 24 px above, 8 px below (the .app gap is 16) */
-  .fan-maker {
-    display: none;
-    font-size: var(--fs-body);
-    color: var(--text-secondary);
-    margin: var(--space-2) 0 calc(-1 * var(--space-2));
-  }
-
-  .fan-maker:not([hidden]):has(+ .fan-grid > .fan-card) {
-    display: block;
-  }
-
   .fan-grid > *:only-child {
     grid-column: 1 / -1;
   }
