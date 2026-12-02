@@ -5,7 +5,13 @@
     --bg-app: #EEF2FA;
     --surface: #FFFFFF;
     --surface-sunken: #E1E7F3;
+    /* One hue (219°), only the lightness changes: primary darker than secondary, hover and press darker still */
+    --fill-primary: #BBC8E0;
+    --fill-primary-hover: #A9BADB;
+    --fill-primary-active: #9AAFD5;
     --fill-neutral: #D1DAEB;
+    --fill-neutral-hover: #C3CEE5;
+    --fill-neutral-active: #BBC8E0;
     --switch-off: #A0AABB;
     --scrim: rgba(19, 34, 55, 0.5);
 
@@ -646,7 +652,11 @@
     color: var(--text-on-accent);
   }
 
-  .btn-primary, .btn-secondary {
+  .btn-primary {
+    background: var(--fill-primary);
+  }
+
+  .btn-secondary {
     background: var(--fill-neutral);
   }
 
@@ -710,6 +720,24 @@
     .sensor-item:not(.is-off):hover {
       filter: brightness(0.98);
     }
+
+    .btn-primary:not(:disabled):hover {
+      background: var(--fill-primary-hover);
+      filter: none;
+    }
+
+    .btn-secondary:not(:disabled):hover {
+      background: var(--fill-neutral-hover);
+      filter: none;
+    }
+  }
+
+  .btn-primary:not(:disabled):active {
+    background: var(--fill-primary-active);
+  }
+
+  .btn-secondary:not(:disabled):active {
+    background: var(--fill-neutral-active);
   }
 
   /* ================================================================
