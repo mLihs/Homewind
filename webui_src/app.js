@@ -4286,7 +4286,7 @@ if (document.readyState === "loading") {
 
   /**
    * Shows a confirmation modal with reset options.
-   * Displays four buttons: Device Restart, Wifi Reset, Factory Reset, and Cancel.
+   * Reset entries first (Factory Reset, Wi-Fi, Fan Setup), then Restart Homewind and Cancel set apart.
    *
    * @returns {void}
    */
@@ -4297,12 +4297,20 @@ if (document.readyState === "loading") {
       subline: "Choose an option",
       buttons: [
         {
-          type: "save",
-          label: "Restart Homewind",
-          className: "btn-cta",
+          type: "delete",
+          label: "Factory Reset",
+          className: "btn btn-regular btn-danger",
           closeOnClick: false,
           onClick: () => {
-            performDeviceRestart();
+            AppModal.open({
+              title: "Erase Everything?",
+              icon: "--icon-error-svg-data",
+              content: `<p class="modal-text-muted">Erases fans, sensors, trainer, Wi-Fi and all settings. Homewind starts like new.</p>`,
+              buttons: [
+                { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
+                { type: "delete", label: "Erase Everything", className: "btn btn-regular btn-danger-fill", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
+              ],
+            });
             return true;
           },
         },
@@ -4344,20 +4352,12 @@ if (document.readyState === "loading") {
           },
         }] : []),
         {
-          type: "delete",
-          label: "Factory Reset",
-          className: "btn btn-regular btn-danger btn-separated",
+          type: "save",
+          label: "Restart Homewind",
+          className: "btn-cta btn-separated",
           closeOnClick: false,
           onClick: () => {
-            AppModal.open({
-              title: "Erase Everything?",
-              icon: "--icon-error-svg-data",
-              content: `<p class="modal-text-muted">Erases fans, sensors, trainer, Wi-Fi and all settings. Homewind starts like new.</p>`,
-              buttons: [
-                { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => showResetConfirmation() },
-                { type: "delete", label: "Erase Everything", className: "btn btn-regular btn-danger-fill", closeOnClick: false, onClick: () => { performFactoryReset(); return true; } },
-              ],
-            });
+            performDeviceRestart();
             return true;
           },
         },

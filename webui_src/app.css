@@ -670,7 +670,6 @@
   /* Menu entries and confirmations that delete part of the setup */
   .btn-danger {
     background: var(--danger-tint);
-    border: 1px solid var(--danger);
     color: var(--danger);
   }
 
@@ -680,19 +679,9 @@
     color: var(--text-on-accent);
   }
 
-  /* Factory Reset sits apart from the other entries */
+  /* Restart Homewind sits apart from the reset entries */
   .btn-separated {
-    position: relative;
-    margin-top: var(--space-3);
-  }
-
-  .btn-separated::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(-1 * var(--space-3));
-    border-top: 1px solid var(--border);
+    margin-top: var(--space-5);
   }
 
   .btn-inactive, .btn:disabled {
