@@ -206,10 +206,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   // bit3 power from the trainer
   function applyBikeMetrics(watts, rpm, flags) {
     const p = $("bike-power"), c = $("bike-cadence"), hint = $("bike-cadence-hint");
-    if (p) p.textContent = (flags & 1) ? String(watts) : "–";
+    if (p) p.textContent = (flags & 1) ? String(Math.max(0, watts)) : "0";
     const powerMetric = $("bike-power-metric");
     if (powerMetric) powerMetric.classList.toggle("bike-metric-inactive", !(flags & 1));
-    if (c) c.textContent = (flags & 2) ? String(rpm) : "–";
+    if (c) c.textContent = (flags & 2) ? String(rpm) : "0";
     if (hint) hint.hidden = !(flags & 4);
   }
 

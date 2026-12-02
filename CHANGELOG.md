@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- WebUI power and cadence tile: shows 0 instead of "–" until the first valid value, like the Touch; a negative power reading shows 0.
+
 ### Documentation
 - README: new feature line "No extra app (since 3.0)"; Get started says the Token Extractor is no longer needed.
 - README, `ARDUINO_SETUP.md`, `docs/07_DEVELOPMENT.md`: ESP32 core 3.3.13, the version the 3.0.0 release was built with (3.3.12 and 3.3.7 also work; not 3.3.11).
