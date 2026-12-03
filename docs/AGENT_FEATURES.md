@@ -19,7 +19,7 @@ Rules
   and must not change the Basic build unless intended.
 - Measure heap (`t`/`h`, `HEAP_BENCHMARK.md`) before and after each feature.
 
-## Current state (verified 2026-12-03, Homewind 3.0.1, BikeSensor 3.3.5)
+## Current state (verified 2026-12-03, Homewind 3.0.2, BikeSensor 3.3.5)
 
 - **Shipped since 1.8.1:** Network identity 2.2.0; Karoo HTTP API 2.3.0
   (`/api/v1/state`, `fan/step`, `fanmode/cycle`); Fan modes Pure/Smart/Hybrid

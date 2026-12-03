@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-03
+Wi-Fi reset with the BOOT key: hold it 10 s while Homewind runs. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
+
 ### Added
 - Wi-Fi reset with the BOOT key: hold it 10 s while Homewind runs, same reset as Restart & Reset › Reset Wi-Fi (fans, sensors and settings stay). Touch shows the Wi-Fi Setup screen at 10 s; on the Basic the XIAO LED blinks while the key is held. Ignored during an update or reset, and a key held since power-on does not count.
 
