@@ -3,11 +3,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
 (function () {
   "use strict";
-  
-  // WebUI Build Info (for debugging via console)
-  // Build hash is read from HTML data attribute (replaced by build_webui.py)
-  const WEBUI_BUILD = document.documentElement.dataset.webuiBuild || "dev";
-  // Build info logging disabled in production
 
   // WS frame types (WEBSOCKET_PROTOCOL.md)
   const FRAME = {
@@ -33,7 +28,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
   // Timing constants (global for use across modules)
   window.TIMING = window.TIMING || {
-    INPUT_DEBOUNCE_MS: 150,           // Input validation debounce delay
     RECONNECT_BASE_MS: 1000,          // Base delay for WebSocket reconnection
     RECONNECT_MAX_MS: 30000,          // Maximum delay for WebSocket reconnection
     WS_SILENCE_MS: 45000,             // No frame for this long: reconnect (SYSTEM_STATUS comes every 30 s)
@@ -740,6 +734,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     el.classList.toggle("chip-success", connected);
   }
 
+  const fwDownloading = () => window.FirmwareUpdate?.getState() === "downloading";
+
   function scheduleReconnect() {
     if (reconnectTimer) return;
     const delay = Math.min(
@@ -802,14 +798,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         }
         
         ws = null;
-        if (window.FirmwareUpdate && typeof window.FirmwareUpdate.ensureStatusPollingWhenDownloading === "function") {
-          window.FirmwareUpdate.ensureStatusPollingWhenDownloading();
-        }
+        window.FirmwareUpdate?.ensureStatusPollingWhenDownloading();
         // During firmware download, do not reconnect WebSocket: device is under load and WS would
         // disconnect again, causing a connect/disconnect storm. Progress is shown via HTTP polling.
-        if (window.FirmwareUpdate && typeof window.FirmwareUpdate.getState === "function" && window.FirmwareUpdate.getState() === "downloading") {
-          return;
-        }
+        if (fwDownloading()) return;
         scheduleReconnect();
       };
     } catch (e) {
@@ -822,20 +814,16 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   // NOTE: This replaces the old REST client while preserving method names used by the UI modules.
   window.ApiV1 = {
     // Actions (Homewind endpoints)
-    connectSensor: (idOrName) => httpPost("/api/v1/action/sensor/connect", { name: idOrName }),
-    disconnectSensor: (idOrName) => httpPost("/api/v1/action/sensor/disconnect", { name: idOrName }),
     deleteSensor: (idOrName) => httpPost("/api/v1/action/sensor/delete", { name: idOrName }),
     // generation ties the index to the DISCOVERY_RESULTS it came from (stale → 409)
     setSensor: (index) => httpPost("/api/v1/action/sensor/set", {
       generation: state.discovery.generation,
       index: index,
     }),
-    reloadSensors: () => httpPost("/api/v1/action/sensor/reload", {}),
     pauseBLERelayServer: () => httpPost("/api/v1/action/sensor/server/pause", {}),
     resumeBLERelayServer: () => httpPost("/api/v1/action/sensor/server/resume", {}),
 
     discoveryStart: (type) => httpPost("/api/v1/action/discovery/start", { type }),
-    discoveryStop: () => httpPost("/api/v1/action/discovery/stop", {}),
 
     // Trainer mirror (trainer firmware only)
     trainerSetup: (index) => httpPost("/api/v1/action/trainer/setup", {
@@ -853,7 +841,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
     firmwareSearch: () => httpPost("/api/v1/action/firmware/search", {}),
     firmwareDownload: () => httpPost("/api/v1/action/firmware/download", {}),
-    firmwareInstall: () => httpPost("/api/v1/action/firmware/install", {}),
     firmwareAbort: () => httpPost("/api/v1/action/firmware/abort", {}),
     refreshTelemetry: () => httpPost("/api/v1/action/telemetry/refresh", {
       client_id: (wsClientId && wsClientId > 0) ? wsClientId : undefined,
@@ -875,7 +862,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
     // WS control
     wsConnect: connectWS,
-    wsDisconnect: () => { try { if (ws) ws.close(); } catch (_) {} ws = null; },
   };
   
   let telemetryRefreshRequested = false;
@@ -912,7 +898,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   // A stalled socket stays OPEN without frames; drop it without waiting for a close handshake
   setInterval(() => {
     if (!ws || ws.readyState !== WebSocket.OPEN || Date.now() - lastFrameMs < TIMING.WS_SILENCE_MS) return;
-    if (window.FirmwareUpdate && typeof window.FirmwareUpdate.getState === "function" && window.FirmwareUpdate.getState() === "downloading") return;
+    if (fwDownloading()) return;
     const stale = ws;
     stale.onopen = stale.onmessage = stale.onerror = stale.onclose = null;
     try { stale.close(); } catch (_) {}
@@ -926,8 +912,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   const reconnectNow = () => {
     if (ws && ws.readyState !== WebSocket.CLOSED) return;
     // Same as onclose: no reconnect during download (heap-critical)
-    if (window.FirmwareUpdate && typeof window.FirmwareUpdate.getState === "function"
-        && window.FirmwareUpdate.getState() === "downloading") return;
+    if (fwDownloading()) return;
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
     reconnectAttempt = 0;
@@ -947,156 +932,11 @@ const FW_API = {
   status: "/api/v1/action/firmware/status"  // Only used for reboot detection (HTTP polling after restart)
 };
 
-/*
-===============================================================
-AppModal – Flexible Modal Framework
-===============================================================
-
-This script provides a fully dynamic modal dialog system that allows
-any part of your application (UI or ESP32/Arduino-driven code) to open
-a Lightbox/Modal with:
-
-  • Custom title
-  • Arbitrary HTML or DOM content
-  • Fully configurable footer buttons (0 to N)
-  • Custom callback functions per button
-  • Selectable auto-close behavior
-  • Optional custom CSS class names for button styling
-
-The system is designed to work with dynamically generated content
-(e.g. fan setup, fan editing, heart rate picker, firmware dialogs,
-confirmation dialogs, etc.) and is safe to use in embedded ESP32 UI
-contexts.
-
----------------------------------------------------------------
-Basic Usage
----------------------------------------------------------------
-
-AppModal.open({
-  title: "Example",
-  content: "<p>Hello World</p>",            // OR: HTMLElement
-
-  // Optional default handlers for Save/Cancel
-  onSave: () => {},
-  onCancel: () => {},
-
-  // Optional default button configuration
-  // (only used if `buttons` is NOT provided)
-  saveLabel: "Save",
-  cancelLabel: "Cancel",
-  showCancel: true
-});
-
----------------------------------------------------------------
-Advanced Button Control
----------------------------------------------------------------
-
-AppModal.open({
-  title: "Custom Buttons",
-  content: "<p>Choose wisely…</p>",
-  buttons: [
-    {
-      id: "cancel",
-      type: "cancel",               // "cancel" | "save" | "delete" | custom
-      label: "Cancel",
-      className: "btn-secondary",   // optional custom classes
-      closeOnClick: true,           // auto-close modal after click
-      onClick: () => { /* extra logic *-/ }
-    },
-    {
-      id: "delete",
-      type: "delete",
-      label: "Delete",
-      className: "btn-danger",
-      closeOnClick: true,
-      onClick: () => { /* delete logic *-/ }
-    },
-    {
-      id: "save",
-      type: "save",
-      label: "Save",
-      className: "btn-primary",
-      closeOnClick: false,          // usually we validate before closing
-      onClick: () => { /* you can handle save here OR use onSave *-/ }
-    }
-  ],
-  actions: false,
-});
-
-If `actions` is false:
-  • extra closbuttun x and esc key for close are deactivated
-
-If `buttons` is provided:
-  • Footer is built exactly from that array.
-  • If `buttons.length === 0`, footer is hidden.
-
-If `buttons` is NOT provided:
-  • A default footer is created with:
-      - optional Cancel button (label = cancelLabel, showCancel !== false)
-      - Save button (label = saveLabel)
-
----------------------------------------------------------------
-Default Button Styling
----------------------------------------------------------------
-
-If no `className` is provided, the following default classes are used:
-
-  type "save"      → "btn btn-regular btn-cta"
-  type "cancel"    → "btn btn-regular btn-tertiary"
-  type "delete"    → "btn btn-regular btn-danger"
-  type "primary"   → "btn btn-regular btn-primary"
-  type "secondary" → "btn btn-regular btn-secondary"
-  other types      → "btn btn-regular"
-
-`className` is appended to "btn btn-regular".
-
----------------------------------------------------------------
-Closing the Modal
----------------------------------------------------------------
-
-AppModal.close();   // manually close the modal
-
-Buttons close automatically if:
-  - button.closeOnClick === true
-  - For default buttons:
-      • "cancel"  → closeOnClick = true
-      • "save"    → closeOnClick = false (close only if onSave() !== false)
-      • "delete"  → closeOnClick = true
-
-Additionally, the modal closes when:
-  • User clicks the close "X" icon
-  • User clicks on the backdrop (outside the modal)
-  • User presses ESC
-In those cases, `onCancel` is called (if provided).
-
----------------------------------------------------------------
-Integration With ESP32 / Arduino
----------------------------------------------------------------
-
-Your ESP32/Arduino code (via WebSocket, HTTP, etc.) can:
-
-  • Open modals:
-
-      AppModal.open({
-        title: "New Fan",
-        content: "<p>Configure fan…</p>",
-        onSave: () => { /* apply settings *-/ }
-      });
-
-  • Close modals:
-
-      AppModal.close();
-
-  • Use custom button sets for confirmation, delete dialogs, etc.
-
-===============================================================
-*/
-
 /**
- * Dialog layout shared with setup.js: forms, lists and data rows are left-aligned, messages
+ * Dialog layout (mirrored in setup.js): forms, lists and data rows are left-aligned, messages
  * centered; the close button only shows when no Close or Cancel button is in the footer.
  */
-window.layoutModal = function (modal, body, footer, closeBtn, allowClose) {
+function layoutModal(modal, body, footer, closeBtn, allowClose) {
   const form = !!body.querySelector("input, .picker-wrapper, .sensor-list, .detail-row, .dyson-fan-form");
   const hasCancel = [...footer.querySelectorAll("button")].some((b) => /^(Close|Cancel)$/.test(b.textContent.trim()));
   const showClose = allowClose && !hasCancel;
@@ -1267,8 +1107,6 @@ window.layoutModal = function (modal, body, footer, closeBtn, allowClose) {
       save: "btn-cta",
       cancel: "btn-tertiary",
       delete: "btn-danger",
-      primary: "btn-primary",
-      secondary: "btn-secondary",
     };
     return typeMap[type] ? `${baseClasses} ${typeMap[type]}` : baseClasses;
   }
@@ -1571,9 +1409,27 @@ window.showRebootTakingLonger = function () {
   }
 };
 
+// key=value lines (firmware status report)
+function parseKeyValueText(text) {
+  const params = {};
+  let hasAny = false;
+  (text || "").split("\n").forEach((line) => {
+    const idx = line.indexOf("=");
+    if (idx > 0) {
+      const k = line.substring(0, idx).trim();
+      const v = line.substring(idx + 1).trim();
+      if (k) {
+        params[k] = v;
+        hasAny = true;
+      }
+    }
+  });
+  return { params, hasAny };
+}
+
 window.startRebootMonitoring = function (options) {
   const {
-    endpoint = (typeof FW_API !== "undefined" && FW_API.status) ? FW_API.status : "/api/v1/action/firmware/status",
+    endpoint = FW_API.status,
     isActive = () => true,
     onSuccess = () => {
       if (window.AppModal && typeof window.AppModal.close === "function") window.AppModal.close();
@@ -1605,25 +1461,7 @@ window.startRebootMonitoring = function (options) {
   const maxWaitForOfflineMs = timing.REBOOT_MAX_WAIT_FOR_OFFLINE_MS || 6000;
 
   let done = false;
-  let attempts = 0;
   let seenOffline = false;
-
-  function parseKeyValueText(text) {
-    const params = {};
-    let hasAny = false;
-    (text || "").split("\n").forEach((line) => {
-      const idx = line.indexOf("=");
-      if (idx > 0) {
-        const k = line.substring(0, idx).trim();
-        const v = line.substring(idx + 1).trim();
-        if (k) {
-          params[k] = v;
-          hasAny = true;
-        }
-      }
-    });
-    return { params, hasAny };
-  }
 
   function isInProgressState(state) {
     // Firmware update states that indicate "do NOT reload yet" (restart_required: reboot not started yet).
@@ -1652,7 +1490,6 @@ window.startRebootMonitoring = function (options) {
 
   function checkReboot() {
     if (done || !isActive()) return;
-    attempts++;
 
     const elapsed = Date.now() - startMs;
     const reqTimeoutMs = (elapsed <= fastWindowMs) ? fastReqTimeoutMs : slowReqTimeoutMs;
@@ -2136,7 +1973,6 @@ window.startRebootMonitoring = function (options) {
  *   - fansArray[]: { slot, ip, label, participationState, recovery }
  * - fanManager.getFanCount() - Number of fan cards
  * - fanManager.getSlots() - Slots of the shown fans
- * - fanManager.refreshAddButtonState() - Refresh button state
  * - fanManager.setFanStatus(slot, participationState) - "ACTIVE" | "INACTIVE" | "ERROR"
  * - fanManager.setFanRecoveryState(slot, recovery) - 0 normal, 1 recovering, 2 exhausted, 3 rejected
  *
@@ -2805,13 +2641,11 @@ window.startRebootMonitoring = function (options) {
   // Public API
   window.fanManager = {
     restoreFans,
-    refreshAddButtonState: updateAddFanButtonState,
     getFanCount,
     getSlots,
     setFanStatus,
     setFanRecoveryState,
     getFanType: () => fanType,
-    isFanSetupAvailable: () => fanSetupAvailable,
   };
 
   // Backfill fans from WS state if snapshot arrived before fanManager existed
@@ -2862,27 +2696,13 @@ window.startRebootMonitoring = function (options) {
     // --- Internal state -----------------------------------------------------
     let currentState = STATE.IDLE;
     let lastSearchResult = null;
-    let pollTimerId = null; // FIX: Track polling timer for cancellation
     let searchTimerId = null;
     let lastProgressFrameMs = 0;
-    let statusPollTimerId = null; // HTTP status polling during DOWNLOADING (P1)
+    let statusPollTimerId = null; // HTTP status polling during DOWNLOADING
 
-    /**
-     * Validates state transition and logs for debugging.
-     * Checks if transition from current state to target state is allowed by state machine rules.
-     * 
-     * @param {string} fromState - Current state
-     * @param {string} toState - Target state
-     * @returns {boolean} True if transition is valid, false otherwise
-     * @private
-     */
+    // ESP32-OTA installs during the download: DOWNLOADING goes straight to RESTARTING
     function validateStateTransition(fromState, toState) {
-      // Allow same-state transitions (no-op, but valid)
-      if (fromState === toState) {
-        return true;
-      }
-      
-      // ESP32-OTA installs during the download: DOWNLOADING goes straight to RESTARTING
+      if (fromState === toState) return true;
       const validTransitions = {
         [STATE.IDLE]: [STATE.SEARCHING, STATE.ERROR],
         [STATE.SEARCHING]: [STATE.READY_TO_UPDATE, STATE.IDLE, STATE.ERROR, STATE.ABORTED],
@@ -2892,42 +2712,14 @@ window.startRebootMonitoring = function (options) {
         [STATE.ERROR]: [STATE.IDLE, STATE.RESTARTING], // RESTARTING: "restart_required" → Restart button
         [STATE.ABORTED]: [STATE.IDLE]
       };
-
-      const allowed = validTransitions[fromState] || [];
-      if (!allowed.includes(toState)) {
-        return false;
-      }
-      return true;
+      return (validTransitions[fromState] || []).includes(toState);
     }
 
-    /**
-     * Sets the current state with validation.
-     * Validates transition before updating state and logs the change.
-     * 
-     * @param {string} newState - New state to set
-     * @returns {void}
-     * @private
-     */
     function setState(newState) {
-      // Only log and update if state actually changes
-      if (currentState !== newState) {
-        if (validateStateTransition(currentState, newState)) {
-          currentState = newState;
-        }
+      if (currentState !== newState && validateStateTransition(currentState, newState)) {
+        currentState = newState;
       }
     }
-
-    // Use centralized escapeHtml utility (window.escapeHtml)
-
-    /**
-     * Renders the search content HTML.
-     * Creates HTML for the searching state modal with spinner and message.
-     * 
-     * @returns {string} HTML content string
-     * @private
-     */
-
-     
 
     /**
      * Starts the firmware update process (Step 1).
@@ -2968,11 +2760,6 @@ window.startRebootMonitoring = function (options) {
           { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
         ],
         onCancel: () => {
-          // FIX: Cancel polling timer if active
-          if (pollTimerId) {
-            clearTimeout(pollTimerId);
-            pollTimerId = null;
-          }
           abortFirmware();
         },
       });
@@ -3248,20 +3035,15 @@ window.startRebootMonitoring = function (options) {
      */
     function startFirmwareStatusPolling() {
       stopFirmwareStatusPolling();
-      const pollInterval = (window.TIMING && window.TIMING.FIRMWARE_STATUS_POLL_MS) || 2500;
-      const endpoint = (typeof FW_API !== "undefined" && FW_API.status) ? FW_API.status : "/api/v1/action/firmware/status";
+      const pollInterval = window.TIMING.FIRMWARE_STATUS_POLL_MS;
 
       const check = () => {
         if (currentState !== STATE.DOWNLOADING) return;
-        fetch(endpoint, { method: "GET", cache: "no-cache" })
+        fetch(FW_API.status, { method: "GET", cache: "no-cache" })
           .then((r) => (r.ok ? r.text() : Promise.reject(new Error("Status " + r.status))))
           .then((text) => {
             if (currentState !== STATE.DOWNLOADING) return;
-            const params = {};
-            text.split("\n").forEach((line) => {
-              const idx = line.indexOf("=");
-              if (idx > 0) params[line.substring(0, idx).trim()] = line.substring(idx + 1).trim();
-            });
+            const params = parseKeyValueText(text).params;
             const state = params.state || "";
             const progress = Math.max(0, Math.min(100, parseInt(params.progress, 10) || 0));
 
@@ -3462,7 +3244,7 @@ window.startRebootMonitoring = function (options) {
  * BLESensorManager - BLE bike sensor setup state machine (HR, CSC, PWR)
  */
 
-const BLESensorManager = (function () {
+(function () {
   const STATE = { SENSOR_OVERVIEW: "sensor_overview", DISCOVER_SENSORS: "discover_sensors", SELECT_SENSOR: "select_sensor", ERROR: "error" };
   
   const DEFAULT_SENSOR_TYPES = ["HR", "CSC", "PWR"];
@@ -3492,7 +3274,6 @@ const BLESensorManager = (function () {
   
   // Batch update support to prevent UI flicker from rapid WS updates
   let _batchUpdateActive = false;
-  let _pendingRender = false;
   let _updateDebounceTimer = null;
 
   function validateStateTransition(fromState, toState) {
@@ -3661,35 +3442,22 @@ const BLESensorManager = (function () {
     // Use WebSocket state directly - sensors are loaded via SENSORS_SNAPSHOT frame
     // Same principle as Firmware Update: POST for actions, WebSocket for status
     // Access state via window.ApiV1.getState() since we're outside the IIFE scope
-    if (window.ApiV1 && typeof window.ApiV1.getState === "function") {
-      const wsState = window.ApiV1.getState();
-      const sensors = wsState.sensors || [];
-      return Promise.resolve(sensors.map(s => ({
-        Name: s.name || '',
-        Type: s.type || 'HR',
-        MAC: s.mac || '',
-        Connected: s.connected || false,
-        Battery: s.battery !== undefined ? s.battery : null,
-        Duplicate: !!s.duplicate,
-        id: s.id || s.name
-      })));
-    }
-    // Fallback: return empty array if state not available
-    return Promise.resolve([]);
+    const sensors = window.ApiV1.getState().sensors || [];
+    return Promise.resolve(sensors.map(s => ({
+      Name: s.name || '',
+      Type: s.type || 'HR',
+      MAC: s.mac || '',
+      Connected: s.connected || false,
+      Battery: s.battery !== undefined ? s.battery : null,
+      Duplicate: !!s.duplicate,
+      id: s.id || s.name
+    })));
   }
   
 
   function renderSensorOverview() {
-    // Get allowed types - handle both Promise and synchronous return
-    const getAllowedTypes = () => {
-      if (typeof window.getAllowedSensorTypes === "function") {
-        const result = window.getAllowedSensorTypes();
-        // If it's a Promise, return it; otherwise wrap in Promise.resolve()
-        return Promise.resolve(result);
-      }
-      // Fallback to default types
-      return Promise.resolve(window.DEFAULT_SENSOR_TYPES || DEFAULT_SENSOR_TYPES);
-    };
+    // getAllowedSensorTypes may return a Promise or the list
+    const getAllowedTypes = () => Promise.resolve(window.getAllowedSensorTypes());
     
     // Chain both Promises: first get allowed types, then load sensors
     return getAllowedTypes().then(function(allowedTypes) {
@@ -3753,38 +3521,35 @@ const BLESensorManager = (function () {
           setSearchPause(false);
         },
         onOpen: function() {
-          attachTrainerHandlers(document);
-          document.querySelectorAll(".sensor-add-btn").forEach(function(btn) {
-            btn.addEventListener("click", function() {
-              const type = btn.closest(".sensor-tile")?.getAttribute("data-type");
-              if (type) startDiscovery(type);
-            });
-          });
-          document.querySelectorAll(".sensor-remove-btn").forEach(function(btn) {
-            btn.addEventListener("click", async function() {
-              const name = btn.closest(".sensor-tile")?.getAttribute("data-name");
-              if (name) {
-                btn.disabled = true;
-                if (window.ApiV1 && typeof window.ApiV1.deleteSensor === "function") {
-                  try {
-                    const result = await window.ApiV1.deleteSensor(name);
-                    if (result.ok) {
-                      // Refresh the sensor overview after successful deletion
-                      openSensorOverview();
-                    } else {
-                      showSensorRemoveError(result.error);
-                    }
-                  } catch (err) {
-                    showSensorRemoveError(err && err.message);
-                  }
-                } else {
-                  // Fallback if function doesn't exist
-                  openSensorOverview();
-                }
-              }
-            });
-          });
+          wireSensorOverview(document);
         },
+      });
+    });
+  }
+
+  function wireSensorOverview(root) {
+    attachTrainerHandlers(root);
+    root.querySelectorAll(".sensor-add-btn").forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        const type = btn.closest(".sensor-tile")?.getAttribute("data-type");
+        if (type) startDiscovery(type);
+      });
+    });
+    root.querySelectorAll(".sensor-remove-btn").forEach(function(btn) {
+      btn.addEventListener("click", async function() {
+        const name = btn.closest(".sensor-tile")?.getAttribute("data-name");
+        if (!name) return;
+        btn.disabled = true;
+        try {
+          const result = await window.ApiV1.deleteSensor(name);
+          if (result.ok) {
+            openSensorOverview();
+          } else {
+            showSensorRemoveError(result.error);
+          }
+        } catch (err) {
+          showSensorRemoveError(err && err.message);
+        }
       });
     });
   }
@@ -3832,7 +3597,7 @@ const BLESensorManager = (function () {
         try {
           const result = await window.ApiV1.discoveryStart(type);
           if (!result.ok) {
-            const timeout = (window.TIMING && window.TIMING.DISCOVERY_TIMEOUT_MS) || 2000;
+            const timeout = window.TIMING.DISCOVERY_TIMEOUT_MS;
             setTimeout(() => handleDiscoveryResult([]), timeout);
           } else {
             // Lost results must not leave advertising paused: 15 s scan + 5 s
@@ -3884,8 +3649,6 @@ const BLESensorManager = (function () {
             const indexStr = item.getAttribute("data-index");
             const index = indexStr !== null ? parseInt(indexStr, 10) : -1;
             const name = item.getAttribute("data-name");
-            // Find the sensor in discoveredSensors
-            const sensor = discoveredSensors.find(s => s.index === index);
             selectedSensor = (selectedSensor?.index === index) ? null : { 
               index: index,      // Discovery cache index
               Name: name,        // Display name only
@@ -4100,15 +3863,6 @@ const BLESensorManager = (function () {
   }
 
   function open() { openSensorOverview(); }
-  function close() {
-    isSensorOverviewModalOpen = false; // Mark modal as closed
-    AppModal.close();
-    setState(STATE.SENSOR_OVERVIEW);
-    selectedSensor = null;
-    discoveredSensors = [];
-    currentDiscoveryType = null;
-    setSearchPause(false);   // closed during a search
-  }
 
   /**
    * Update sensor from API v1 data (for incremental updates)
@@ -4141,12 +3895,9 @@ const BLESensorManager = (function () {
     // Update modal if it's open AND we're in SENSOR_OVERVIEW state
     // FIX: Don't update sensor-overview when in DISCOVER_SENSORS or SELECT_SENSOR state
     // This prevents flicker of sensor-overview appearing briefly during discovery
-    if (isSensorOverviewModalOpen && currentState === STATE.SENSOR_OVERVIEW) {
-      if (_batchUpdateActive) {
-        _pendingRender = true; // Defer render until batch ends
-      } else {
-        updateSensorOverviewModal();
-      }
+    // During a batch endBatchUpdate() renders once
+    if (isSensorOverviewModalOpen && currentState === STATE.SENSOR_OVERVIEW && !_batchUpdateActive) {
+      updateSensorOverviewModal();
     }
   }
   
@@ -4156,19 +3907,16 @@ const BLESensorManager = (function () {
    */
   function beginBatchUpdate() {
     _batchUpdateActive = true;
-    _pendingRender = false;
   }
   
   /**
-   * End batch update mode - triggers single re-render if any updates were pending.
+   * End batch update mode - one re-render while the overview is open (also after an empty snapshot).
    */
   function endBatchUpdate() {
     _batchUpdateActive = false;
-    // Always refresh when the overview is open (empty snapshot leaves _pendingRender false)
     if (isSensorOverviewModalOpen && currentState === STATE.SENSOR_OVERVIEW) {
       updateSensorOverviewModal();
     }
-    _pendingRender = false;
   }
   
   /**
@@ -4212,47 +3960,13 @@ const BLESensorManager = (function () {
       if (contentEl && content !== lastOverviewHtml) {
         lastOverviewHtml = content;
         contentEl.innerHTML = content;
-        attachTrainerHandlers(contentEl);
-        
-        // Re-attach event listeners to new buttons (FIX: scope to modal content, not document)
-        contentEl.querySelectorAll(".sensor-add-btn").forEach(function(btn) {
-          btn.addEventListener("click", function() {
-            const type = btn.closest(".sensor-tile")?.getAttribute("data-type");
-            if (type) startDiscovery(type);
-          });
-        });
-        
-        contentEl.querySelectorAll(".sensor-remove-btn").forEach(function(btn) {
-          btn.addEventListener("click", async function() {
-            const name = btn.closest(".sensor-tile")?.getAttribute("data-name");
-            if (name) {
-              btn.disabled = true;
-              if (window.ApiV1 && typeof window.ApiV1.deleteSensor === "function") {
-                try {
-                  const result = await window.ApiV1.deleteSensor(name);
-                  if (result.ok) {
-                    // Refresh the sensor overview after successful deletion
-                    openSensorOverview();
-                  } else {
-                    showSensorRemoveError(result.error);
-                  }
-                } catch (err) {
-                  showSensorRemoveError(err && err.message);
-                }
-              } else {
-                // Fallback if function doesn't exist
-                openSensorOverview();
-              }
-            }
-          });
-        });
+        wireSensorOverview(contentEl);
       }
     }).catch(function(err) {
     });
   }
 
-  window.BLESensorManager = { open, close, handleDiscoveryResult, updateFromApi, beginBatchUpdate, endBatchUpdate, updateTrainer };
-  return window.BLESensorManager;
+  window.BLESensorManager = { open, handleDiscoveryResult, updateFromApi, beginBatchUpdate, endBatchUpdate, updateTrainer };
 })();
 
 if (typeof window.getAllowedSensorTypes !== "function") {
@@ -4549,23 +4263,9 @@ if (document.readyState === "loading") {
 
         // Until the reboot: a missed maintenance deadline erases nothing and
         // does not reboot; only a restart ends it.
-        const pollTimer = setInterval(() => {
-          if (!isRestarting) { clearInterval(pollTimer); return; }
-          fetch(MAINTENANCE_STATUS_API_ENDPOINT, { method: "GET", cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((s) => {
-              if (!isRestarting || !s || s.reason !== "factory_reset") return;
-              if (s.state === "failed" || s.restart_required) {
-                isRestarting = false;
-                clearInterval(pollTimer);
-                if (window.FirmwareUpdate && typeof window.FirmwareUpdate.showRestartRequired === "function") {
-                  window.FirmwareUpdate.showRestartRequired("Homewind could not stop Bluetooth and the fans in time. Nothing was erased.",
-                                                            "Factory Reset Failed");
-                }
-              }
-            })
-            .catch(() => {});   // device rebooting
-        }, 1000);
+        watchMaintenanceFailure("factory_reset",
+                                "Homewind could not stop Bluetooth and the fans in time. Nothing was erased.",
+                                "Factory Reset Failed");
 
         window.startRebootMonitoring({
           isActive: () => isRestarting,
@@ -4593,6 +4293,24 @@ if (document.readyState === "loading") {
       });
   }
 
+  /** While isRestarting: a failed maintenance job of this reason shows the restart dialog. */
+  function watchMaintenanceFailure(reason, message, title) {
+    const pollTimer = setInterval(() => {
+      if (!isRestarting) { clearInterval(pollTimer); return; }
+      fetch(MAINTENANCE_STATUS_API_ENDPOINT, { method: "GET", cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((s) => {
+          if (!isRestarting || !s || s.reason !== reason) return;
+          if (s.state === "failed" || s.restart_required) {
+            isRestarting = false;
+            clearInterval(pollTimer);
+            window.FirmwareUpdate.showRestartRequired(message, title);
+          }
+        })
+        .catch(() => {});   // device rebooting
+    }, 1000);
+  }
+
   /**
    * Reset Fan Setup: switch every fan off (fan/control INACTIVE also powers it off),
    * then the maintenance job erases fans + fan type and reboots.
@@ -4616,23 +4334,8 @@ if (document.readyState === "loading") {
       .then((response) => {
         if (!response.ok) throw Object.assign(new Error(`Error ${response.status}`), { status: response.status });
         isRestarting = true;
-        const pollTimer = setInterval(() => {
-          if (!isRestarting) { clearInterval(pollTimer); return; }
-          fetch(MAINTENANCE_STATUS_API_ENDPOINT, { method: "GET", cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((s) => {
-              if (!isRestarting || !s || s.reason !== "fan_reset") return;
-              if (s.state === "failed" || s.restart_required) {
-                isRestarting = false;
-                clearInterval(pollTimer);
-                if (window.FirmwareUpdate && typeof window.FirmwareUpdate.showRestartRequired === "function") {
-                  window.FirmwareUpdate.showRestartRequired("The fan reset did not finish. Restart Homewind and check the fans.",
-                                                            "Reset Fan Setup Failed");
-                }
-              }
-            })
-            .catch(() => {});   // device rebooting
-        }, 1000);
+        watchMaintenanceFailure("fan_reset", "The fan reset did not finish. Restart Homewind and check the fans.",
+                                "Reset Fan Setup Failed");
         window.startRebootMonitoring({
           isActive: () => isRestarting,
           onSuccess: () => { isRestarting = false; window.location.reload(); },

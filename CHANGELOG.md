@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- WebUI JavaScript cleanup (follow-up): removed the unused firmware poll-timer leftover and `INPUT_DEBOUNCE_MS`, dropped unused default button types, demoted `layoutModal` off `window`, emptied the modal footer placeholder and the unused `.icon-edit-inner` in `index.html`, and removed the obsolete AppModal essay. Main page 28.9 KB gzipped (was 29.0); setup page unchanged at 16.0 KB.
+
 ## [3.0.3] - 2026-12-03
 Clearer feedback while the BOOT key is held for the Wi-Fi reset. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
 
