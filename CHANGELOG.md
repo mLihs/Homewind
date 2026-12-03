@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- BOOT key Wi-Fi reset feedback: on the Touch the UI dims by 80 % after 1 s and a pink area grows from the bottom, 10 % per second, full at 10 s; it stays until the restart into Wi-Fi Setup. On the Basic the XIAO LED blinks faster and faster (400 ms down to 40 ms) and stays lit at 10 s. Releasing the key earlier clears both.
+
 ## [3.0.2] - 2026-12-03
 Wi-Fi reset with the BOOT key: hold it 10 s while Homewind runs. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
 

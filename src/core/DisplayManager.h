@@ -50,6 +50,9 @@ public:
    *  restart the AP and main screens stay away. Loop task; a repeated IP costs no LVGL call. */
   void showSetupScreen(const char* ip);
 
+  /** BOOT key Wi-Fi reset: UI dimmed, pink area from the bottom over pct % of the screen, 0 removes both. Loop task. */
+  void setResetProgress(uint8_t pct);
+
   /** Detected board revision ("V1", "V1.1"), nullptr before begin() */
   const char* boardRevision() const;
   /** LCD_TE pulses seen during board detection (diagnostics) */
@@ -122,6 +125,10 @@ private:
   bool _setupScreen;
   bool _setupShown;
   char _setupIp[16];
+
+  lv_obj_t* _resetDim = nullptr;
+  lv_obj_t* _resetFill = nullptr;
+  uint8_t _resetPct = 0;
 };
 
 extern DisplayManager* g_displayManager;

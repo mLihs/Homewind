@@ -240,11 +240,25 @@ static constexpr uint32_t kWifiResetHoldMs = 10000;
 static constexpr uint8_t kStatusLedPin = 21;  // XIAO ESP32-S3 user LED, lit when LOW
 #endif
 
-static void setStatusLed(bool on) {
-#if !HW_ENABLE_DISPLAY
-  digitalWrite(kStatusLedPin, on ? LOW : HIGH);
+// Feedback while the key is held (held = 0: released). Touch: UI dimmed, pink area from the bottom,
+// +10 % per second from the first second. Basic: LED blinks faster, from 400 ms to 40 ms.
+static void showWifiResetHold(uint32_t held) {
+#if HW_ENABLE_DISPLAY
+  if (g_displayManager) {
+    g_displayManager->setResetProgress(held < 1000 ? 0 : (uint8_t)min<uint32_t>(100, held / 1000 * 10));
+  }
 #else
-  (void)on;
+  static bool s_ledOn = false;
+  static uint32_t s_nextToggleMs = 0;
+  const uint32_t now = millis();
+  if (!held) {
+    s_ledOn = false;
+    s_nextToggleMs = 0;
+  } else if ((int32_t)(now - s_nextToggleMs) >= 0) {
+    s_ledOn = !s_ledOn;
+    s_nextToggleMs = now + 400 - min<uint32_t>(held, kWifiResetHoldMs) * 360 / kWifiResetHoldMs;
+  }
+  digitalWrite(kStatusLedPin, s_ledOn ? LOW : HIGH);
 #endif
 }
 
@@ -258,12 +272,12 @@ static void pollWifiResetButton() {
     pinMode(kWifiResetPin, INPUT_PULLUP);
 #if !HW_ENABLE_DISPLAY
     pinMode(kStatusLedPin, OUTPUT);
+    digitalWrite(kStatusLedPin, HIGH);
 #endif
-    setStatusLed(false);
   }
   if (s_fired || !s_wifiWML.ready()) return;
   if (digitalRead(kWifiResetPin) == HIGH) {
-    if (s_downMs) setStatusLed(false);
+    if (s_downMs) showWifiResetHold(0);
     s_released = true;
     s_downMs = 0;
     return;
@@ -271,21 +285,21 @@ static void pollWifiResetButton() {
   if (!s_released) return;
   const uint32_t now = millis();
   if (!s_downMs) s_downMs = now ? now : 1;
-  const uint32_t held = now - s_downMs;
-  setStatusLed((held / 250) % 2 == 0);
+  const uint32_t held = (now - s_downMs) | 1;  // never 0 while held
+  showWifiResetHold(held);
   if (held < kWifiResetHoldMs) return;
   if (!MaintenanceMode::requestWifiReset()) {
     // Update or reset running: ignored until the key is released and held again
-    setStatusLed(false);
+    showWifiResetHold(0);
     s_released = false;
     s_downMs = 0;
     return;
   }
+  // Touch stays fully pink, Basic's LED steady on, until the restart into Wi-Fi setup
   s_fired = true;
-  setStatusLed(true);
   HW_DEBUG_PRINTLN("[App] BOOT key held 10 s: WiFi reset");
-#if HW_ENABLE_DISPLAY
-  if (g_displayManager) g_displayManager->showAPScreen();
+#if !HW_ENABLE_DISPLAY
+  digitalWrite(kStatusLedPin, LOW);
 #endif
 }
 #endif

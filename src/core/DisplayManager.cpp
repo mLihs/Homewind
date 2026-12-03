@@ -499,6 +499,36 @@ void DisplayManager::showSetupScreen(const char* ip) {
   strlcpy(_setupIp, ip, sizeof(_setupIp));
 }
 
+void DisplayManager::setResetProgress(uint8_t pct) {
+  if (!_initialized || pct == _resetPct) return;
+  if (!lcd_lvgl_lock(100)) return;  // retried on the next loop
+  if (pct) {
+    if (!_resetDim) {
+      // Top layer: stays above every screen; the UI below is dimmed by 80 %
+      _resetDim = lv_obj_create(lv_layer_top());
+      lv_obj_remove_style_all(_resetDim);
+      lv_obj_set_size(_resetDim, LV_PCT(100), LV_PCT(100));
+      lv_obj_set_style_bg_color(_resetDim, lv_color_black(), 0);
+      lv_obj_set_style_bg_opa(_resetDim, LV_OPA_80, 0);
+      lv_obj_clear_flag(_resetDim, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+      _resetFill = lv_obj_create(_resetDim);
+      lv_obj_remove_style_all(_resetFill);
+      lv_obj_set_style_bg_color(_resetFill, lv_color_hex(0xF00F66), 0);  // COLOR_ACCENT of the Touch UI (not public)
+      lv_obj_set_style_bg_opa(_resetFill, LV_OPA_COVER, 0);
+      lv_obj_clear_flag(_resetFill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+      lv_obj_align(_resetFill, LV_ALIGN_BOTTOM_MID, 0, 0);
+      on_user_activity();
+    }
+    lv_obj_set_size(_resetFill, LV_PCT(100), LV_PCT(pct));
+  } else if (_resetDim) {
+    lv_obj_del(_resetDim);
+    _resetDim = nullptr;
+    _resetFill = nullptr;
+  }
+  lcd_lvgl_unlock();
+  _resetPct = pct;
+}
+
 void DisplayManager::showMainScreen() {
   if (!_initialized || _setupScreen) return;
   if (!lcd_lvgl_lock(100)) return;
