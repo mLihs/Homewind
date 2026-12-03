@@ -685,6 +685,8 @@ Clear WiFi credentials (NVS) and reboot. Other settings (sensors, fans, etc.) ar
 
 **Note**: Device restarts shortly after. On boot, WiFi setup portal (AP) is shown until new credentials are configured.
 
+**BOOT key:** holding GPIO0 for 10 s while Homewind runs queues the same reset (`App.cpp`, `pollWifiResetButton()`). A press counts only after the key was released once since boot; while maintenance is active it is ignored. Feedback: Touch shows the Wi-Fi Setup screen at 10 s; Basic blinks the XIAO user LED (GPIO21) while the key is held.
+
 ---
 
 #### Factory Reset

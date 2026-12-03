@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Wi-Fi reset with the BOOT key: hold it 10 s while Homewind runs, same reset as Restart & Reset › Reset Wi-Fi (fans, sensors and settings stay). Touch shows the Wi-Fi Setup screen at 10 s; on the Basic the XIAO LED blinks while the key is held. Ignored during an update or reset, and a key held since power-on does not count.
+
 ## [3.0.1] - 2026-12-03
 WebUI and setup page design pass: clearer buttons and dialogs, fan cards and sensor tiles on outlined grey surfaces, reordered Restart & Reset menu, cadence and power icons in the Touch colours. Power and cadence show 0 until the first value. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
 

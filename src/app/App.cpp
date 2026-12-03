@@ -231,6 +231,63 @@ static void runWifiReset() {
     HW_ERROR_PRINTLN("[App] WiFi reset not available");
   }
 }
+
+// BOOT key (GPIO0) held 10 s while Homewind runs: the same Wi-Fi reset as the WebUI.
+// Held at power-on it selects the ROM download mode, so a press counts only after one release.
+static constexpr uint8_t kWifiResetPin = 0;
+static constexpr uint32_t kWifiResetHoldMs = 10000;
+#if !HW_ENABLE_DISPLAY
+static constexpr uint8_t kStatusLedPin = 21;  // XIAO ESP32-S3 user LED, lit when LOW
+#endif
+
+static void setStatusLed(bool on) {
+#if !HW_ENABLE_DISPLAY
+  digitalWrite(kStatusLedPin, on ? LOW : HIGH);
+#else
+  (void)on;
+#endif
+}
+
+static void pollWifiResetButton() {
+  static bool s_pinsReady = false;
+  static bool s_released = false;
+  static bool s_fired = false;
+  static uint32_t s_downMs = 0;
+  if (!s_pinsReady) {
+    s_pinsReady = true;
+    pinMode(kWifiResetPin, INPUT_PULLUP);
+#if !HW_ENABLE_DISPLAY
+    pinMode(kStatusLedPin, OUTPUT);
+#endif
+    setStatusLed(false);
+  }
+  if (s_fired || !s_wifiWML.ready()) return;
+  if (digitalRead(kWifiResetPin) == HIGH) {
+    if (s_downMs) setStatusLed(false);
+    s_released = true;
+    s_downMs = 0;
+    return;
+  }
+  if (!s_released) return;
+  const uint32_t now = millis();
+  if (!s_downMs) s_downMs = now ? now : 1;
+  const uint32_t held = now - s_downMs;
+  setStatusLed((held / 250) % 2 == 0);
+  if (held < kWifiResetHoldMs) return;
+  if (!MaintenanceMode::requestWifiReset()) {
+    // Update or reset running: ignored until the key is released and held again
+    setStatusLed(false);
+    s_released = false;
+    s_downMs = 0;
+    return;
+  }
+  s_fired = true;
+  setStatusLed(true);
+  HW_DEBUG_PRINTLN("[App] BOOT key held 10 s: WiFi reset");
+#if HW_ENABLE_DISPLAY
+  if (g_displayManager) g_displayManager->showAPScreen();
+#endif
+}
 #endif
 
 App::App()
@@ -1219,6 +1276,10 @@ void App::loopSubsystems() {
   } else if (FanSetupMode::enterPending()) {
     runFanSetupEntry();
   }
+#endif
+
+#if HW_ENABLE_WIFI && HW_WIFI_BACKEND_WML
+  pollWifiResetButton();
 #endif
 
   // Before the BLE and fan loops (design §7.4 loop sequence)

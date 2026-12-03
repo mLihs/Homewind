@@ -40,6 +40,8 @@ That is the whole install. Setup continues on your phone in the browser; later u
 4. Click **Setup Fans** in the web UI. Homewind restarts into Fan Setup (fans and sensors are off meanwhile) and opens the setup page in the same browser. Sign in there: Xiaomi with the QR code in the Xiaomi Home app, Dyson with the e-mail code and your Dyson account password. Pick your fans from the list; each one is stored once Homewind has connected to it. Tap Done; Homewind restarts and drives them. No Token Extractor needed; a token you already have (e.g. from the [Homewind Token Extractor](https://github.com/mLihs/homewind-tokenextractor)) can still be entered by hand on the setup page. Tap a fan in the web UI to see it or to change it in Fan Setup.
 5. Optional: add your Bluetooth sensors in the **BLE** section; for Hybrid, set FTP and cool-down under fan mode.
 
+New Wi-Fi network: **Restart & Reset › Reset Wi-Fi** in the web UI, or hold the board's **BOOT** key for 10 seconds while Homewind runs (the Touch shows "Wi-Fi Setup", the Basic's LED blinks while you hold it). Homewind forgets the Wi-Fi and opens the `Homewind` Wi-Fi again; fans, sensors and settings stay. Do not hold BOOT while plugging the board in: that starts the USB flash mode instead.
+
 Full guide: [homewind.io/setup](https://homewind.io/setup/) · German: [homewind.io/de/anleitung](https://homewind.io/de/anleitung/)
 
 ### Hardware
