@@ -153,7 +153,7 @@ Homewind libraries (by the author):
 | [SmartMiFanAsync](https://github.com/mLihs/SmartMiFanAsync) | 3.0.0 (required: ≥ 3.0.0, with FanCommon) | Non-blocking Xiaomi / Smartmi fan control over miIO |
 | DysonFanAsync | 0.3.0 | Non-blocking Dyson fan control over local MQTT |
 | FanCommon | 1.0.0 | Shared types of the fan libraries |
-| [GitFirmwareUpdate](https://github.com/mLihs/GitFirmwareUpdate) | 1.0.4 | OTA firmware updates |
+| [GitFirmwareUpdate](https://github.com/mLihs/GitFirmwareUpdate) | 1.0.5 | OTA firmware updates |
 | [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.1.1 (required: ≥ 3.1.1) | Wi-Fi setup via captive portal, NVS storage |
 | [NVSUtilityLibrary](https://github.com/mLihs/NVSUtilityLibrary) | 1.0.1 | NVS settings storage (JSON) |
 | [HomeWindWSAmoled](https://github.com/mLihs/HomeWindWSAmoled) | 1.12.0 | AMOLED display UI with LVGL (Touch only) |

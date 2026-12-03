@@ -1306,7 +1306,8 @@ void App::loopSubsystems() {
 #endif
 
 #if HW_ENABLE_FANS
-  if (fanController && fansReady) {
+  // Fans are stopped for OTA/maintenance; keep FanBus off the loop task until reboot
+  if (fanController && fansReady && !MaintenanceMode::admissionClosed()) {
     fanController->loop();
   }
 #endif

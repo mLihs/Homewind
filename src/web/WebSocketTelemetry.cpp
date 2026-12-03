@@ -82,6 +82,7 @@ extern FanController* g_fanController;
 
 #if HW_ENABLE_OTA
 #include "../core/FirmwareUpdateManager.h"
+#include "../core/MaintenanceMode.h"
 #endif
 
 #if HW_ENABLE_NVS
@@ -275,8 +276,14 @@ void WebSocketTelemetry::loopFlush() {
   // - With 1 client: refresh both heavy snapshots on the normal interval.
   // - With 2+ clients: refresh one heavy snapshot at a slower interval (alternate SENSORS/FANS).
   // IMPORTANT: Skip periodic heavy while staged connect is running (avoid burst overlap).
+  // Skip fans during OTA/maintenance — FanBus is torn down and must not be touched.
   static const unsigned long MULTI_CLIENT_HEAVY_INTERVAL_MS = 120000; // 2 minutes
-  if (stagedConnectPhase == 0 || stagedConnectPhase > 3) {
+#if HW_ENABLE_OTA
+  const bool maintenance = MaintenanceMode::admissionClosed();
+#else
+  const bool maintenance = false;
+#endif
+  if (!maintenance && (stagedConnectPhase == 0 || stagedConnectPhase > 3)) {
     const unsigned long heavyInterval = (clientCount <= 1) ? SNAPSHOT_INTERVAL_MS : MULTI_CLIENT_HEAVY_INTERVAL_MS;
     if (now - lastHeavySnapshotTime >= heavyInterval) {
       if (clientCount <= 1) {
@@ -548,6 +555,13 @@ void WebSocketTelemetry::emitFrameToClient(uint32_t clientId, TelemetryFrameType
   if (!wsSocket || !initialized) {
     return;
   }
+#if HW_ENABLE_OTA
+  if (MaintenanceMode::admissionClosed() &&
+      (frameType == TelemetryFrameType::FANS_SNAPSHOT ||
+       frameType == TelemetryFrameType::FAN_CONTROL)) {
+    return;
+  }
+#endif
 
   // IMPORTANT: Avoid wsSocket->client(id) pointer deref here.
   // The client list is owned by AsyncWebSocket and may change concurrently.
@@ -629,6 +643,14 @@ void WebSocketTelemetry::emitFrame(TelemetryFrameType frameType) {
   if (!wsSocket || wsSocket->count() == 0) {
     return;
   }
+#if HW_ENABLE_OTA
+  // FanBus is stopped after OTA admission; building FANS_SNAPSHOT then LoadProhibited.
+  if (MaintenanceMode::admissionClosed() &&
+      (frameType == TelemetryFrameType::FANS_SNAPSHOT ||
+       frameType == TelemetryFrameType::FAN_CONTROL)) {
+    return;
+  }
+#endif
   
   size_t payloadLen = 0;
   

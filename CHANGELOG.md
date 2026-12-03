@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.5] - 2026-12-04
+More reliable OTA updates (GitFirmwareUpdate 1.0.5) and a clear success message after the reboot. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
+
+### Fixed
+- OTA: download stall no longer spins forever (idle timeout); progress reaches 100% only after the image is committed; retries keep `isUpdating` coherent.
+- OTA: skip fan WebSocket snapshots and the fan loop during maintenance (LoadProhibited after download); placement-new cleanup on FirmwareUpdateManager init failure.
+- WebUI: after a successful update, show “Update Complete” once the page reloads; start the installing/restart flow from 99% and keep status polling fast near the end so the UI does not miss the reboot.
+
+### Changed
+- Depends on GitFirmwareUpdate 1.0.5.
+
 ## [3.0.4] - 2026-12-03
 Small WebUI JavaScript cleanup after 3.0.1. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
 

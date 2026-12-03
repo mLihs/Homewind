@@ -97,7 +97,7 @@ bool FirmwareUpdateManager::begin(const char* currentVersion, const char* github
   _stateMutex = xSemaphoreCreateMutex();
   if (!_stateMutex) {
     HW_ERROR_PRINTLN("[FirmwareUpdate] Failed to create state mutex");
-    delete _fwUpdate;
+    _fwUpdate->~GitFirmwareUpdate();
     _fwUpdate = nullptr;
     return false;
   }
@@ -108,7 +108,7 @@ bool FirmwareUpdateManager::begin(const char* currentVersion, const char* github
     HW_ERROR_PRINTLN("[FirmwareUpdate] Failed to create job queue");
     vSemaphoreDelete(_stateMutex);
     _stateMutex = nullptr;
-    delete _fwUpdate;
+    _fwUpdate->~GitFirmwareUpdate();
     _fwUpdate = nullptr;
     return false;
   }
@@ -132,7 +132,7 @@ bool FirmwareUpdateManager::begin(const char* currentVersion, const char* github
     _jobQueue = nullptr;
     vSemaphoreDelete(_stateMutex);
     _stateMutex = nullptr;
-    delete _fwUpdate;
+    _fwUpdate->~GitFirmwareUpdate();
     _fwUpdate = nullptr;
     return false;
   }
@@ -152,7 +152,7 @@ bool FirmwareUpdateManager::begin(const char* currentVersion, const char* github
     _jobQueue = nullptr;
     vSemaphoreDelete(_stateMutex);
     _stateMutex = nullptr;
-    delete _fwUpdate;
+    _fwUpdate->~GitFirmwareUpdate();
     _fwUpdate = nullptr;
     return false;
   }
@@ -524,7 +524,11 @@ void FirmwareUpdateManager::handleSearchComplete() {
 
 void FirmwareUpdateManager::handleDownloadProgress(int percent) {
   setProgress(percent);
-  
+  // 100% is reported only after Update.end(); flip UI to installing before the reboot delay
+  if (percent >= 100 && getPhase() == PHASE_DOWNLOADING) {
+    setPhase(PHASE_INSTALLING);
+  }
+
   // Send progress via WebSocket (eliminates need for HTTP polling)
 #if HOMEWIND_ENABLE_WEBSOCKET
   if (g_webSocketTelemetry) {

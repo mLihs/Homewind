@@ -97,7 +97,7 @@ Alle unter `~/Documents/Arduino/libraries/`. Für NimBLE-Arduino muss dort die g
 | wifiMangerLite | 3.1.1 (≥ 3.1.1) |
 | NVSUtilityLibrary | 1.0.1 |
 | DebugLog | 1.1.0 |
-| GitFirmwareUpdate | 1.0.4 |
+| GitFirmwareUpdate | 1.0.5 |
 
 ### LVGL-Konfiguration
 
