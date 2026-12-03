@@ -200,7 +200,7 @@ Release builds use `tools/build.sh` (see [../README.md](../README.md)). The web 
 
 ## Project Status
 
-### Current firmware: **3.0.3**
+### Current firmware: **3.0.4**
 
 - **Boot System**: ✅ Fully functional
 - **Web Server**: ✅ Fully functional

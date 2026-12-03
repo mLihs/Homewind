@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.4] - 2026-12-03
+Small WebUI JavaScript cleanup after 3.0.1. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
+
 ### Changed
 - WebUI JavaScript cleanup (follow-up): removed the unused firmware poll-timer leftover and `INPUT_DEBOUNCE_MS`, dropped unused default button types, demoted `layoutModal` off `window`, emptied the modal footer placeholder and the unused `.icon-edit-inner` in `index.html`, and removed the obsolete AppModal essay. Main page 28.9 KB gzipped (was 29.0); setup page unchanged at 16.0 KB.
 
