@@ -14,6 +14,7 @@ More reliable OTA updates (GitFirmwareUpdate 1.0.5) and a clear success message 
 - OTA: download stall no longer spins forever (idle timeout); progress reaches 100% only after the image is committed; retries keep `isUpdating` coherent.
 - OTA: skip fan WebSocket snapshots and the fan loop during maintenance (LoadProhibited after download); placement-new cleanup on FirmwareUpdateManager init failure.
 - WebUI: after a successful update, show “Update Complete” once the page reloads; start the installing/restart flow from 99% and keep status polling fast near the end so the UI does not miss the reboot.
+- WebUI: “Update installed” / “Update Complete” use the green check icon again (not the spinner).
 
 ### Changed
 - Depends on GitFirmwareUpdate 1.0.5.

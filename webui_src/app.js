@@ -2256,6 +2256,7 @@ window.startRebootMonitoring = function (options) {
     if (!window.AppModal || typeof window.AppModal.open !== "function") return;
     window.AppModal.open({
       title: "Update Complete",
+      icon: "--icon-checked-filled-svg-data",
       content: `<p class="modal-text">Homewind was updated successfully.</p>`,
       buttons: [{ type: "close", label: "Close", className: "btn btn-regular" }],
     });
@@ -3186,7 +3187,7 @@ window.startRebootMonitoring = function (options) {
       try { sessionStorage.setItem("hw_fw_update_ok", "1"); } catch (_) {}
       AppModal.open({
         title: "Restarting Homewind…",
-        icon: "--icon-spinner-svg-data",
+        icon: "--icon-checked-filled-svg-data",
         content: `<p class="modal-text">Update installed.</p><p class="fw-modal-notes">This page reloads automatically.</p>`,
         buttons: [],
         actions: false,
