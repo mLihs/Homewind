@@ -413,7 +413,7 @@ Possible recovery mechanisms:
 ### Successful Boot (All Features Enabled)
 
 ```
-[App] Boot orchestrator started (Homewind v3.0.2)
+[App] Boot orchestrator started (Homewind v3.0.3)
 [App] → PH_NVS
 [App] Initializing NVS...
 [App] NVS ready
@@ -436,7 +436,7 @@ Possible recovery mechanisms:
 ### Degraded Boot (WiFi Timeout)
 
 ```
-[App] Boot orchestrator started (Homewind v3.0.2)
+[App] Boot orchestrator started (Homewind v3.0.3)
 [App] → PH_NVS
 [App] NVS ready
 [App] → PH_WIFI

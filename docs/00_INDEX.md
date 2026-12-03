@@ -1,6 +1,6 @@
 # Homewind Documentation Index
 
-**Version**: 3.0.2
+**Version**: 3.0.3
 **Platform**: ESP32 (Arduino Core)  
 **Last Updated**: 2026-12-01
 
