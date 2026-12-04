@@ -2220,7 +2220,6 @@ window.startRebootMonitoring = function (options) {
       })
       .then((text) => {
         showFanSetupResult(text);
-        showFirmwareUpdateOkIfNeeded();
         const m = /^fan_type=(none|xiaomi|dyson|unknown)$/m.exec(text);
         if (m && m[1] === "unknown") {
           retry();
@@ -2244,31 +2243,6 @@ window.startRebootMonitoring = function (options) {
     if (!/^fan_setup_result=failed$/m.test(text)) return;
     window.showErrorModal("Open Fan Setup and try again.", { title: "Fans Not Saved" });
   }
-
-  // After an OTA reboot the update modal is gone; show success once on the reloaded page.
-  function showFirmwareUpdateOkIfNeeded() {
-    try {
-      if (sessionStorage.getItem("hw_fw_update_ok") !== "1") return;
-      sessionStorage.removeItem("hw_fw_update_ok");
-    } catch (e) {
-      return;
-    }
-    if (!window.AppModal || typeof window.AppModal.open !== "function") return;
-    window.AppModal.open({
-      title: "Update Complete",
-      icon: "--icon-checked-filled-svg-data",
-      content: `<p class="modal-text">Homewind was updated successfully.</p>`,
-      buttons: [
-        {
-          type: "cancel",
-          label: "Close",
-          className: "btn btn-regular btn-tertiary",
-          closeOnClick: true,
-        },
-      ],
-    });
-  }
-
 
   const FAN_SETUP_ERRORS = {
     maintenance_active: MSG_BUSY,
@@ -3085,10 +3059,7 @@ window.startRebootMonitoring = function (options) {
               return;
             }
             if (state === "idle" || state === "unavailable") {
-              // Device already rebooted; keep the success flag if the download had finished
-              if (progress >= 99) {
-                try { sessionStorage.setItem("hw_fw_update_ok", "1"); } catch (_) {}
-              }
+              // Device already rebooted
               stopFirmwareStatusPolling();
               if (window.AppModal && typeof window.AppModal.close === "function") window.AppModal.close();
               window.location.reload();
@@ -3172,7 +3143,6 @@ window.startRebootMonitoring = function (options) {
     function showInstallingThenRestarting() {
       if (currentState === STATE.RESTARTING) return;
       stopFirmwareStatusPolling();
-      try { sessionStorage.setItem("hw_fw_update_ok", "1"); } catch (_) {}
       AppModal.open({
         title: "Installing Update…",
         icon: "--icon-spinner-svg-data",
@@ -3191,7 +3161,6 @@ window.startRebootMonitoring = function (options) {
     function openRestarting() {
       if (currentState === STATE.RESTARTING) return;
       setState(STATE.RESTARTING);
-      try { sessionStorage.setItem("hw_fw_update_ok", "1"); } catch (_) {}
       AppModal.open({
         title: "Restarting Homewind…",
         icon: "--icon-checked-filled-svg-data",

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.8] - 2026-12-04
+Touch update screen with a larger gear and animated dots; no second success dialog after an update. No API or setting changes; Touch needs HomeWindWSAmoled 1.13.1.
+
+### Changed
+- Touch (HomeWindWSAmoled 1.13.1): the update screen shows a larger gear (it was missing in 3.0.7) and three dots after "Updating" that fill in a loop.
+- Depends on HomeWindWSAmoled 1.13.1.
+- WebUI: the trainer icons (colour and grey) and the green check icon in `app.css` are SVGO-compressed (about 3.6 KB smaller); they look the same.
+
+### Removed
+- WebUI: the “Update Complete” dialog after the reboot. “Restarting Homewind… / Update installed” before the reboot already confirms the update; the page now just reloads.
+
 ## [3.0.7] - 2026-12-04
 Touch shows when it is updating; plus/minus wait for a heart-rate strap; the "Update Complete" dialog closes again. No API or setting changes; Touch needs HomeWindWSAmoled 1.13.0.
 
