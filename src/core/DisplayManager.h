@@ -49,6 +49,8 @@ public:
   /** Fan setup mode: shows the setup screen with the IP ("" while offline); then until the
    *  restart the AP and main screens stay away. Loop task; a repeated IP costs no LVGL call. */
   void showSetupScreen(const char* ip);
+  /** OTA: "Updating" screen (no progress). Loop task; once shown, stays until reboot. */
+  void showUpdateScreen();
 
   /** BOOT key Wi-Fi reset: UI dimmed, pink area from the bottom over pct % of the screen, 0 removes both. Loop task. */
   void setResetProgress(uint8_t pct);
@@ -125,6 +127,7 @@ private:
   bool _setupScreen;
   bool _setupShown;
   char _setupIp[16];
+  bool _updateShown;
 
   lv_obj_t* _resetDim = nullptr;
   lv_obj_t* _resetFill = nullptr;

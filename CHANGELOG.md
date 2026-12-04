@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.7] - 2026-12-04
+Touch shows when it is updating; plus/minus wait for a heart-rate strap; the "Update Complete" dialog closes again. No API or setting changes; Touch needs HomeWindWSAmoled 1.13.0.
+
+### Added
+- Touch (HomeWindWSAmoled 1.13.0): during a firmware update the display shows "Updating" / "Do not power off" (no progress bar) until the reboot.
+
+### Changed
+- Touch: plus/minus in the fan control field are greyed out and ignore taps while no HR strap is connected (not set up or disconnected); the mode long press still works.
+- Depends on HomeWindWSAmoled 1.13.0.
+
+### Fixed
+- WebUI: Close on the “Update Complete” dialog did nothing (unknown button type since 3.0.5); clicking beside the dialog was the only way out.
+
 ## [3.0.6] - 2026-12-04
 Captive-portal success page shows the device address so you can open Homewind after Wi-Fi setup. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
 

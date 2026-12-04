@@ -38,6 +38,11 @@ extern HeartRateSettings* g_heartRateSettings;
 extern FanModeSettings* g_fanModeSettings;
 #endif
 
+#if HW_ENABLE_OTA
+#include "MaintenanceMode.h"
+#include "MaintenanceLifecycle.h"
+#endif
+
 #include <HomeWindWSAmoled.h>
 
 static_assert(HOMEWIND_WS_AMOLED_VERSION_MAJOR > 1 ||
@@ -103,7 +108,8 @@ DisplayManager::DisplayManager()
   , _lastPollMs(0)
   , _lastWakeMs(0)
   , _setupScreen(false)
-  , _setupShown(false) {
+  , _setupShown(false)
+  , _updateShown(false) {
   _setupIp[0] = '\0';
   _cachedHRName[0] = '\0';
   _powerName[0] = '\0';
@@ -136,6 +142,13 @@ uint32_t DisplayManager::tePulseCount() const {
 
 void DisplayManager::loop() {
   if (!_initialized) return;
+
+#if HW_ENABLE_OTA
+  if (!_updateShown && !_setupScreen && MaintenanceMode::admissionClosed() &&
+      MaintenanceMode::reason() == hw::MaintReason::OTA) {
+    showUpdateScreen();
+  }
+#endif
 
   const uint32_t now = millis();
   applyTouchRequests();
@@ -226,6 +239,7 @@ void DisplayManager::updateHRState() {
         if (!sensors[i].connected) _lastHR = 0;
         copyName(_cachedHRName, sensors[i].name);
         _hrStateDirty = true;
+        syncHrShiftLimits();
         return;
       }
     }
@@ -235,6 +249,7 @@ void DisplayManager::updateHRState() {
   _hrStateConfigured = false;
 #endif
   _hrStateDirty = true;
+  syncHrShiftLimits();
 }
 
 void DisplayManager::setBikeMetrics(const hw::BikeMetrics& m) {
@@ -413,10 +428,12 @@ void DisplayManager::pollStatus() {
 }
 
 void DisplayManager::syncHrShiftLimits() {
-  bool plusOk = true;
-  bool minusOk = true;
+  // Without a connected HR strap the fans do not follow the range: keys inactive
+  const bool hrLive = _hrStateConfigured && _cachedHRState == HR_STATE_ACTIVE;
+  bool plusOk = hrLive;
+  bool minusOk = hrLive;
 #if HW_ENABLE_NVS
-  if (g_heartRateSettings && g_heartRateSettings->ready()) {
+  if (hrLive && g_heartRateSettings && g_heartRateSettings->ready()) {
     plusOk = !g_heartRateSettings->plusAtLimit();
     minusOk = !g_heartRateSettings->minusAtLimit();
   }
@@ -480,7 +497,7 @@ void DisplayManager::setUrl(const char* url) {
 }
 
 void DisplayManager::showAPScreen() {
-  if (!_initialized || _setupScreen) return;
+  if (!_initialized || _setupScreen || _updateShown) return;
   if (!lcd_lvgl_lock(100)) return;
   homewind_show_ap_screen();
   powersave_lock();
@@ -488,7 +505,7 @@ void DisplayManager::showAPScreen() {
 }
 
 void DisplayManager::showSetupScreen(const char* ip) {
-  if (!_initialized || !ip) return;
+  if (!_initialized || !ip || _updateShown) return;
   _setupScreen = true;  // even when the lock fails below: the next loop draws it
   if (_setupShown && strcmp(ip, _setupIp) == 0) return;
   if (!lcd_lvgl_lock(100)) return;
@@ -497,6 +514,15 @@ void DisplayManager::showSetupScreen(const char* ip) {
   lcd_lvgl_unlock();
   _setupShown = true;
   strlcpy(_setupIp, ip, sizeof(_setupIp));
+}
+
+void DisplayManager::showUpdateScreen() {
+  if (!_initialized || _updateShown) return;
+  if (!lcd_lvgl_lock(100)) return;  // retried on the next loop
+  homewind_show_update_screen();
+  powersave_lock();
+  lcd_lvgl_unlock();
+  _updateShown = true;
 }
 
 void DisplayManager::setResetProgress(uint8_t pct) {
@@ -530,7 +556,7 @@ void DisplayManager::setResetProgress(uint8_t pct) {
 }
 
 void DisplayManager::showMainScreen() {
-  if (!_initialized || _setupScreen) return;
+  if (!_initialized || _setupScreen || _updateShown) return;
   if (!lcd_lvgl_lock(100)) return;
   homewind_show_main_screen();
   powersave_unlock();

@@ -2258,7 +2258,14 @@ window.startRebootMonitoring = function (options) {
       title: "Update Complete",
       icon: "--icon-checked-filled-svg-data",
       content: `<p class="modal-text">Homewind was updated successfully.</p>`,
-      buttons: [{ type: "close", label: "Close", className: "btn btn-regular" }],
+      buttons: [
+        {
+          type: "cancel",
+          label: "Close",
+          className: "btn btn-regular btn-tertiary",
+          closeOnClick: true,
+        },
+      ],
     });
   }
 
