@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.6] - 2026-12-04
+Captive-portal success page shows the device address so you can open Homewind after Wi-Fi setup. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
+
+### Added
+- Wi-Fi captive portal (wifiMangerLite 3.1.2): after saving Wi-Fi, the success page shows `http://homewind-xxxxxxxx.local/` (selectable + Copy) and Restart Now (auto-restart after 45 s). No downloads in that screen — iOS captive portal blocks them.
+
+### Changed
+- Depends on wifiMangerLite 3.1.2.
+
 ## [3.0.5] - 2026-12-04
 More reliable OTA updates (GitFirmwareUpdate 1.0.5) and a clear success message after the reboot. No API or setting changes; Touch stays on HomeWindWSAmoled 1.12.0.
 

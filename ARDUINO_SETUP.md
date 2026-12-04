@@ -94,7 +94,7 @@ Alle unter `~/Documents/Arduino/libraries/`. Für NimBLE-Arduino muss dort die g
 | FanCommon | 1.0.0 |
 | SmartMiFanAsync | 3.0.0 (≥ 3.0.0, mit FanCommon) |
 | DysonFanAsync | 0.3.0 |
-| wifiMangerLite | 3.1.1 (≥ 3.1.1) |
+| wifiMangerLite | 3.1.2 (≥ 3.1.2) |
 | NVSUtilityLibrary | 1.0.1 |
 | DebugLog | 1.1.0 |
 | GitFirmwareUpdate | 1.0.5 |
