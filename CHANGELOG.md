@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Fans: after a longer Wi-Fi outage a fan stayed disconnected (red) until reboot, because the three recovery attempts and the one Dyson address lookup were used up while the router was gone. They now start over as soon as the station is back online.
+
 ## [3.0.8] - 2026-12-04
 Touch update screen with a larger gear and animated dots; no second success dialog after an update. No API or setting changes; Touch needs HomeWindWSAmoled 1.13.1.
 

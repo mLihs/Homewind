@@ -266,6 +266,7 @@ private:
   uint8_t _unhealthyStreak[MAX_FANS];
   unsigned long _lastUnhealthyCheckMs[MAX_FANS];
   bool _softActive[MAX_FANS];
+  bool _stationWasOnline = false;
 
   static constexpr uint8_t REQ_DEPTH = 8;
   FanReq _req[REQ_DEPTH];

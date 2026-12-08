@@ -1430,8 +1430,20 @@ void FanController::onConnectOrDiscoveryDone(const EventInfo& ev) {
 
 void FanController::updateAutoRecovery() {
   const unsigned long now = millis();
+  // Attempts made while the router was gone say nothing about the fan.
+  const bool online = SystemState::isStationOnline();
+  const bool regained = online && !_stationWasOnline;
+  _stationWasOnline = online;
   for (uint8_t i = 0; i < MAX_FANS; ++i) {
     if (!_fans[i].used || !_fans[i].enabled) continue;
+    if (regained) {
+      _autoRecoveryAttempts[i] = 0;
+      _autoRecoveryExhausted[i] = false;
+      _lastAutoRecoveryAttemptMs[i] = 0;
+#if HW_ENABLE_FAN_DYSON
+      _locateDone[i] = false;
+#endif
+    }
     FanSlotView info;
     if (!FanBus::slot(i, info)) continue;
     const bool unhealthy = !info.ready || info.lastError != FanErr::OK;
