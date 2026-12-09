@@ -20,6 +20,10 @@
 
 namespace {
 
+// Setup AP open, home network not found: next join attempt after this long.
+// The library postpones attempts while a phone is on the setup AP.
+constexpr uint32_t kApRetryIntervalMs = 30000;
+
 void fillIdentityHostname(char* out, size_t outLen) {
   hw::formatHostname(out, outLen, ESP.getEfuseMac());
 }
@@ -112,6 +116,7 @@ void WiFiServiceWML::begin(AsyncWebServer* server) {
       }
     }
     
+    config.timing.apRetryIntervalMs = kApRetryIntervalMs;  // not stored in NVS
     wifiManager->setConfig(config);
   } else {
     HW_DEBUG_PRINTLN("[WiFiWML] No saved credentials - will start AP mode");

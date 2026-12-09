@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Test builds:** `tools/build.sh build touch --no-deploy --demo-ui` (`HW_DEBUG_DEMO_UI`) shows fixed values on the Touch main screen for product photos (HR, power, cadence, badges, three fans, Smart 63 %). Live data and touch input are ignored; the panel stays on.
 
 ### Changed
+- Wi-Fi: while the setup AP is open because the home network was gone (for example a router outage), Homewind looks for the home network every 30 s instead of every 5 minutes, so it is back shortly after the router. While a phone is connected to the setup AP, wifiMangerLite still postpones the attempts.
 - Wi-Fi: after a setup-AP phase (for example a router outage) Homewind restarts once, 60 s after the home Wi-Fi is back and only while nobody is riding (no power, cadence or speed, no app, no connected sensor, no sensor search, trainer setup, update, maintenance or fan setup). The captive-portal DNS task of the ESP32 core stays in memory otherwise; the restart frees about 5 KB of heap. Fans run briefly on this boot as on every start.
 
 ### Fixed
