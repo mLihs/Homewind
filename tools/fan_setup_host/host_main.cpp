@@ -272,8 +272,9 @@ static int runUnit() {
   CHECK(!xiaomiModelSupported("dmaker.fan.1c") && !xiaomiModelSupported("yeelink.light.x") && !xiaomiModelSupported("dmaker.fan"));
   CHECK(xiaomiTokenValid("00112233445566778899aabbccddeeff", 32) && !xiaomiTokenValid("00112233445566778899aabbccddeef", 31) &&
         !xiaomiTokenValid("00112233445566778899aabbccddeefg", 32) && !xiaomiTokenValid("00112233445566778899aabbccddeeff0", 33));
-  const char* fams[] = {"438", "438E", "527K", "358", "475", "455"};
-  for (size_t k = 0; k < 6; k++) CHECK(dysonSupport(fams[k]) == DYSON_OK);
+  const char* fams[] = {"438", "438E", "527K", "358"};
+  for (size_t k = 0; k < 4; k++) CHECK(dysonSupport(fams[k]) == DYSON_OK);
+  CHECK(dysonSupport("475") == DYSON_UNSUPPORTED && dysonSupport("455") == DYSON_UNSUPPORTED);
   CHECK(dysonSupport("469") == DYSON_EXPERIMENTAL && dysonSupport("520") == DYSON_EXPERIMENTAL);
   CHECK(dysonSupport("664") == DYSON_UNSUPPORTED && dysonSupport("N223") == DYSON_UNSUPPORTED && dysonSupport("") == DYSON_NO_MQTT);
   char credential[96];
