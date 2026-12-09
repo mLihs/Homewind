@@ -50,6 +50,7 @@ Options:
   --fan-power       test stamp: force HW_ENABLE_FAN_POWER_MODE=1 (needs --no-deploy)
   --dyson           test stamp only (Dyson driver is on in every release build from 2.6.0; needs --no-deploy)
   --fake-hr         test stamp: HW_DEBUG_FAKE_HR=1, built-in 5-min HR profile instead of a strap (needs --no-deploy)
+  --demo-ui         test stamp: HW_DEBUG_DEMO_UI=1, Touch main screen shows fixed values for photos (touch, needs --no-deploy)
   --save-stop N     test stamp: HW_DIAG_FAN_SAVE_STOP=N, fan setup Save restarts after NVS write N
                     (1 fan_type, 2 fan blob, 3 fan_names) like a power cut (needs --no-deploy)
   --trainer         test stamp only (trainer mirror is on in every release build from 2.0; needs --no-deploy)
@@ -133,9 +134,9 @@ write_build_stamp() {
   local opt_dir="$3"
   local include_dir="$opt_dir/include"
   mkdir -p "$include_dir"
-  python3 - "$include_dir/homewind_build_stamp.h" "$opt_dir/build_opt.h.new" "$display" "$VERSION" "$BUILD_ID" "$include_dir" "$FAN_POWER" "$TRAINER" "$DYSON" "$FAKE_HR" "$SAVE_STOP" <<'PY'
+  python3 - "$include_dir/homewind_build_stamp.h" "$opt_dir/build_opt.h.new" "$display" "$VERSION" "$BUILD_ID" "$include_dir" "$FAN_POWER" "$TRAINER" "$DYSON" "$FAKE_HR" "$SAVE_STOP" "$DEMO_UI" <<'PY'
 import sys
-header, opt, display, version, build_id, include_dir, fan_power, trainer, dyson, fake_hr, save_stop = sys.argv[1:]
+header, opt, display, version, build_id, include_dir, fan_power, trainer, dyson, fake_hr, save_stop, demo_ui = sys.argv[1:]
 with open(header, "w", encoding="utf-8") as fh:
     fh.write("#pragma once\n")
     fh.write(f"#define HW_ENABLE_DISPLAY {display}\n")
@@ -145,6 +146,8 @@ with open(header, "w", encoding="utf-8") as fh:
         fh.write("#define HW_ENABLE_FAN_DYSON 1\n")
     if fake_hr == "1":
         fh.write("#define HW_DEBUG_FAKE_HR 1\n")
+    if demo_ui == "1":
+        fh.write("#define HW_DEBUG_DEMO_UI 1\n")
     if save_stop != "0":
         fh.write(f"#define HW_DIAG_FAN_SAVE_STOP {save_stop}\n")
     fh.write(f'#define FW_VERSION "{version}"\n')
@@ -337,6 +340,7 @@ TRAINER=0
 DYSON=0
 FAKE_HR=0
 SAVE_STOP=0
+DEMO_UI=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -353,6 +357,7 @@ while [[ $# -gt 0 ]]; do
     --trainer) TRAINER=1; shift ;;
     --dyson) DYSON=1; shift ;;
     --fake-hr) FAKE_HR=1; shift ;;
+    --demo-ui) DEMO_UI=1; shift ;;
     --save-stop)
       [[ $# -ge 2 && "$2" =~ ^[123]$ ]] || die "--save-stop needs 1, 2 or 3"
       SAVE_STOP="$2"; shift 2 ;;
@@ -391,6 +396,9 @@ fi
 if [[ "$SAVE_STOP" -ne 0 && ( "$COMMAND" != "build" || "$DEPLOY" -eq 1 ) ]]; then
   die "--save-stop is a test build: use build with --no-deploy"
 fi
+if [[ "$DEMO_UI" -eq 1 && ( "$COMMAND" != "build" || "$DEPLOY" -eq 1 || "$VARIANT" != "touch" ) ]]; then
+  die "--demo-ui is a test build: use build touch with --no-deploy"
+fi
 require_tools
 read_version
 if [[ "$FAN_POWER" -eq 1 ]]; then
@@ -404,6 +412,9 @@ if [[ "$DYSON" -eq 1 ]]; then
 fi
 if [[ "$FAKE_HR" -eq 1 ]]; then
   BUILD_ID="$BUILD_ID-fakehr"
+fi
+if [[ "$DEMO_UI" -eq 1 ]]; then
+  BUILD_ID="$BUILD_ID-demoui"
 fi
 if [[ "$SAVE_STOP" -ne 0 ]]; then
   BUILD_ID="$BUILD_ID-savestop$SAVE_STOP"

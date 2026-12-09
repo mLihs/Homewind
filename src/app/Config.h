@@ -110,6 +110,12 @@
 #define HW_DEBUG_FAKE_HR 0
 #endif
 
+// Test builds only (tools/build.sh --demo-ui): the Touch main screen shows fixed
+// values for product photos; touch input is ignored.
+#ifndef HW_DEBUG_DEMO_UI
+#define HW_DEBUG_DEMO_UI 0
+#endif
+
 // Fan setup mode (Refactoring/FAN_SETUP_MODE_CONCEPT.md): POST fan/setup restarts
 // into a boot path without BLE, fans, trainer mirror, OTA and WebSocket that
 // serves only the setup page. Ends with a restart into normal mode.

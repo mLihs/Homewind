@@ -151,6 +151,24 @@ void DisplayManager::loop() {
 #endif
 
   const uint32_t now = millis();
+#if HW_DEBUG_DEMO_UI
+  // Live data and touch requests are never applied; the panel stays on.
+  if (now - _lastWakeMs < kWakeMs || !lcd_lvgl_lock(50)) return;
+  _lastWakeMs = now;
+  homewind_powersave_wake();
+  homewind_set_hr(HR_STATE_ACTIVE, "Polar H10", 142);
+  homewind_set_power_row(ROW_ACTIVE, "Tacx Neo", 245);
+  homewind_set_cadence_row(ROW_ACTIVE, "Tacx Neo", 88);
+  homewind_set_badges(BADGE_GREEN, BADGE_GREEN);
+  for (uint8_t i = 0; i < 4; i++) {
+    homewind_set_fan(i, i < 3 ? FAN_STATE_ACTIVE : FAN_STATE_NOT_CONFIGURATED, i < 3);
+  }
+  homewind_set_fan_control(FAN_MODE_SMART, true, 63);
+  homewind_set_hr_shift_enabled(true, true);
+  if (_urlDirty.exchange(false)) homewind_set_qr_code_url(_cachedUrl);
+  lcd_lvgl_unlock();
+  return;
+#endif
   applyTouchRequests();
   if (now - _lastPollMs >= kPollMs) {
     _lastPollMs = now;
