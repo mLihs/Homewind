@@ -62,7 +62,7 @@ Housing and stand: free 3D-print files on [MakerWorld](https://makerworld.com/en
 - Xiaomi Smart Standing Air Circulation Fan
 - Xiaomi Smart Desktop Air Circulation Fan
 
-Dyson: tested with the Dyson Purifier Cool TP09. Other Dyson fans with local Wi-Fi control appear in the list at login; Homewind marks those it has not tested.
+Dyson: tested with the Dyson Purifier Cool TP09. Other Dyson fans with local Wi-Fi control appear in the list at login; Homewind marks those it has not tested. Homewind does not switch heating off: on Hot+Cool models turn it off in the Dyson app first.
 
 One manufacturer per Homewind, up to 4 fans at once. To switch, use **Reset Fan Setup** under Restart & Reset (deletes the stored fans); Setup Fans then asks for the manufacturer. Your fan is missing? [Open an issue](../../issues) with the model name.
 
