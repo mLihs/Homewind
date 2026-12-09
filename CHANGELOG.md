@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Wi-Fi: after a setup-AP phase (for example a router outage) Homewind restarts once, 60 s after the home Wi-Fi is back and only while nobody is riding (no power, cadence or speed, no app, no connected sensor, no sensor search, trainer setup, update, maintenance or fan setup). The captive-portal DNS task of the ESP32 core stays in memory otherwise; the restart frees about 5 KB of heap. Fans run briefly on this boot as on every start.
+
 ### Fixed
 - Fans: after a longer Wi-Fi outage a fan stayed disconnected (red) until reboot, because the three recovery attempts and the one Dyson address lookup were used up while the router was gone. They now start over as soon as the station is back online.
 

@@ -182,6 +182,11 @@ static bool fanSetupBoot() {
 #endif
 }
 
+#if HW_ENABLE_WIFI && HW_WIFI_BACKEND_WML
+// Home WiFi must be back this long after an AP phase before the restart.
+static constexpr uint32_t kApRestartStableMs = 60000;
+#endif
+
 #if HW_ENABLE_FAN_SETUP
 // Fans get OFF before the restart; nothing switches them on in setup mode.
 static constexpr uint32_t kFanSetupOffGraceMs = 1500;
@@ -1254,6 +1259,52 @@ void App::loopSubsystems() {
       }
     } else {
       HW_DEBUG_PRINTLN("[App] Station offline (AP mode)");
+    }
+  }
+
+  // The core keeps the captive DNS task (~4.6 KB) after an AP phase; only a restart frees it.
+  static bool s_apPhaseSeen = false;
+  static bool s_apRestartRequested = false;
+  static uint32_t s_backOnlineMs = 0;
+  static uint32_t s_apRestartCheckMs = 0;
+  if (currentAP) s_apPhaseSeen = true;
+  if (s_apPhaseSeen && !s_apRestartRequested && !fanSetupBoot()) {
+    const uint32_t now = millis();
+    if (!currentStaOnline || s_wifiWML.isAP()) {
+      s_backOnlineMs = 0;
+    } else if (!s_backOnlineMs) {
+      s_backOnlineMs = now ? now : 1;
+    } else if (now - s_backOnlineMs >= kApRestartStableMs && now - s_apRestartCheckMs >= 1000) {
+      s_apRestartCheckMs = now;
+      bool busy = MaintenanceMode::isActive();
+#if HW_ENABLE_FAN_SETUP
+      busy = busy || FanSetupMode::enterPending();
+#endif
+#if HW_ENABLE_OTA
+      busy = busy || (firmwareUpdateManager && firmwareUpdateManager->isUpdating());
+#endif
+#if HW_ENABLE_BLE
+      if (bleManager && bleReady) {
+        // A trainer on mains stays READY all day; only riding counts as busy.
+        const hw::BikeMetrics& m = bleManager->bikeMetrics();
+        busy = busy || bleManager->getConnectedSensorCount() > 0 || BikeSensor::centralCount() > 0 ||
+               bleManager->isServerPaused() ||
+               ((m.flags & hw::kBikePowerValid) && m.powerW > 0) ||
+               ((m.flags & hw::kBikeCadenceValid) && m.cadenceRpm > 0);
+#if HW_ENABLE_TRAINER_MIRROR
+        BLERelayManager::TrainerStatus trainer;
+        bleManager->trainerStatus(trainer);
+        uint16_t speedDkmh = 0;
+        busy = busy || trainer.appConnected || trainer.setup == BLERelayManager::kTrainerSetupRunning ||
+               (bleManager->trainerSpeed(speedDkmh) && speedDkmh > 0);
+#endif
+      }
+#endif
+      if (!busy) {
+        HW_DEBUG_PRINTLN("[App] Restart after AP phase to free the captive DNS task");
+        s_apRestartRequested = true;
+        MaintenanceMode::requestRestart();
+      }
     }
   }
 #endif
