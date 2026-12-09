@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `library.properties`: url points to the GitHub repository (was github.com/mLihs/PulseFanSync).
+
 ## [3.0.9] - 2026-12-10
 Wi-Fi is back sooner after a router outage and fans reconnect by themselves; Fan Setup no longer offers the Dyson Link models. No API or setting changes; needs wifiMangerLite 3.2.0.
 
