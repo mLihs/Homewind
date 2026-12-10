@@ -275,7 +275,7 @@ static int runUnit() {
   const char* fams[] = {"438", "438E", "527K", "358"};
   for (size_t k = 0; k < 4; k++) CHECK(dysonSupport(fams[k]) == DYSON_OK);
   CHECK(dysonSupport("475") == DYSON_UNSUPPORTED && dysonSupport("455") == DYSON_UNSUPPORTED);
-  CHECK(dysonSupport("469") == DYSON_EXPERIMENTAL && dysonSupport("520") == DYSON_EXPERIMENTAL);
+  CHECK(dysonSupport("469") == DYSON_UNSUPPORTED && dysonSupport("520") == DYSON_EXPERIMENTAL);
   CHECK(dysonSupport("664") == DYSON_UNSUPPORTED && dysonSupport("N223") == DYSON_UNSUPPORTED && dysonSupport("") == DYSON_NO_MQTT);
   char credential[96];
   CHECK(!dysonDecryptCredential("QUJDREVGR0hJSktMTU5PUFE=", credential, sizeof credential));  // 17 bytes: not a block multiple

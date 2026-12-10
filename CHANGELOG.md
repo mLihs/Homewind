@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `library.properties`: url points to the GitHub repository (was github.com/mLihs/PulseFanSync).
+- Fan Setup: Dyson Pure Cool Link Desk (product type 469, e.g. DP01) is listed as not supported instead of experimental. Like 475 and 455 it switches with `fmod`.
 
 ## [3.0.9] - 2026-12-10
 Wi-Fi is back sooner after a router outage and fans reconnect by themselves; Fan Setup no longer offers the Dyson Link models. No API or setting changes; needs wifiMangerLite 3.2.0.

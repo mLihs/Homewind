@@ -21,15 +21,12 @@ const char* dysonSupportName(DysonSupport s) {
 
 DysonSupport dysonSupport(const char* t) {
   if (!t[0]) return DYSON_NO_MQTT;
-  // 475/455 (Pure Cool Link, Pure Hot+Cool Link) switch with fmod, not the fpwr DysonFanAsync sends.
+  // 475/455/469 (Pure Cool Link, Pure Hot+Cool Link, Pure Cool Link Desk) switch with fmod, not the fpwr DysonFanAsync sends.
   static const char* const ok[] = {"438", "527", "358"};
-  static const char* const experimental[] = {"469", "520"};
   for (size_t k = 0; k < 3; k++) {
     if (!strncmp(t, ok[k], 3)) return DYSON_OK;
   }
-  for (size_t k = 0; k < 2; k++) {
-    if (!strncmp(t, experimental[k], 3)) return DYSON_EXPERIMENTAL;
-  }
+  if (!strncmp(t, "520", 3)) return DYSON_EXPERIMENTAL;
   return DYSON_UNSUPPORTED;
 }
 
