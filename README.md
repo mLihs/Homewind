@@ -154,7 +154,7 @@ Homewind libraries (by the author):
 | DysonFanAsync | 0.3.0 | Non-blocking Dyson fan control over local MQTT |
 | FanCommon | 1.0.0 | Shared types of the fan libraries |
 | [GitFirmwareUpdate](https://github.com/mLihs/GitFirmwareUpdate) | 1.0.5 | OTA firmware updates |
-| [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.2.0 (required: ≥ 3.2.0) | Wi-Fi setup via captive portal, NVS storage |
+| [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.3.0 (required: ≥ 3.3.0) | Wi-Fi setup via captive portal, NVS storage |
 | [NVSUtilityLibrary](https://github.com/mLihs/NVSUtilityLibrary) | 1.0.1 | NVS settings storage (JSON) |
 | [HomeWindWSAmoled](https://github.com/mLihs/HomeWindWSAmoled) | 1.13.1 | AMOLED display UI with LVGL (Touch only) |
 | DebugLog | 1.1.0 | Logging |

@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.10] - 2026-12-11
+A phone on the setup network no longer keeps Homewind there after a router outage; Fan Setup also marks the Dyson DP01 as not supported. No API or setting changes; needs wifiMangerLite 3.3.0.
+
 ### Changed
+- Wi-Fi: when the home Wi-Fi returns while a phone is connected to the setup network, the setup page says "Your Wi-Fi … is back" and Homewind joins it 10 s later, without a restart ("Not now" keeps the setup network while the phone stays). Without an open page it joins as well. Before, Homewind waited until the phone had left. Depends on wifiMangerLite 3.3.0; tested on the Touch.
 - `library.properties`: url points to the GitHub repository (was github.com/mLihs/PulseFanSync).
+- LICENSE: the contact link points to github.com/mLihs/Homewind (PulseFanSync is private now).
 - Fan Setup: Dyson Pure Cool Link Desk (product type 469, e.g. DP01) is listed as not supported instead of experimental. Like 475 and 455 it switches with `fmod`.
 
 ## [3.0.9] - 2026-12-10

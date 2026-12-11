@@ -161,7 +161,7 @@ Homewind serves as the control and monitoring system for:
 | **DysonFanAsync** 0.3.0 | Dyson fan control (local MQTT) | `HW_ENABLE_FAN_DYSON` |
 | **HomeWindWSAmoled** 1.13.1 | AMOLED display (HR, power, cadence, fans, QR) | `HW_ENABLE_DISPLAY` |
 | **GitFirmwareUpdate** 1.0.5 | HTTP firmware updates (GitHub `latest.json`) | `HW_ENABLE_OTA` |
-| **wifiMangerLite** 3.2.0 | WiFi captive portal | `HW_WIFI_BACKEND_WML` |
+| **wifiMangerLite** 3.3.0 | WiFi captive portal | `HW_WIFI_BACKEND_WML` |
 | **NVSUtilityLibrary** 1.0.1 | NVS JSON/MessagePack blobs | with wifiMangerLite |
 
 ### WiFi Backend Selection (compile-time)
