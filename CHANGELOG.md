@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- README: Dyson tested with the PH01 as well (Homewind Dyson Check, 6/6 steps); humidifying can stay on.
+
 ## [3.0.10] - 2026-12-11
 A phone on the setup network no longer keeps Homewind there after a router outage; Fan Setup also marks the Dyson DP01 as not supported. No API or setting changes; needs wifiMangerLite 3.3.0.
 
