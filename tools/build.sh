@@ -27,7 +27,12 @@ WORKSPACE_LIBS=(
   GitFirmwareUpdate
   NVSUtilityLibrary
   DebugLog
+  homewind-ride-controler-lib
 )
+
+# Expected HEAD of the workspace copy of homewind-ride-controler-lib. Change it only together with a library update.
+RIDE_CONTROL_LIB_COMMIT=ff628bdd6dc9cfeb61bf02ffbff05cdcc550f04c
+RIDE_CONTROL_LIB_DIR="$WORKSPACE/homewind-ride-controler-lib"
 
 usage() {
   cat <<EOF
@@ -76,6 +81,17 @@ require_tools() {
   for name in "${WORKSPACE_LIBS[@]}"; do
     [[ -f "$WORKSPACE/$name/library.properties" ]] || die "missing workspace library: $WORKSPACE/$name"
   done
+  check_ride_control_commit
+}
+
+check_ride_control_commit() {
+  local dir="$RIDE_CONTROL_LIB_DIR"
+  [[ "$(git -C "$dir" rev-parse --is-inside-work-tree 2>/dev/null)" == "true" ]] || die "$dir is not a git work tree"
+  local head
+  head="$(git -C "$dir" rev-parse HEAD)" || die "cannot read HEAD of $dir"
+  echo "homewind-ride-controler-lib commit: $head"
+  [[ "$head" == "$RIDE_CONTROL_LIB_COMMIT" ]] || die "homewind-ride-controler-lib is at $head, build.sh expects $RIDE_CONTROL_LIB_COMMIT"
+  [[ -z "$(git -C "$dir" status --porcelain)" ]] || die "homewind-ride-controler-lib has uncommitted changes (untracked files included)"
 }
 
 read_version() {
@@ -229,6 +245,33 @@ assert_workspace_libs() {
       die "$variant build did not compile workspace library $name"
     fi
   done
+  assert_ride_control_lib "$log" "$variant"
+}
+
+# A link in ~/Documents/Arduino/libraries shows up in the log as its target,
+# so check where HomewindRideControl was really taken from. "Not used:" lines
+# of a "Multiple libraries were found" block are ignored on purpose.
+assert_ride_control_lib() {
+  local log="$1"
+  local variant="$2"
+  local lines count folder
+  lines="$(grep -E '^Using library HomewindRideControl ' "$log" || true)"
+  count="$(printf '%s' "$lines" | grep -c . || true)"
+  [[ "$count" -eq 1 ]] || die "$variant build log has $count 'Using library HomewindRideControl' lines, expected 1"
+  folder="${lines#* in folder: }"
+  folder="${folder%"${folder##*[![:space:]]}"}"   # arduino-cli appends a space
+  folder="${folder% (legacy)}"
+  [[ "$folder" == "$RIDE_CONTROL_LIB_DIR" ]] || die "$variant build used HomewindRideControl from $folder, expected $RIDE_CONTROL_LIB_DIR"
+  echo "    ${lines%"${lines##*[![:space:]]}"}"
+  python3 - "$log" "$RIDE_CONTROL_LIB_DIR" <<'PY' || die "$variant build compiled HomewindRideControl sources from another folder"
+import sys
+log, ours = sys.argv[1:]
+bad = [l for l in open(log, encoding="utf-8", errors="replace")
+       if "/homewind-ride-controler-lib/src" in l.replace(ours + "/", "")]
+if bad:
+    print("error: " + bad[0].strip()[:300], file=sys.stderr)
+    sys.exit(1)
+PY
 }
 
 assert_variant_binary() {

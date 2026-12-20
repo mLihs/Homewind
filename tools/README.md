@@ -11,7 +11,12 @@ Compiles both firmware variants with `arduino-cli`, flashes them from the termin
 
 Touch uses the FQBN from `ARDUINO_SETUP.md` (PSRAM enabled, 16MB partition, USB CDC on boot). Basic uses the XIAO defaults: 8MB flash, 3MB APP partition, PSRAM off, USB CDC on boot.
 
-Workspace copies of `HomeWindWSAmoled`, `NimBLE-Arduino` (patched 2.5.2), `SmartMiFanAsync`, `wifiMangerLite`, `GitFirmwareUpdate`, `NVSUtilityLibrary` and `DebugLog` override the copies in `~/Documents/Arduino/libraries`. Other libraries (LVGL, ESPAsyncWebServer, …) still come from the Arduino libraries folder.
+Workspace copies of `HomeWindWSAmoled`, `NimBLE-Arduino` (patched 2.5.2), `SmartMiFanAsync`, `wifiMangerLite`, `GitFirmwareUpdate`, `NVSUtilityLibrary`, `DebugLog` and `homewind-ride-controler-lib` (library `HomewindRideControl`) override the copies in `~/Documents/Arduino/libraries`. Other libraries (LVGL, ESPAsyncWebServer, …) still come from the Arduino libraries folder.
+
+Checks for `homewind-ride-controler-lib`:
+
+- Pinned commit: `RIDE_CONTROL_LIB_COMMIT` in `build.sh` is the expected HEAD of the workspace copy. Before compiling, the script prints the commit and stops when HEAD differs, the folder is not a git work tree, or the copy has uncommitted or untracked files. To change the library version, check out the new commit in the library folder and update this line in the same firmware commit.
+- Folder check: after compiling, the `Using library HomewindRideControl ...` line of the log (printed in the build output) must name `<workspace>/homewind-ride-controler-lib`, and no source under another `homewind-ride-controler-lib/src/` may be compiled. This also catches a link in `~/Documents/Arduino/libraries`, which `arduino-cli` logs as its target. A "Not used:" entry in a "Multiple libraries were found" block is fine.
 
 ```bash
 # Build both variants, write local manifest.json, copy bins to the website tree

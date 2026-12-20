@@ -149,6 +149,11 @@
 #error "HW_ENABLE_TRAINER_MIRROR requires HW_ENABLE_BLE and HW_ENABLE_NVS"
 #endif
 
+// Virtual Ride Control (HomewindRideControl library)
+#ifndef HW_ENABLE_RIDE_CONTROL
+#define HW_ENABLE_RIDE_CONTROL 1
+#endif
+
 // OTA Update support (optional, starts after PH_RUNNING)
 #ifndef HW_ENABLE_OTA
 #define HW_ENABLE_OTA 1

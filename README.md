@@ -191,7 +191,7 @@ Requirements:
 
 - `arduino-cli` with the ESP32 core 3.3.13 installed (`arduino-cli core install esp32:esp32@3.3.13`)
 - `python3`
-- These libraries as folders **next to** the Homewind folder (same parent directory): HomeWindWSAmoled, BluetoothBikeSensorServer, NimBLE-Arduino (patched 2.5.2), FanCommon, SmartMiFanAsync, DysonFanAsync, wifiMangerLite, GitFirmwareUpdate, NVSUtilityLibrary, DebugLog. The script compiles these workspace copies and stops if it picks up a copy from `~/Documents/Arduino/libraries/` instead.
+- These libraries as folders **next to** the Homewind folder (same parent directory): HomeWindWSAmoled, BluetoothBikeSensorServer, NimBLE-Arduino (patched 2.5.2), FanCommon, SmartMiFanAsync, DysonFanAsync, wifiMangerLite, GitFirmwareUpdate, NVSUtilityLibrary, DebugLog, homewind-ride-controler-lib (pinned to one commit in `tools/build.sh`, see `tools/README.md`). The script compiles these workspace copies and stops if it picks up a copy from `~/Documents/Arduino/libraries/` (or a link there) instead.
 - The other libraries (lvgl, ESP Async WebServer, Async TCP, ArduinoJson) in the Arduino libraries folder, plus `lv_conf.h` as described above.
 - No `build_opt.h` in the Homewind folder: the script passes its own (`build.opt.path`), so one in the sketch folder would be ignored; the script stops if it finds one.
 
@@ -204,6 +204,7 @@ workspace/
 ├── FanCommon/
 ├── GitFirmwareUpdate/
 ├── HomeWindWSAmoled/
+├── homewind-ride-controler-lib/
 ├── NVSUtilityLibrary/
 ├── SmartMiFanAsync/
 └── wifiMangerLite/
