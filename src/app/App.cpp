@@ -83,6 +83,10 @@
 #include "../core/DisplayManager.h"
 #endif
 
+#if HW_ENABLE_RIDE_CONTROL
+#include "../core/RideControl.h"
+#endif
+
 // ============================================================================
 // STATIC SUBSYSTEM INSTANCES (no heap allocation)
 // ============================================================================
@@ -839,6 +843,11 @@ void App::initNVS() {
     g_fanModeSettings = &s_fanModeSettings;
   }
 #endif
+#if HW_ENABLE_RIDE_CONTROL
+  if (nvsReady && !fanSetupBoot()) {
+    RideControl::begin();
+  }
+#endif
 #endif
 }
 
@@ -1377,6 +1386,10 @@ void App::loopSubsystems() {
     }
 #endif
   }
+#endif
+
+#if HW_ENABLE_RIDE_CONTROL
+  RideControl::loop();
 #endif
 
 #if HW_ENABLE_BLE

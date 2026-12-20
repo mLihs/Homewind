@@ -13,6 +13,9 @@
 #include "../core/SystemState.h"
 #include "../core/MaintenanceMode.h"
 #include "../core/FanSetupMode.h"
+#if HW_ENABLE_RIDE_CONTROL
+#include "../core/RideControl.h"
+#endif
 #include "../app/BuildInfo.h"
 #include <new>  // For placement-new
 #include <WiFi.h>
@@ -142,6 +145,10 @@ void WiFiServiceWML::begin(AsyncWebServer* server) {
         HW_DEBUG_PRINTF("[WiFiWML]   IP: %s\n", ipString());
         // wifiMangerLite already started mDNS once; only add identity TXT.
         addMdnsIdentityRecords();
+#if HW_ENABLE_RIDE_CONTROL
+        // mDNS was ended offline; the library may still count its service as added.
+        RideControl::noteMdnsBegun();
+#endif
         SystemState::setWiFiReady(true);
         SystemState::setStationOnline(true);
         break;
