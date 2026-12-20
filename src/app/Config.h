@@ -149,6 +149,12 @@
 #error "HW_ENABLE_TRAINER_MIRROR requires HW_ENABLE_BLE and HW_ENABLE_NVS"
 #endif
 
+// Test builds only (tools/build.sh --rc-cmd): POST /api/v1/action/ridecontrol/cmd and the
+// Ride Control counters in system/info.
+#ifndef HW_DEBUG_RIDE_CONTROL_CMD
+#define HW_DEBUG_RIDE_CONTROL_CMD 0
+#endif
+
 // Virtual Ride Control (HomewindRideControl library)
 #ifndef HW_ENABLE_RIDE_CONTROL
 #define HW_ENABLE_RIDE_CONTROL 1

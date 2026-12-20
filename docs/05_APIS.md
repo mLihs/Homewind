@@ -594,6 +594,12 @@ fan_setup_result=<saved|unchanged|failed|ended>   (once per boot after leaving t
 mode=fan_setup                 (in the fan setup mode, instead of fan_setup=1)
 board=<V1|V1.1>                (Touch only)
 te_pulses=<n>                  (Touch only)
+rc_drop_input=<n>              (test build --rc-cmd only, see Ride Control test entry)
+rc_drop_age=<n>
+rc_drop_burst=<n>
+rc_drop_queue=<n>
+rc_stack_free_min=<bytes>
+rc_max_loop_gap_ms=<ms>
 truncated=1                    (if response was truncated)
 ```
 
@@ -627,16 +633,38 @@ cadence=<rpm>,<valid>,<from_power_meter>
 speed=<0.1 km/h>,<valid>     # since 2.5: trainer wheel speed, e.g. 325,1 = 32.5 km/h
 trainer=<state>,<mirror>     # TrainerState 0..6, mirror 0|1
 apps=<central count>
+rc=off|nowifi|waiting|app|lost        # Virtual Ride Control (HW_ENABLE_RIDE_CONTROL)
+rc_proto=obc|zwift
+rc_input=touch|karoo
+rc_comp=0|1
+rc_app=<name>
 hr_name=...
 pwr_name=...
 csc_name=...
 trainer_name=...
 ```
+`rc*` (Virtual Ride Control; older firmware has none of these keys):
+- `rc`: "Shifting and steering": `off` (feature switch off), `nowifi` (no Wi-Fi), `waiting` (waiting for an app), `app` (an app is connected), `lost` (app lost).
+- `rc_proto`: protocol running now, `obc` (MyWhoosh) or `zwift`. A stored change applies after a reboot.
+- `rc_input`: selected input, `touch` or `karoo` (Basic: always `karoo`).
+- `rc_comp`: "Companion: connected" (`1`) / "not connected" (`0`).
+- `rc_app`: name of the connected app, empty unless `rc=app`. The name comes from the network: printable ASCII only (other bytes `?`, `=` and `,` become `_`), leading and trailing spaces dropped, at most 32 bytes. Last of the `rc*` keys, before the `*_name` block; the value runs to the end of the line.
+
 `*_sensor`: `1` connected, `0` disconnected, `-` not configured. Names are last (value to EOL). `effective` is the running mode (Hybrid without power/span becomes Smart). `limit`: plus lowers the range, minus raises it; `min`/`max` when a ±5 bpm step would cross 50/200.
 
 `speed` (since 2.5): the mirrored trainer's wheel revolutions from Cycling Power Measurement `0x2A63`, times a fixed 2096 mm (700x23c), like the Wahoo app. It depends on the gear and is not the Zwift speed (Zwift computes its own from power). `valid` is `1` once the trainer has sent wheel data on the current link and `0` again when the link drops (like the trainer's `power`); the value is `0` after 3 s without a new wheel event. `0,0` without a trainer mirror or wheel data. Older firmware has no `speed` line; clients ignore unknown keys and extra fields.
 
 ---
+
+#### Ride Control test entry (test build only)
+```
+POST /api/v1/action/ridecontrol/cmd?shift=up|down
+POST /api/v1/action/ridecontrol/cmd?turn=left|right
+POST /api/v1/action/ridecontrol/cmd?steer=left|right|none
+```
+Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1`); release builds have no such route. Exactly one parameter (query or form), header `X-Homewind: 1`. The command is posted as its own source, which the input filter never drops; `steer=left|right` is full strength and is held until `steer=none`. The same builds add the module's counters to `system/info` (`rc_drop_*`, `rc_stack_free_min`, `rc_max_loop_gap_ms`).
+
+**Response**: `200` `OK`; `400` `ERR:bad_input` (none or several parameters, or a bad value); `409` `ERR:ridecontrol_off` (feature switch off); `503` `ERR:queue_full` (queue full or module not started), `System not ready`, or maintenance.
 
 #### Fan step (HR range shift)
 ```

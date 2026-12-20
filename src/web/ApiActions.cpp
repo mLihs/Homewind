@@ -47,6 +47,9 @@ extern FanController* g_fanController;
 
 #include "../core/FanBlend.h"
 #include "../core/BikeMetrics.h"
+#if HW_ENABLE_RIDE_CONTROL
+#include "../core/RideControl.h"
+#endif
 #if HW_ENABLE_FAN_POWER_MODE
 #include "../core/FanControlFrame.h"
 #include "../core/FanHRAdapter.h"
@@ -307,6 +310,12 @@ void ApiActions::registerRoutes(void* serverPtr) {
   });
 #endif
   
+#if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
+  server->on("/api/v1/action/ridecontrol/cmd", HTTP_POST, [](AsyncWebServerRequest* req) {
+    maintenanceGateWrapper(req, handleRideControlCmd);
+  });
+#endif
+
   // Telemetry refresh (gated via wrapper)
   server->on("/api/v1/action/telemetry/refresh", HTTP_POST, [](AsyncWebServerRequest* req) {
     maintenanceGateWrapper(req, handleTelemetryRefresh);
@@ -1623,6 +1632,25 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
   }
 #endif
 
+#if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
+  if (!truncated
+#if HW_ENABLE_FAN_SETUP
+      && !FanSetupMode::active()
+#endif
+  ) {
+    RideControl::Status rc;
+    RideControl::status(rc);
+    if (!appendf(out, OUT_BUF_SIZE, used,
+                 "rc_drop_input=%lu\nrc_drop_age=%lu\nrc_drop_burst=%lu\nrc_drop_queue=%lu\n"
+                 "rc_stack_free_min=%lu\nrc_max_loop_gap_ms=%lu\n",
+                 static_cast<unsigned long>(rc.dropInput), static_cast<unsigned long>(rc.dropAge),
+                 static_cast<unsigned long>(rc.dropBurst), static_cast<unsigned long>(rc.dropQueueFull),
+                 static_cast<unsigned long>(rc.stackFreeMin), static_cast<unsigned long>(rc.maxLoopGapMs))) {
+      truncated = true;
+    }
+  }
+#endif
+
 #if HW_ENABLE_DISPLAY
   if (!truncated && g_displayManager && g_displayManager->boardRevision()) {
     if (!appendf(out, OUT_BUF_SIZE, used, "board=%s\nte_pulses=%lu\n",
@@ -1837,6 +1865,33 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
     truncated = true;
   }
 
+#if HW_ENABLE_RIDE_CONTROL
+  if (!truncated) {
+    RideControl::Status rc;
+    RideControl::status(rc);
+    static const char* const kRcState[] = {"off", "nowifi", "waiting", "app", "lost"};
+    const char* rcState = rc.enabled ? kRcState[static_cast<uint8_t>(rc.state)] : "off";
+    // The app name is network input: printable ASCII only, none of the format's separators
+    char rcApp[RideControl::kAppNameMax + 1];
+    size_t n = 0;
+    if (rc.enabled && rc.state == RideControl::StateKind::App) {
+      for (size_t i = 0; i < RideControl::kAppNameMax && rc.app[i]; i++) {
+        const unsigned char c = static_cast<unsigned char>(rc.app[i]);
+        if (c == ' ' && n == 0) continue;
+        rcApp[n++] = (c == '=' || c == ',') ? '_' : (c < 0x20 || c > 0x7E) ? '?' : static_cast<char>(c);
+      }
+      while (n > 0 && rcApp[n - 1] == ' ') n--;
+    }
+    rcApp[n] = '\0';
+    if (!appendf(out, OUT_BUF_SIZE, used, "rc=%s\nrc_proto=%s\nrc_input=%s\nrc_comp=%u\nrc_app=%s\n",
+                 rcState, rc.protocol == RideControl::Protocol::Zwift ? "zwift" : "obc",
+                 rc.input == RideControl::Input::Karoo ? "karoo" : "touch",
+                 rc.companion ? 1u : 0u, rcApp)) {
+      truncated = true;
+    }
+  }
+#endif
+
   if (!truncated) {
     if (!appendf(out, OUT_BUF_SIZE, used,
                  "hr_name=%s\npwr_name=%s\ncsc_name=%s\ntrainer_name=%s\n",
@@ -1852,6 +1907,52 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
   out[used] = '\0';
   sendResponse(request, 200, out);
 }
+
+#if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
+// Test builds only. Exactly one of shift=up|down, turn=left|right, steer=left|right|none.
+// 200 OK; 400 ERR:bad_input; 409 ERR:ridecontrol_off; 503 ERR:queue_full (queue full or
+// module not started). Posts as Source::Test, which no input filter drops.
+void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
+  if (!checkSystemReady()) {
+    sendError(request, 503, "System not ready");
+    return;
+  }
+  char shift[8], turn[8], steer[8];
+  const bool hasShift = WebHelpers::getParamToBuffer(request, "shift", shift, sizeof(shift));
+  const bool hasTurn = WebHelpers::getParamToBuffer(request, "turn", turn, sizeof(turn));
+  const bool hasSteer = WebHelpers::getParamToBuffer(request, "steer", steer, sizeof(steer));
+  if (static_cast<int>(hasShift) + hasTurn + hasSteer != 1) {
+    sendError(request, 400, "ERR:bad_input");
+    return;
+  }
+  RideControl::Command cmd;
+  if (hasShift) {
+    if (strcasecmp(shift, "up") == 0) cmd = RideControl::Command::ShiftUp;
+    else if (strcasecmp(shift, "down") == 0) cmd = RideControl::Command::ShiftDown;
+    else { sendError(request, 400, "ERR:bad_input"); return; }
+  } else if (hasTurn) {
+    if (strcasecmp(turn, "left") == 0) cmd = RideControl::Command::TurnLeft;
+    else if (strcasecmp(turn, "right") == 0) cmd = RideControl::Command::TurnRight;
+    else { sendError(request, 400, "ERR:bad_input"); return; }
+  } else {
+    if (strcasecmp(steer, "left") == 0) cmd = RideControl::Command::SteerLeft;
+    else if (strcasecmp(steer, "right") == 0) cmd = RideControl::Command::SteerRight;
+    else if (strcasecmp(steer, "none") == 0) cmd = RideControl::Command::SteerNone;
+    else { sendError(request, 400, "ERR:bad_input"); return; }
+  }
+  RideControl::Status st;
+  RideControl::status(st);
+  if (!st.enabled) {
+    sendError(request, 409, "ERR:ridecontrol_off");
+    return;
+  }
+  if (!RideControl::post(RideControl::Source::Test, cmd)) {
+    sendError(request, 503, "ERR:queue_full");
+    return;
+  }
+  sendSuccess(request);
+}
+#endif
 
 // Maintenance endpoints (design §7.4: one-way until reboot)
 

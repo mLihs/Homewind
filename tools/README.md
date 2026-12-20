@@ -44,6 +44,8 @@ Every successful build refreshes `build/<board>/manifest.json` for ESP Web Tools
 
 From 1.8.0, release builds enable fan modes Pure / Smart / Hybrid by default (`HW_ENABLE_FAN_POWER_MODE=1` in `Config.h`). From 2.0.0, release builds also enable the trainer mirror (`HW_ENABLE_TRAINER_MIRROR` + `BBS_COMPILE_TRAINER` in `build_opt.h`; Touch adds `BBS_TRAINER_PSRAM`). `--fan-power` / `--trainer` only add a build-id stamp and require `--no-deploy`. Concept: `docs/FAN_POWER_HR_CONCEPT.md`, `docs/TRAINER_PROXY_DESIGN.md`.
 
+`--rc-cmd` is a test stamp (`build` with `--no-deploy`, both variants): it writes `#define HW_DEBUG_RIDE_CONTROL_CMD 1`, appends `-rccmd` to the build id, and adds `POST /api/v1/action/ridecontrol/cmd` and the Ride Control counters in `system/info` (`docs/05_APIS.md`). Release builds contain neither.
+
 Outputs:
 
 - `build/esp32.esp32.waveshare_esp32_s3_touch_amoled_164/` and `build/esp32.esp32.XIAO_ESP32S3/` — bins, `flash_args`, `manifest.json` (what ESP Web Tools needs)
