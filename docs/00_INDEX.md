@@ -28,6 +28,7 @@ This documentation provides comprehensive information about the Homewind ESP32 W
 - **[UI_TO_BACKEND_FLOW.md](./UI_TO_BACKEND_FLOW.md)** – UI ↔ Backend data flow (sensors, heartrate, fan count, fan state)
 - **[TRAINER_PROXY_DESIGN.md](./TRAINER_PROXY_DESIGN.md)** – Smart-trainer GATT mirror
 - **[FAN_POWER_HR_CONCEPT.md](./FAN_POWER_HR_CONCEPT.md)** – Fan modes Pure / Smart / Hybrid
+- **[RIDE_CONTROL_COMPANION.md](./RIDE_CONTROL_COMPANION.md)** – Virtual Ride Control: Karoo-to-Homewind session call and UDP channel (specification)
 
 ### 👨‍💻 Development
 - **[07_DEVELOPMENT.md](./07_DEVELOPMENT.md)** – Build instructions, configuration, extending the library
