@@ -60,6 +60,11 @@
  *
  * APP_STATUS (0x10) - Delta (and on connect), HW_ENABLE_BLE only:
  *   [apps:uint8]   BLE centrals connected to Homewind (BikeSensor::centralCount()), mirror or relay
+ *
+ * RIDE_CONTROL (0x11) - Delta (and on connect), HW_ENABLE_RIDE_CONTROL only:
+ *   [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app:bytes]
+ *   state: 0 off (also when the switch is off), 1 nowifi, 2 waiting, 3 app, 4 lost
+ *   protocol: 0 obc, 1 zwift; input: 0 touch, 1 karoo; app: as the state key rc_app, max 32
  */
 
 #include "WebSocketTelemetry.h"
@@ -100,6 +105,10 @@ extern FanModeSettings* g_fanModeSettings;
 #include "../core/DisplayManager.h"
 #endif
 
+#if HW_ENABLE_RIDE_CONTROL
+#include "RideControlView.h"
+#endif
+
 #include <strings.h>  // strcasecmp
 
 #if HOMEWIND_ENABLE_WEBSOCKET
@@ -131,6 +140,11 @@ WebSocketTelemetry::WebSocketTelemetry()
 #endif
 #if HW_ENABLE_BLE
   , lastAppCount(0xFF)
+#endif
+#if HW_ENABLE_RIDE_CONTROL
+  , lastRcPayload{}
+  , lastRcLen(0)
+  , lastRcCheckMs(0)
 #endif
 {
 }
@@ -210,6 +224,20 @@ void WebSocketTelemetry::loopFlush() {
     markDirty(TelemetryFrameType::APP_STATUS);
   }
 #endif
+
+#if HW_ENABLE_RIDE_CONTROL
+  // No change callback in RideControl: poll its status and compare the frame payload.
+  if (now - lastRcCheckMs >= 250) {
+    lastRcCheckMs = now;
+    uint8_t payload[RC_PAYLOAD_MAX];
+    const size_t len = buildRideControl(payload, sizeof(payload));
+    if (len != lastRcLen || memcmp(payload, lastRcPayload, len) != 0) {
+      memcpy(lastRcPayload, payload, len);
+      lastRcLen = len;
+      markDirty(TelemetryFrameType::RIDE_CONTROL);
+    }
+  }
+#endif
   
   // OPTIMIZATION: Process staged connect - spread heavy snapshots over time
   // Delay between stages: 150ms to let TCP buffers settle
@@ -263,6 +291,9 @@ void WebSocketTelemetry::loopFlush() {
 #if HW_ENABLE_BLE
       emitFrameToClient(requested[i], TelemetryFrameType::APP_STATUS);
 #endif
+#if HW_ENABLE_RIDE_CONTROL
+      emitFrameToClient(requested[i], TelemetryFrameType::RIDE_CONTROL);
+#endif
     }
   }
 
@@ -307,15 +338,15 @@ void WebSocketTelemetry::loopFlush() {
     const uint32_t freeHeap = ESP.getFreeHeap();
     const uint32_t largestBlock = ESP.getMaxAllocHeap();
     const uint8_t clientCount = wsSocket->count();
-    const uint16_t dirtyNow = dirtyFlags.load();
-    const uint16_t builtMask = diagBuiltMask60s;
+    const uint32_t dirtyNow = dirtyFlags.load();
+    const uint32_t builtMask = diagBuiltMask60s;
     
-    HW_DEBUG_PRINTF("[TelDiag] 60s: dirty=0x%04X built=0x%04X clients=%u free=%u largest=%u\n",
-                   dirtyNow, builtMask, clientCount, freeHeap, largestBlock);
+    HW_DEBUG_PRINTF("[TelDiag] 60s: dirty=0x%05X built=0x%05X clients=%u free=%u largest=%u\n",
+                   static_cast<unsigned>(dirtyNow), static_cast<unsigned>(builtMask), clientCount, freeHeap, largestBlock);
     
 #if HW_TELEMETRY_DIAG_PRINT_FRAME_LIST
     if (builtMask != 0) {
-      static const char* kFrameNames[16] = {
+      static const char* kFrameNames[17] = {
         "SYSTEM_STATUS",
         "SENSORS_SNAPSHOT",
         "SENSOR_CONN_STATE",
@@ -332,11 +363,12 @@ void WebSocketTelemetry::loopFlush() {
         "FAN_CONTROL",
         "TRAINER_STATUS",
         "APP_STATUS",
+        "RIDE_CONTROL",
       };
       
       HW_DEBUG_PRINT("[TelDiag] built: ");
       bool first = true;
-      for (uint8_t i = 0; i < 16; i++) {
+      for (uint8_t i = 0; i < 17; i++) {
         if ((builtMask & (1U << i)) && kFrameNames[i]) {
           if (!first) HW_DEBUG_PRINT(",");
           HW_DEBUG_PRINT(kFrameNames[i]);
@@ -353,19 +385,19 @@ void WebSocketTelemetry::loopFlush() {
 #endif
   
   // Send all dirty frames
-  const uint16_t dirty = dirtyFlags.exchange(0);
+  const uint32_t dirty = dirtyFlags.exchange(0);
   if (dirty != 0) {
 #if HW_ENABLE_TELEMETRY_DIAG && HW_ENABLE_DEBUG_LOGS
-    const uint16_t dirtyBefore = dirty;
+    const uint32_t dirtyBefore = dirty;
     diagBuiltMaskLastFlush = 0;
     
     // Per-flush signal (only when we actually flush)
-    HW_DEBUG_PRINTF("[TelDiag] flush: dirty=0x%04X clients=%u free=%u largest=%u\n",
-                   dirtyBefore, wsSocket->count(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    HW_DEBUG_PRINTF("[TelDiag] flush: dirty=0x%05X clients=%u free=%u largest=%u\n",
+                   static_cast<unsigned>(dirtyBefore), wsSocket->count(), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 #endif
     // Iterate through frame types and send dirty ones
-    for (uint8_t i = 0; i < 16; i++) {
-      if (dirty & (1 << i)) {
+    for (uint8_t i = 0; i < 17; i++) {
+      if (dirty & (1U << i)) {
         TelemetryFrameType frameType = static_cast<TelemetryFrameType>(i + 1);
         emitFrame(frameType);
 #if HW_ENABLE_TELEMETRY_DIAG && HW_ENABLE_DEBUG_LOGS
@@ -390,9 +422,9 @@ void WebSocketTelemetry::markDirty(TelemetryFrameType frameType) {
   }
   
   uint8_t frameId = static_cast<uint8_t>(frameType);
-  static_assert(static_cast<uint8_t>(TelemetryFrameType::APP_STATUS) <= 16, "dirtyFlags is 16 bits");
-  if (frameId >= 1 && frameId <= static_cast<uint8_t>(TelemetryFrameType::APP_STATUS)) {
-    dirtyFlags.fetch_or(static_cast<uint16_t>(1U << (frameId - 1))); // Frame IDs are 1-16, bitfield uses 0-15
+  static_assert(static_cast<uint8_t>(TelemetryFrameType::RIDE_CONTROL) <= 32, "dirtyFlags is 32 bits");
+  if (frameId >= 1 && frameId <= static_cast<uint8_t>(TelemetryFrameType::RIDE_CONTROL)) {
+    dirtyFlags.fetch_or(static_cast<uint32_t>(1U << (frameId - 1))); // Frame IDs are 1-17, bitfield uses 0-16
   }
 }
 
@@ -498,6 +530,9 @@ void WebSocketTelemetry::onWebSocketEvent(AsyncWebSocket* server, AsyncWebSocket
 #endif
 #if HW_ENABLE_BLE
       g_telemetryInstance->markDirty(TelemetryFrameType::APP_STATUS);
+#endif
+#if HW_ENABLE_RIDE_CONTROL
+      g_telemetryInstance->markDirty(TelemetryFrameType::RIDE_CONTROL);
 #endif
 
       // IMPORTANT (heap stability): only push heavy snapshots on the FIRST client connect.
@@ -624,6 +659,11 @@ void WebSocketTelemetry::emitFrameToClient(uint32_t clientId, TelemetryFrameType
       payloadLen = buildAppStatus(frameBuffer + 1, MAX_FRAME_SIZE - 1);
       break;
 #endif
+#if HW_ENABLE_RIDE_CONTROL
+    case TelemetryFrameType::RIDE_CONTROL:
+      payloadLen = buildRideControl(frameBuffer + 1, MAX_FRAME_SIZE - 1);
+      break;
+#endif
     default:
       payloadLen = 0;
       break;
@@ -702,6 +742,11 @@ void WebSocketTelemetry::emitFrame(TelemetryFrameType frameType) {
 #if HW_ENABLE_BLE
     case TelemetryFrameType::APP_STATUS:
       payloadLen = buildAppStatus(frameBuffer + 1, MAX_FRAME_SIZE - 1);
+      break;
+#endif
+#if HW_ENABLE_RIDE_CONTROL
+    case TelemetryFrameType::RIDE_CONTROL:
+      payloadLen = buildRideControl(frameBuffer + 1, MAX_FRAME_SIZE - 1);
       break;
 #endif
     default:
@@ -1325,6 +1370,28 @@ size_t WebSocketTelemetry::buildAppStatus(uint8_t* buffer, size_t bufferSize) {
     return 0;
   }
   return writeUint8(buffer, 0, BikeSensor::centralCount());
+}
+#endif
+
+#if HW_ENABLE_RIDE_CONTROL
+size_t WebSocketTelemetry::buildRideControl(uint8_t* buffer, size_t bufferSize) {
+  // Format: [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app:bytes]
+  if (bufferSize < RC_PAYLOAD_MAX) {
+    return 0;
+  }
+  RideControl::Status rc;
+  RideControl::status(rc);
+  char app[RideControl::kAppNameMax + 1];
+  const size_t appLen = hw::rideControlViewApp(rc, app);
+  size_t offset = 0;
+  offset = writeUint8(buffer, offset, rc.enabled ? 1 : 0);
+  offset = writeUint8(buffer, offset, static_cast<uint8_t>(hw::rideControlViewState(rc)));
+  offset = writeUint8(buffer, offset, static_cast<uint8_t>(rc.protocol));
+  offset = writeUint8(buffer, offset, static_cast<uint8_t>(rc.input));
+  offset = writeUint8(buffer, offset, HW_ENABLE_DISPLAY ? 1 : 0);
+  offset = writeUint8(buffer, offset, rc.companion ? 1 : 0);
+  offset = writeUint8(buffer, offset, rc.restartPending ? 1 : 0);
+  return writeString(buffer, offset, app, appLen);
 }
 #endif
 

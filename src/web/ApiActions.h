@@ -81,8 +81,12 @@ private:
   static void handleTrainerStatus(AsyncWebServerRequest* request);
 #endif
   static void handleTelemetryRefresh(AsyncWebServerRequest* request);
-#if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
+#if HW_ENABLE_RIDE_CONTROL
+  static void handleRideControlSettings(AsyncWebServerRequest* request);
+  static void answerRideControlSetting(AsyncWebServerRequest* request, const char* name, const char* value);
+#if HW_DEBUG_RIDE_CONTROL_CMD
   static void handleRideControlCmd(AsyncWebServerRequest* request);
+#endif
 #endif
   static void sendResponse(AsyncWebServerRequest* request, int code, const char* message = nullptr);
   static void sendJSON(AsyncWebServerRequest* request, int code, const char* json);

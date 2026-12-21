@@ -49,6 +49,7 @@ extern FanController* g_fanController;
 #include "../core/BikeMetrics.h"
 #if HW_ENABLE_RIDE_CONTROL
 #include "../core/RideControl.h"
+#include "RideControlView.h"
 #endif
 #if HW_ENABLE_FAN_POWER_MODE
 #include "../core/FanControlFrame.h"
@@ -310,10 +311,15 @@ void ApiActions::registerRoutes(void* serverPtr) {
   });
 #endif
   
-#if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
+#if HW_ENABLE_RIDE_CONTROL
+  server->on("/api/v1/action/ridecontrol/settings", HTTP_POST, [](AsyncWebServerRequest* req) {
+    maintenanceGateWrapper(req, handleRideControlSettings);
+  });
+#if HW_DEBUG_RIDE_CONTROL_CMD
   server->on("/api/v1/action/ridecontrol/cmd", HTTP_POST, [](AsyncWebServerRequest* req) {
     maintenanceGateWrapper(req, handleRideControlCmd);
   });
+#endif
 #endif
 
   // Telemetry refresh (gated via wrapper)
@@ -1874,19 +1880,9 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
     RideControl::Status rc;
     RideControl::status(rc);
     static const char* const kRcState[] = {"off", "nowifi", "waiting", "app", "lost"};
-    const char* rcState = rc.enabled ? kRcState[static_cast<uint8_t>(rc.state)] : "off";
-    // The app name is network input: printable ASCII only, none of the format's separators
+    const char* rcState = kRcState[static_cast<uint8_t>(hw::rideControlViewState(rc))];
     char rcApp[RideControl::kAppNameMax + 1];
-    size_t n = 0;
-    if (rc.enabled && rc.state == RideControl::StateKind::App) {
-      for (size_t i = 0; i < RideControl::kAppNameMax && rc.app[i]; i++) {
-        const unsigned char c = static_cast<unsigned char>(rc.app[i]);
-        if (c == ' ' && n == 0) continue;
-        rcApp[n++] = (c == '=' || c == ',') ? '_' : (c < 0x20 || c > 0x7E) ? '?' : static_cast<char>(c);
-      }
-      while (n > 0 && rcApp[n - 1] == ' ') n--;
-    }
-    rcApp[n] = '\0';
+    hw::rideControlViewApp(rc, rcApp);
     if (!appendf(out, OUT_BUF_SIZE, used, "rc=%s\nrc_proto=%s\nrc_input=%s\nrc_comp=%u\nrc_app=%s\n",
                  rcState, rc.protocol == RideControl::Protocol::Zwift ? "zwift" : "obc",
                  rc.input == RideControl::Input::Karoo ? "karoo" : "touch",
@@ -1912,13 +1908,71 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
   sendResponse(request, 200, out);
 }
 
-#if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
+#if HW_ENABLE_RIDE_CONTROL
+// Applies one setting and answers: 200 OK; 400 ERR:bad_input (also an unknown name);
+// 409 ERR:input_fixed (Basic, input), ERR:maintenance_active or ERR:restart_pending;
+// 503 ERR:not_started. They work with the feature off; protocol and zwift_reset save and
+// restart by themselves.
+void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const char* name, const char* value) {
+  bool setterOk = true;
+  if (strcmp(name, "enable") == 0) {
+    if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
+    setterOk = RideControl::setEnabled(value[0] == '1');
+  } else if (strcmp(name, "input") == 0) {
+    if (strcasecmp(value, "touch") == 0) setterOk = RideControl::setInput(RideControl::Input::Touch);
+    else if (strcasecmp(value, "karoo") == 0) setterOk = RideControl::setInput(RideControl::Input::Karoo);
+    else { sendError(request, 400, "ERR:bad_input"); return; }
+  } else if (strcmp(name, "protocol") == 0) {
+    RideControl::Protocol protocol;
+    if (strcasecmp(value, "obc") == 0) protocol = RideControl::Protocol::Obc;
+    else if (strcasecmp(value, "zwift") == 0) protocol = RideControl::Protocol::Zwift;
+    else { sendError(request, 400, "ERR:bad_input"); return; }
+    // setProtocol() restarts even for the running protocol
+    RideControl::Status st;
+    RideControl::status(st);
+    setterOk = (st.protocol == protocol && !st.restartPending) || RideControl::setProtocol(protocol);
+  } else if (strcmp(name, "zwift_reset") == 0) {
+    if (strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
+    setterOk = RideControl::zwiftReset();
+  } else {
+    sendError(request, 400, "ERR:bad_input");
+    return;
+  }
+
+  if (setterOk) {
+    sendSuccess(request);
+#if !HW_ENABLE_DISPLAY
+  } else if (strcmp(name, "input") == 0) {
+    sendError(request, 409, "ERR:input_fixed");
+#endif
+  } else if (MaintenanceMode::admissionClosed()) {
+    sendError(request, 409, "ERR:maintenance_active");
+  } else if (MaintenanceMode::restartPending()) {
+    sendError(request, 409, "ERR:restart_pending");
+  } else {
+    sendError(request, 503, "ERR:not_started");
+  }
+}
+
+// Exactly one parameter in total: enable=0|1, input=touch|karoo, protocol=obc|zwift or
+// zwift_reset=1. A protocol equal to the running one answers OK without a restart.
+void ApiActions::handleRideControlSettings(AsyncWebServerRequest* request) {
+  if (!checkSystemReady()) {
+    sendError(request, 503, "System not ready");
+    return;
+  }
+  if (request->params() != 1) {
+    sendError(request, 400, "ERR:bad_input");
+    return;
+  }
+  const AsyncWebParameter* param = request->getParam(0);
+  answerRideControlSetting(request, param->name().c_str(), param->value().c_str());
+}
+
+#if HW_DEBUG_RIDE_CONTROL_CMD
 // Test builds only. Exactly one parameter in total: shift=up|down, turn=left|right,
-// steer=left|right|none (need the feature on) or enable=0|1, input=touch|karoo,
-// protocol=obc|zwift, zwift_reset=1 (work with the feature off; protocol and zwift_reset save
-// and restart by themselves). 200 OK; 400 ERR:bad_input; 409 ERR:ridecontrol_off,
-// ERR:input_fixed (Basic), ERR:maintenance_active or ERR:restart_pending; 503 ERR:queue_full or
-// ERR:not_started.
+// steer=left|right|none (need the feature on; 409 ERR:ridecontrol_off, 503 ERR:queue_full) or
+// one of the settings of handleRideControlSettings().
 // Commands post as Source::Test, which no input filter drops.
 void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
@@ -1934,8 +1988,6 @@ void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
   const char* value = param->value().c_str();
 
   RideControl::Command cmd = RideControl::Command::SteerNone;
-  bool isCommand = true;
-  bool setterOk = true;
   if (strcmp(name, "shift") == 0) {
     if (strcasecmp(value, "up") == 0) cmd = RideControl::Command::ShiftUp;
     else if (strcasecmp(value, "down") == 0) cmd = RideControl::Command::ShiftDown;
@@ -1950,43 +2002,10 @@ void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
     else if (strcasecmp(value, "none") == 0) cmd = RideControl::Command::SteerNone;
     else { sendError(request, 400, "ERR:bad_input"); return; }
   } else {
-    isCommand = false;
-    if (strcmp(name, "enable") == 0) {
-      if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
-      setterOk = RideControl::setEnabled(value[0] == '1');
-    } else if (strcmp(name, "input") == 0) {
-      if (strcasecmp(value, "touch") == 0) setterOk = RideControl::setInput(RideControl::Input::Touch);
-      else if (strcasecmp(value, "karoo") == 0) setterOk = RideControl::setInput(RideControl::Input::Karoo);
-      else { sendError(request, 400, "ERR:bad_input"); return; }
-    } else if (strcmp(name, "protocol") == 0) {
-      if (strcasecmp(value, "obc") == 0) setterOk = RideControl::setProtocol(RideControl::Protocol::Obc);
-      else if (strcasecmp(value, "zwift") == 0) setterOk = RideControl::setProtocol(RideControl::Protocol::Zwift);
-      else { sendError(request, 400, "ERR:bad_input"); return; }
-    } else if (strcmp(name, "zwift_reset") == 0) {
-      if (strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
-      setterOk = RideControl::zwiftReset();
-    } else {
-      sendError(request, 400, "ERR:bad_input");
-      return;
-    }
-  }
-
-  if (!isCommand) {
-    if (setterOk) {
-      sendSuccess(request);
-#if !HW_ENABLE_DISPLAY
-    } else if (strcmp(name, "input") == 0) {
-      sendError(request, 409, "ERR:input_fixed");
-#endif
-    } else if (MaintenanceMode::admissionClosed()) {
-      sendError(request, 409, "ERR:maintenance_active");
-    } else if (MaintenanceMode::restartPending()) {
-      sendError(request, 409, "ERR:restart_pending");
-    } else {
-      sendError(request, 503, "ERR:not_started");
-    }
+    answerRideControlSetting(request, name, value);
     return;
   }
+
   RideControl::Status st;
   RideControl::status(st);
   if (!st.enabled) {
@@ -1999,6 +2018,7 @@ void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
   }
   sendSuccess(request);
 }
+#endif
 #endif
 
 // Maintenance endpoints (design §7.4: one-way until reboot)

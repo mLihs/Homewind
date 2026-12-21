@@ -660,6 +660,29 @@ trainer_name=...
 
 ---
 
+#### Ride Control settings
+```
+POST /api/v1/action/ridecontrol/settings?enable=0|1
+POST /api/v1/action/ridecontrol/settings?input=touch|karoo
+POST /api/v1/action/ridecontrol/settings?protocol=obc|zwift
+POST /api/v1/action/ridecontrol/settings?zwift_reset=1
+```
+In release builds (`HW_ENABLE_RIDE_CONTROL`), header `X-Homewind: 1` required. Exactly one parameter in total (query or form); a second parameter, an unknown name or a repeated name is `400`. Not allowed during maintenance (`503`, like every non-whitelisted action).
+
+- `enable` and `input` apply at once and are saved. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
+- `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. A `protocol` equal to the running one answers `200` without a restart.
+- They work with the feature off. The refusals `409` `ERR:restart_pending` and `ERR:maintenance_active` follow the rules given for the test entry below. State: the `rc*` keys of `GET /api/v1/state` and the `RIDE_CONTROL` WebSocket frame.
+
+| Answer | Meaning |
+|--------|---------|
+| `200` `OK` | done |
+| `400` `ERR:bad_input` | no or several parameters, unknown or repeated name, bad value |
+| `409` `ERR:input_fixed` | `input` on the Basic |
+| `409` `ERR:maintenance_active` | maintenance admission is closed |
+| `409` `ERR:restart_pending` | a restart has been requested |
+| `503` `ERR:not_started` | the module is not started |
+| `503` `System not ready` | system not ready |
+
 #### Ride Control test entry (test build only)
 ```
 POST /api/v1/action/ridecontrol/cmd?shift=up|down
@@ -673,7 +696,7 @@ POST /api/v1/action/ridecontrol/cmd?zwift_reset=1
 Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1`); release builds have no such route. Exactly one parameter in total (query or form), header `X-Homewind: 1`; a second parameter, an unknown name or a repeated name is `400`.
 
 - `shift`, `turn`, `steer`: a command, posted as its own source, which the input filter never drops. `steer=left|right` is full strength and is held until `steer=none`. They need the feature switch on.
-- `enable`, `input`, `protocol`, `zwift_reset`: the module's settings, so a device test needs no UI. They work with the feature off. `enable` and `input` apply at once and are saved. `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
+- `enable`, `input`, `protocol`, `zwift_reset`: the same settings, with the same answers, as `ridecontrol/settings` above (which release builds have too).
 
 Settings answer `409` `ERR:restart_pending` only once a restart is actually requested through the maintenance module: Ride Control's own, after `protocol` or `zwift_reset` is saved, or another one such as `system/restart` or the restart after the AP phase. `rc_restart=1` alone does not refuse settings. Only Ride Control's own restart waits until every change accepted before is saved; any other restart (e.g. `system/restart`, the restart after the AP phase, the Wi-Fi manager) can lose a change not yet saved, as can any restart while a failed write waits for its retry (5 s).
 
@@ -899,6 +922,7 @@ Sent only when state changes (marked dirty).
 | `FAN_CONTROL` | `0x0E` | Fan mode and target (`HW_ENABLE_FAN_POWER_MODE`, on in release builds) | `[mode][effective][reason][target_on][target_pct][dominant][power_state][ftp_w:uint16][cooldown:int8]` |
 | `TRAINER_STATUS` | `0x0F` | Trainer mirror status (trainer firmware only) | `[state:uint8][flags:uint8][setup:uint8][name_len:uint8][name:bytes]` |
 | `APP_STATUS` | `0x10` | Apps (BLE centrals) connected to Homewind, relay or mirror (BLE firmware) | `[apps:uint8]` |
+| `RIDE_CONTROL` | `0x11` | Virtual Ride Control status | `[enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len:uint8][app:bytes]` |
 
 ---
 
@@ -1103,6 +1127,26 @@ The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and labe
 [flags:uint8]             // bit0 app connected, bit1 mirror (this boot), bit2 enabled (next boot), bit3 set up
 [setup:uint8]             // TrainerCheck 0..8, 0xFE running, 0xFD busy, 0xFC device rule, 0xFF idle
 [name_len:uint8][name:bytes]
+```
+
+**Sent**: On change, once per client after connect and on `telemetry/refresh`. Details: `src/web/WEBSOCKET_PROTOCOL.md`.
+
+---
+
+#### RIDE_CONTROL (0x11)
+
+**Status**: Only with `HW_ENABLE_RIDE_CONTROL=1`. Built from `RideControl::status()`, polled every 250 ms.
+
+**Payload** (8 + app_len bytes, app_len ≤ 32):
+```
+[enabled:uint8]           // feature switch 0|1
+[state:uint8]             // 0 off (also when the switch is off), 1 nowifi, 2 waiting, 3 app, 4 lost
+[protocol:uint8]          // running protocol: 0 obc, 1 zwift
+[input:uint8]             // 0 touch, 1 karoo (Basic: always 1)
+[input_selectable:uint8]  // 1 Touch, 0 Basic
+[companion:uint8]         // Karoo companion live 0|1
+[restart_pending:uint8]   // protocol change or Zwift reset waits for its restart 0|1
+[app_len:uint8][app:bytes]  // as state key rc_app, empty unless state = 3
 ```
 
 **Sent**: On change, once per client after connect and on `telemetry/refresh`. Details: `src/web/WEBSOCKET_PROTOCOL.md`.

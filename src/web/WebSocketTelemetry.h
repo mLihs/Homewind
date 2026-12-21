@@ -50,6 +50,7 @@
  * - FAN_CONTROL (0x0E): Fan mode and acknowledged fan target (HW_ENABLE_FAN_POWER_MODE only)
  * - TRAINER_STATUS (0x0F): Trainer mirror status (HW_ENABLE_TRAINER_MIRROR only)
  * - APP_STATUS (0x10): Number of apps (BLE centrals) connected to Homewind (HW_ENABLE_BLE only)
+ * - RIDE_CONTROL (0x11): Virtual Ride Control settings and state (HW_ENABLE_RIDE_CONTROL only)
  *
  * 0x0C is the WebUI control frame CLIENT_ID (not a telemetry frame).
  */
@@ -68,7 +69,8 @@ enum class TelemetryFrameType : uint8_t {
   BIKE_METRICS = 0x0D,            // Delta: Power and cadence (hw::BikeMetrics)
   FAN_CONTROL = 0x0E,             // Delta: Fan mode and target (hw::FanControlStatus)
   TRAINER_STATUS = 0x0F,          // Delta: Trainer mirror status (BLERelayManager::TrainerStatus)
-  APP_STATUS = 0x10,              // Delta: Connected apps (BikeSensor::centralCount()); last dirtyFlags bit
+  APP_STATUS = 0x10,              // Delta: Connected apps (BikeSensor::centralCount())
+  RIDE_CONTROL = 0x11,            // Delta: Ride Control status (RideControl::status()); last dirtyFlags bit
 };
 
 /**
@@ -139,13 +141,13 @@ private:
   AsyncWebSocket* wsSocket;
   
   // Dirty flags: bitfield of frame types that need to be sent (any task sets, loopFlush drains)
-  std::atomic<uint16_t> dirtyFlags;
+  std::atomic<uint32_t> dirtyFlags;
 
 #if HW_ENABLE_TELEMETRY_DIAG && HW_ENABLE_DEBUG_LOGS
   // Telemetry diagnostics (compile-time only)
   uint32_t diagLastSummaryMs;
-  uint16_t diagBuiltMask60s;
-  uint16_t diagBuiltMaskLastFlush;
+  uint32_t diagBuiltMask60s;
+  uint32_t diagBuiltMaskLastFlush;
 #endif
   
   // Last sent snapshot timestamp (for periodic refresh)
@@ -280,6 +282,17 @@ private:
    */
   size_t buildAppStatus(uint8_t* buffer, size_t bufferSize);
   uint8_t lastAppCount;  // centralCount() at the last loopFlush(); loop task only
+#endif
+
+#if HW_ENABLE_RIDE_CONTROL
+  static const size_t RC_PAYLOAD_MAX = 8 + 32;  // 8 fixed bytes + RideControl::kAppNameMax
+  /**
+   * Build RIDE_CONTROL frame (delta)
+   */
+  size_t buildRideControl(uint8_t* buffer, size_t bufferSize);
+  uint8_t lastRcPayload[RC_PAYLOAD_MAX];  // as last sent; loop task only
+  size_t lastRcLen;
+  unsigned long lastRcCheckMs;
 #endif
   
   /**

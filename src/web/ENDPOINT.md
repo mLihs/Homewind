@@ -67,6 +67,11 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 
 409 answers (text): `Besides the heart-rate strap, at most two devices`, `This device is the trainer`, `Discovery or trainer setup running`, `No trainer set up`, `Discovery result no longer valid`. Details: `docs/05_APIS.md`.
 
+### Ride Control Actions (`HW_ENABLE_RIDE_CONTROL`)
+| Method | Route | Description |
+|--------|-------|-------------|
+| POST | `/api/v1/action/ridecontrol/settings` | Exactly one of `enable=0\|1`, `input=touch\|karoo`, `protocol=obc\|zwift`, `zwift_reset=1`; `protocol` and `zwift_reset` restart the device (a protocol equal to the running one does not); not available during maintenance. Details: `docs/05_APIS.md` |
+
 ### Fan Actions
 
 | Method | Route | Description |
@@ -163,6 +168,7 @@ Settings API for persistent configuration.
 | 0x0E | `FAN_CONTROL` | Fan mode and acknowledged fan target (Delta; `HW_ENABLE_FAN_POWER_MODE`, on in release builds) |
 | 0x0F | `TRAINER_STATUS` | Trainer mirror state, flags, setup result, name (Delta; `HW_ENABLE_TRAINER_MIRROR` only) |
 | 0x10 | `APP_STATUS` | Number of apps (BLE centrals) connected to Homewind (Delta; `HW_ENABLE_BLE`) |
+| 0x11 | `RIDE_CONTROL` | Ride Control switch, state, protocol, input, companion, restart pending, app name (Delta; `HW_ENABLE_RIDE_CONTROL`) |
 
 **Behavior**:
 - **Snapshot Frames**: Full state (on connect + periodically every 30s)

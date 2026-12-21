@@ -208,6 +208,27 @@ Total: 1 byte
 
 Polled in every `loopFlush()` (main loop task) while a WebSocket client is connected; sent when the number changes, on WebSocket client connect and with the unicast snapshots of `telemetry/refresh?client_id=`. Not sent before the BLE relay is ready. The WebUI skips its automatic restart after a trainer change while `apps > 0`; without this frame (older firmware) it falls back to bit 0 of `TRAINER_STATUS`.
 
+#### RIDE_CONTROL (0x11) - Virtual Ride Control
+
+Only with `HW_ENABLE_RIDE_CONTROL=1` (on in release builds).
+
+**Payload:**
+```
+[enabled:uint8][state:uint8][protocol:uint8][input:uint8][input_selectable:uint8][companion:uint8][restart_pending:uint8][app_len:uint8][app:bytes]
+```
+Total: 8 + app_len bytes (app_len ≤ 32, so at most 40)
+
+- `enabled`: feature switch, 0 off, 1 on
+- `state`: 0 off (also whenever the switch is off), 1 nowifi, 2 waiting, 3 app, 4 lost (the `rc` state key)
+- `protocol`: running protocol, 0 obc, 1 zwift (a stored change applies after a reboot)
+- `input`: 0 touch, 1 karoo (Basic: always 1)
+- `input_selectable`: 1 on the Touch, 0 on the Basic (the input cannot be changed)
+- `companion`: 1 Karoo companion connected
+- `restart_pending`: 1 while a protocol change or Zwift reset waits for its restart
+- `app`: name of the connected app, empty unless `state` is 3; sanitised as the `rc_app` state key (printable ASCII, `=` and `,` become `_`, spaces trimmed)
+
+`RideControl` has no change callback: `loopFlush()` polls `RideControl::status()` every 250 ms while a WebSocket client is connected and sends the frame when the payload differs from the last one built. Also sent on WebSocket client connect and with the unicast snapshots of `telemetry/refresh?client_id=`. Firmware without the feature never sends it.
+
 #### DISCOVERY_STATUS (0x04) - Discovery State Change
 
 **Payload:**
