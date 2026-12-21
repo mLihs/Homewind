@@ -45,6 +45,9 @@ constexpr uint32_t kReportBoots = 2;   // AP-mode boot after the reset + the boo
 constexpr uint32_t kReportMagic = 0x48574652;   // "HWFR"
 constexpr uint32_t kRebootGraceMs = 250;
 constexpr uint32_t kRebootRideStopMaxMs = 1000;
+// WiFiServiceWML clears the credentials within 5 s (Ride Control mDNS withdrawal) and then
+// restarts through WML 500 ms later.
+constexpr uint32_t kRebootWifiResetMaxMs = 6000;
 
 RTC_NOINIT_ATTR FactoryResetReport s_rtcReport;
 FactoryResetReport s_bootReport = {0, 0, 0, 0};
@@ -58,6 +61,8 @@ std::atomic<bool> s_restartRequested{false};
 std::atomic<bool> s_wifiResetRequested{false};
 uint32_t s_restartAtMs = 0;
 bool s_restartArmed = false;
+bool s_wifiResetRunning = false;
+uint32_t s_wifiResetAtMs = 0;
 bool s_factoryResetDone = false;
 bool s_fanResetDone = false;
 std::atomic<uint8_t> s_fanResetType{0};
@@ -308,7 +313,8 @@ bool restartPending() {
 }
 
 bool requestWifiReset() {
-  if (s_lc.admissionClosed()) return false;
+  // A restart requested earlier may reboot before loop() has run the reset.
+  if (s_restartRequested || !s_lc.claimRestart()) return false;
   s_wifiResetRequested = true;
   return true;
 }
@@ -376,10 +382,9 @@ void loop() {
 #endif
 
   if (s_wifiResetRequested.exchange(false)) {
-    // Checked again here: admission may have closed after the HTTP reply.
-    if (!s_lc.admissionClosed() && s_wifiResetHook) {
-      s_wifiResetHook();
-    }
+    s_wifiResetRunning = true;
+    s_wifiResetAtMs = now;
+    if (s_wifiResetHook) s_wifiResetHook();
   }
 
   if (s_restartRequested && !s_restartArmed) {
@@ -387,7 +392,8 @@ void loop() {
     s_restartAtMs = now;
   }
   if (s_restartArmed && now - s_restartAtMs >= kRebootGraceMs &&
-      (rideStopped() || now - s_restartAtMs >= kRebootRideStopMaxMs)) {
+      (rideStopped() || now - s_restartAtMs >= kRebootRideStopMaxMs) &&
+      (!s_wifiResetRunning || now - s_wifiResetAtMs >= kRebootWifiResetMaxMs)) {
     HW_DEBUG_PRINTLN("[MaintenanceMode] Restarting");
     ESP.restart();
   }

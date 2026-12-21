@@ -329,16 +329,17 @@ namespace MaintenanceMode {
   bool admissionClosed();        // BLE/fan queues and deferred inits reject
   const char* reasonString();    // "ota", "factory_reset", "manual", "none"
   bool restartRequired();
-  void requestRestart();         // reboot from loop() after 250 ms
+  void requestRestart();         // reboot from loop() after 250 ms (waits for a WiFi reset, ≤ 6 s)
   bool requestRestartIfIdle();   // Ride Control: false once admitted, then admission → 409
-  bool requestWifiReset();       // false unless the lifecycle is IDLE
+  bool requestWifiReset();       // false unless IDLE and no restart requested; claims the restart
   void loop();                   // loop task, before BLE and fan loops
 }
 ```
 
 **Behavior**:
 - Lifecycle `IDLE → REQUESTED → STOPPING_DISCOVERY → STOPPING_SCANS → REMOVING → ACKED`, or `FAILED`; terminal until reboot. State logic lives in the Arduino-free `MaintenanceLifecycle.h` (host test `tests/maintenance_lifecycle_test.cpp`).
-- Same reason while active → success, no-op; different reason, or a Ride Control restart already requested → 409.
+- Same reason while active → success, no-op; different reason, or a Ride Control restart or WiFi reset already accepted → 409.
+- WiFi reset: the hook runs from `loop()`; WML clears the credentials once Ride Control has withdrawn its mDNS services and restarts. A restart requested meanwhile waits for it (at most 6 s).
 - `loop()` stops fans and the HR adapter, quiesces `BikeSensor`, waits for discovery and scans to end, removes the sensors, then ACKs. Deadlines: discovery 6 s, scans `BBS_CONNECT_TIMEOUT_MS + 3 s`, total 15 s; a miss → FAILED + `restart_required`.
 - Factory reset: after ACK, erase `homewind` and `hwwifi`, record `{attempted, failedMask}` in RTC memory and reboot.
 - Blocks all non-whitelisted API endpoints with `503 Service Unavailable`.

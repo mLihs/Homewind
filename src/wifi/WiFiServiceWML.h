@@ -87,8 +87,9 @@ public:
    * WiFi reset via WML factoryReset(callback, restart).
    * Clears credentials (NVS) and schedules restart; WML handles reboot.
    * Used by WiFi reset API. Caller must not restart the device.
-   * loop() runs it once Ride Control has withdrawn its mDNS services (at most 5 s), and drops
-   * it if maintenance has been admitted meanwhile.
+   * loop() runs it once Ride Control has withdrawn its mDNS services (at most 5 s).
+   * MaintenanceMode::requestWifiReset() has closed maintenance admission, and MaintenanceMode
+   * holds other restarts for it (at most 6 s).
    * @return true if reset was initiated
    */
   bool wifiReset();

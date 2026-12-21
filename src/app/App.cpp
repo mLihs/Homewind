@@ -298,7 +298,7 @@ static void pollWifiResetButton() {
   showWifiResetHold(held);
   if (held < kWifiResetHoldMs) return;
   if (!MaintenanceMode::requestWifiReset()) {
-    // Update or reset running: ignored until the key is released and held again
+    // Update, reset or restart running: ignored until the key is released and held again
     showWifiResetHold(0);
     s_released = false;
     s_downMs = 0;

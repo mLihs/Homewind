@@ -284,6 +284,8 @@ static void testRestartClaim() {
   CHECK(lc->requestDownload(fw, 1) == MaintAdmit::CONFLICT);
   CHECK(fw.load() == static_cast<uint8_t>(FwPhase::IDLE));
   CHECK(lc->state() == MaintState::IDLE && !lc->admissionClosed());
+  CHECK(lc->claimRestart());   // a Wi-Fi reset claim and a Ride Control restart may both claim
+  CHECK(lc->request(MaintReason::MANUAL, 2) == MaintAdmit::CONFLICT);
 
   MaintenanceLifecycle* admitted = fresh();
   CHECK(admitted->request(MaintReason::OTA, 0) == MaintAdmit::ACCEPTED);

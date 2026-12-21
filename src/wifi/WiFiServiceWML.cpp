@@ -278,15 +278,10 @@ void WiFiServiceWML::loop() {
 #endif
   if (s_wifiResetPending) {
     s_wifiResetPending = false;
-    // Checked again: maintenance may have been admitted since MaintenanceMode::loop() called the hook.
-    if (MaintenanceMode::admissionClosed()) {
-      HW_DEBUG_PRINTLN("[WiFiWML] WiFi reset dropped (maintenance)");
-    } else {
-      HW_DEBUG_PRINTLN("[WiFiWML] WiFi reset (API) via factoryReset(callback, true)");
-      wifiManager->factoryReset([this]() {
-        storage->clear();
-      }, true);  // restart = true; WML schedules ESP restart
-    }
+    HW_DEBUG_PRINTLN("[WiFiWML] WiFi reset (API) via factoryReset(callback, true)");
+    wifiManager->factoryReset([this]() {
+      storage->clear();
+    }, true);  // restart = true; WML schedules ESP restart
   }
   
   // Process wifiManager tasks

@@ -79,7 +79,8 @@ namespace MaintenanceMode {
   void setRestartRequired();
 
   /** Reboot from loop() after a 250 ms grace (HTTP handler replies first), once Ride Control
-   *  has stopped (at most 1 s). */
+   *  has stopped (at most 1 s). After an accepted Wi-Fi reset it waits for that reset, which
+   *  restarts through WML (at most 6 s). */
   void requestRestart();
   /** As requestRestart(), atomic with admission: false (nothing requested) once maintenance is
    *  admitted; after true every admission answers CONFLICT (409 maintenance_active). */
@@ -87,7 +88,9 @@ namespace MaintenanceMode {
   /** Any task: requestRestart() or requestRestartIfIdle() was called. */
   bool restartPending();
 
-  /** WiFi reset from loop(); false (409) unless the lifecycle is IDLE. */
+  /** WiFi reset from loop(); false (409) unless the lifecycle is IDLE and no restart is requested.
+   *  Claims the restart as requestRestartIfIdle() does: after true every admission answers
+   *  CONFLICT (409 maintenance_active). */
   bool requestWifiReset();
 
   /** App wiring (captureless functions; nullptr = not available). */

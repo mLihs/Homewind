@@ -741,7 +741,7 @@ Reboot the device. No parameters. Settings are preserved. Also allowed during ma
 
 **Response**: `202` `{"ok":true,"job":"restart"}`
 
-**Note**: The main loop restarts the device about 250 ms after the response.
+**Note**: The main loop restarts the device about 250 ms after the response; after an accepted WiFi reset it waits for that reset (at most 6 s).
 
 ---
 
@@ -751,18 +751,18 @@ POST /api/v1/action/system/wifi_reset
 ```
 Clear WiFi credentials (NVS) and reboot. Other settings (sensors, fans, etc.) are preserved. Available only when using the WML WiFi backend (Production mode).
 
-**Implementation**: The handler queues the reset; the main loop calls `WiFiManagerLite::factoryReset(clearCallback, true)`, which clears the credentials and schedules the restart. The reset ends mDNS, so with Virtual Ride Control (`HW_ENABLE_RIDE_CONTROL`) the loop first tells Ride Control that mDNS goes down and calls it only once Ride Control has withdrawn its mDNS services (normally within one 5 ms pass; after 5 s it logs an error and resets anyway). Maintenance admitted in the meantime drops the reset. The setup page's `/wml/reset` and `/wml/factoryreset` do not wait (see `08_OPEN_TOPICS.md`).
+**Implementation**: The handler queues the reset; the main loop calls `WiFiManagerLite::factoryReset(clearCallback, true)`, which clears the credentials and schedules the restart. The reset ends mDNS, so with Virtual Ride Control (`HW_ENABLE_RIDE_CONTROL`) the loop first tells Ride Control that mDNS goes down and calls it only once Ride Control has withdrawn its mDNS services (normally within one 5 ms pass; after 5 s it logs an error and resets anyway). An accepted reset claims the restart (as a Ride Control restart does): from then on every maintenance admission answers `409 maintenance_active`, and a restart requested meanwhile (`system/restart`, Ride Control) waits until the reset has run, at most 6 s. The setup page's `/wml/reset` and `/wml/factoryreset` do not wait (see `08_OPEN_TOPICS.md`).
 
 **Response**: `202` `{"ok":true,"job":"wifi_reset","rebooting":true}`
 
 **Status Codes**:
 - `202 Accepted`: Reset queued
-- `409 Conflict`: Maintenance active
+- `409 Conflict`: Maintenance active, or a restart already requested (`maintenance_active`)
 - `503 Service Unavailable`: System not ready, or WiFi reset not available (e.g. fixed WiFi backend)
 
 **Note**: Device restarts shortly after. On boot, WiFi setup portal (AP) is shown until new credentials are configured.
 
-**BOOT key:** holding GPIO0 for 10 s while Homewind runs queues the same reset (`App.cpp`, `pollWifiResetButton()`). A press counts only after the key was released once since boot; while maintenance is active it is ignored. Feedback: Touch dims the UI by 80 % after 1 s and grows a pink area from the bottom, 10 % per second (`DisplayManager::setResetProgress()`, LVGL top layer), kept full until the restart; Basic blinks the XIAO user LED (GPIO21) faster and faster, 400 ms down to 40 ms, and keeps it lit at 10 s.
+**BOOT key:** holding GPIO0 for 10 s while Homewind runs queues the same reset (`App.cpp`, `pollWifiResetButton()`). A press counts only after the key was released once since boot; while maintenance is active or a restart is requested it is ignored. Feedback: Touch dims the UI by 80 % after 1 s and grows a pink area from the bottom, 10 % per second (`DisplayManager::setResetProgress()`, LVGL top layer), kept full until the restart; Basic blinks the XIAO user LED (GPIO21) faster and faster, 400 ms down to 40 ms, and keeps it lit at 10 s.
 
 ---
 
