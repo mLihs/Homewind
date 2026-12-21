@@ -464,8 +464,16 @@
   }
 
   .rc-seg button:disabled {
-    opacity: 0.65;
     cursor: not-allowed;
+  }
+
+  /* Dimmed only while a restart is pending, not during the short wait after a setting */
+  .rc-card.is-locked .rc-seg button:disabled {
+    opacity: 0.65;
+  }
+
+  .rc-card:not(.is-locked) .switch:has(input:disabled) {
+    opacity: 1;
   }
 
   .rc-card {

@@ -415,6 +415,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     if (!section || !rc) return;
     section.hidden = false;
     const locked = rcBusy || rc.restartPending;
+    // Dimmed only for a restart; the short wait for the next frame must not make the card flicker
+    section.querySelector(".rc-card").classList.toggle("is-locked", rc.restartPending);
 
     const setSwitch = (id, on) => {
       const input = $(id);
@@ -485,17 +487,24 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     rcErrorTimer = setTimeout(() => { hint.hidden = true; }, 5000);
   }
 
-  // The UI follows the next RIDE_CONTROL frame; a restart (protocol, Zwift reset) is done by the firmware
-  async function setRideControl(params, restarts) {
+  // The UI follows the next RIDE_CONTROL frame; a restart (protocol, Zwift reset) is done by the firmware.
+  // shown: fields of state.rideControl to show at once (a selector has no tap of its own to keep)
+  async function setRideControl(params, restarts, shown) {
     if (rcBusy) return;
     rcBusy = true;
     rcRequest = true;
     $("rc-error").hidden = true;
+    const before = {};
+    if (shown && state.rideControl) {
+      Object.keys(shown).forEach((key) => { before[key] = state.rideControl[key]; });
+      Object.assign(state.rideControl, shown);
+    }
     renderRideControl();
     const res = await window.ApiV1.rideControlSettings(params);
     rcRequest = false;
     if (!res.ok) {
       rcBusy = false;
+      if (state.rideControl) Object.assign(state.rideControl, before);
       showRideControlError(res);
     } else if (restarts) {
       window.AppModal.open({
@@ -573,13 +582,13 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       }
       const input = evt.target.closest("[data-rc-input]");
       if (input && rc) {
-        if (input.dataset.rcInput !== (rc.input === 0 ? "touch" : "karoo")) setRideControl({ input: input.dataset.rcInput }, false);
+        if (input.dataset.rcInput !== (rc.input === 0 ? "touch" : "karoo")) setRideControl({ input: input.dataset.rcInput }, false, { input: input.dataset.rcInput === "touch" ? 0 : 1 });
         return;
       }
       const deadZone = evt.target.closest("[data-rc-deadzone]");
       if (deadZone && rc) {
         const deci = Number(deadZone.dataset.rcDeadzone);
-        if (deci !== rc.deadZone) setRideControl({ dead_zone: deci / 10 }, false);
+        if (deci !== rc.deadZone) setRideControl({ dead_zone: deci / 10 }, false, { deadZone: deci });
         return;
       }
       if (evt.target.closest("#btn-rc-zwift-reset")) {
