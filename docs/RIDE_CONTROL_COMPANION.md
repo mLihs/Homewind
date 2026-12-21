@@ -2,6 +2,8 @@
 
 Specification of the channel from the Karoo app to Homewind (brief decision 14). Status: **built in package 3 (firmware side)**. The names of the session endpoint, the UDP packet and the state key `rc_sess` are final (package 3); the other state keys are final since package 1. The receive path is built in package 3; the module's input side (package 1) must fit it.
 
+Test sender for the Mac: `tools/karoo_sender.py` (`--help`).
+
 Scope: one session call (HTTP) and one UDP stream. The protocol towards MyWhoosh and Zwift is not part of it (library `homewind-ride-controler-lib`).
 
 ---
