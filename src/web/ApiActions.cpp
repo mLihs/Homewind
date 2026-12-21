@@ -1985,8 +1985,8 @@ void ApiActions::handleRideControlSettings(AsyncWebServerRequest* request) {
 
 // Karoo companion session (docs/RIDE_CONTROL_COMPANION.md), no parameters. 200
 // token=<8 hex>\nport=<port>\n, the token bound to the caller's IPv4 address; 409
-// ERR:ridecontrol_off, ERR:input_touch, ERR:maintenance_active or ERR:restart_pending; 429
-// ERR:wait with Retry-After (seconds); 503 ERR:not_started.
+// ERR:ridecontrol_off, ERR:input_touch, ERR:maintenance_active, ERR:restart_pending or
+// ERR:ipv4_only; 429 ERR:wait with Retry-After (seconds); 503 ERR:not_started.
 void ApiActions::handleRideControlSession(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
     sendError(request, 503, "System not ready");
@@ -2019,6 +2019,9 @@ void ApiActions::handleRideControlSession(AsyncWebServerRequest* request) {
       return;
     case RideControl::SessionResult::RestartPending:
       sendError(request, 409, "ERR:restart_pending");
+      return;
+    case RideControl::SessionResult::NoIpv4:
+      sendError(request, 409, "ERR:ipv4_only");
       return;
     case RideControl::SessionResult::NotStarted:
       sendError(request, 503, "ERR:not_started");

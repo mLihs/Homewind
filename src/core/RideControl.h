@@ -29,7 +29,7 @@ enum class Source : uint8_t { Touch, Karoo, Test };
 enum class Command : uint8_t { ShiftUp, ShiftDown, TurnLeft, TurnRight, SteerLeft, SteerRight, SteerNone };
 enum class StateKind : uint8_t { Off, NoWifi, Waiting, App, Lost };
 
-enum class SessionResult : uint8_t { Ok, NotStarted, Maintenance, RestartPending, Off, InputTouch, Wait };
+enum class SessionResult : uint8_t { Ok, NotStarted, Maintenance, RestartPending, Off, InputTouch, Wait, NoIpv4 };
 
 constexpr size_t kAppNameMax = 32;
 constexpr int16_t kSteerFull = 1000;
@@ -39,9 +39,9 @@ constexpr size_t kKarooDropReasons = 6;
 struct KarooCounters {
   uint32_t ok;                        // valid packets
   uint32_t drop[kKarooDropReasons];   // length, magic, version, type, token, source
-  uint32_t dup;                       // event id received within 2 s, or steer seq not newer
+  uint32_t dup;                       // event id received within 2 s or no free id slot, or steer seq not newer
   uint32_t sessions;                  // sessions started
-  uint32_t maxDelayMs;                // longest time from receive until the owner task took a shift or turn
+  uint32_t maxDelayMs;                // longest time from receive until a shift or turn went to the library
 };
 
 struct Status {
@@ -55,7 +55,8 @@ struct Status {
   uint32_t dropInput;           // source is not the selected input
   uint32_t dropAge;             // Karoo command older than 1.5 s when taken
   uint32_t dropBurst;           // shift or turn: 4 taps pending in the library, or it refused (Failed)
-  uint32_t dropStopped;         // taken while no target runs (off, maintenance, restart)
+  uint32_t dropStopped;         // taken while no target runs (off, maintenance, restart), or a Karoo
+                                // event of an ended session
   uint32_t dropNotSent;         // shift or turn refused with NoApp, or a shift the library reported not sent
                                 // (not the shifts an input change or a stop drops)
   uint32_t dropQueueFull;
@@ -109,13 +110,14 @@ bool post(Source source, Command command, int16_t value = kSteerFull);
 /**
  * Any task: starts the Karoo companion session for the caller and replaces any other (new
  * token, steer seq, event ids and liveness). The session ends when the feature is switched off,
- * the input changes, maintenance is admitted or a restart is requested.
- * @param ipv4 caller's IPv4 address as lwIP stores it; UDP packets must come from it
+ * the input changes, maintenance is admitted or a restart is requested or wanted (protocol change,
+ * Zwift reset). Its events and angle are not used after it ended or was replaced.
+ * @param ipv4 caller's IPv4 address as lwIP stores it; UDP packets must come from it. 0: NoIpv4
  * @param token Ok: the new token, never 0
  * @param retryAfterS Wait: seconds until a call is accepted (one per HW_RC_SESSION_INTERVAL_MS)
  */
 SessionResult startSession(uint32_t ipv4, uint32_t& token, uint32_t& retryAfterS);
-/** Any task: a session exists and its address is ipv4. */
+/** Any task: a session exists and its address is ipv4 (never for 0). */
 bool sessionFor(uint32_t ipv4);
 
 /** Wi-Fi service: true once mDNS has begun after a connect, false before mDNS may end. The

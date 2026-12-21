@@ -697,7 +697,7 @@ POST /api/v1/action/ridecontrol/session
 In release builds (`HW_ENABLE_RIDE_CONTROL`), header `X-Homewind: 1` required, no parameters. Starts the Karoo companion session for the caller and replaces any other; the Karoo then sends its UDP packets to port 47112. Channel, packet and session rules: `docs/RIDE_CONTROL_COMPANION.md`.
 
 - The token is random (never 0) and bound to the caller's IPv4 address; packets from another address are dropped. A new session, from any address, resets the steer seq, the event ids and the 3 s liveness.
-- The session ends when the feature is switched off, the input changes, maintenance is admitted or a restart is requested (also a protocol change), and with every reboot.
+- The session ends when the feature is switched off, the input changes, maintenance is admitted or a restart is requested, at once when a protocol change or Zwift reset is accepted (`rc_restart=1`, also before it is saved), and with every reboot. Shifts and turns of an ended or replaced session that are still queued are dropped (`rc_d_stop` in `--rc-cmd` builds).
 - The UDP socket is open only while the feature is on, the input is the Karoo and Wi-Fi is up.
 - Not behind the maintenance gate: during maintenance it answers `409` itself.
 
@@ -708,7 +708,8 @@ In release builds (`HW_ENABLE_RIDE_CONTROL`), header `X-Homewind: 1` required, n
 | `409` `ERR:ridecontrol_off` | feature switch off |
 | `409` `ERR:input_touch` | input is the Touch |
 | `409` `ERR:maintenance_active` | maintenance admission is closed, or the fan setup mode is about to start |
-| `409` `ERR:restart_pending` | a restart has been requested |
+| `409` `ERR:restart_pending` | a restart has been requested, or a protocol change or Zwift reset waits for its restart (`rc_restart=1`) |
+| `409` `ERR:ipv4_only` | the caller's address is not IPv4 (no session without one) |
 | `429` `ERR:wait` | less than 2 s since the last accepted call; `Retry-After` header in seconds |
 | `503` `ERR:not_started` | the module is not started |
 | `503` `System not ready` | system not ready |
@@ -730,7 +731,7 @@ Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1
 
 Settings answer `409` `ERR:restart_pending` only once a restart is actually requested through the maintenance module: Ride Control's own, after `protocol` or `zwift_reset` is saved, or another one such as `system/restart` or the restart after the AP phase. `rc_restart=1` alone does not refuse settings. Only Ride Control's own restart waits until every change accepted before is saved; any other restart (e.g. `system/restart`, the restart after the AP phase, the Wi-Fi manager) can lose a change not yet saved, as can any restart while a failed write waits for its retry (5 s).
 
-The same builds add the module's counters and save state to `system/info`: drops `rc_d_input` (not the selected input), `rc_d_age` (Karoo command too old), `rc_d_burst` (4 taps pending, or refused), `rc_d_queue` (queue full), `rc_d_stop` (no target running), `rc_d_notsent` (shift or turn with no app, or a shift the library did not send; not the shifts an input change or a stop drops); `rc_stack_min` (owner task stack high-water mark), `rc_gap_ms` (longest gap between two library loops), `rc_save_fail`, `rc_restart` (a protocol change or Zwift reset waits for its restart, saved or not yet saved; maintenance may own the restart). Companion channel (since boot): `rc_k_ok` (valid packets), `rc_k_drop` (dropped packets by reason: length, magic, version, type, token, source address), `rc_k_dup` (event id received again within 2 s, or a steer seq not newer than the last), `rc_k_sess` (sessions started), `rc_k_delay_ms` (longest time from receiving a shift or turn until the owner task took it and called the library).
+The same builds add the module's counters and save state to `system/info`: drops `rc_d_input` (not the selected input), `rc_d_age` (Karoo command too old), `rc_d_burst` (4 taps pending, or refused), `rc_d_queue` (queue full), `rc_d_stop` (no target running, or a Karoo shift or turn of an ended session), `rc_d_notsent` (shift or turn with no app, or a shift the library did not send; not the shifts an input change or a stop drops); `rc_stack_min` (owner task stack high-water mark), `rc_gap_ms` (longest gap between two library loops), `rc_save_fail`, `rc_restart` (a protocol change or Zwift reset waits for its restart, saved or not yet saved; maintenance may own the restart). Companion channel (since boot): `rc_k_ok` (valid packets), `rc_k_drop` (dropped packets by reason: length, magic, version, type, token, source address), `rc_k_dup` (event id received again within 2 s, a new event id while all 16 ids of the last 2 s are kept, or a steer seq not newer than the last), `rc_k_sess` (sessions started), `rc_k_delay_ms` (longest time from receiving a shift or turn until the owner task took it and called the library).
 
 | Answer | Meaning |
 |--------|---------|

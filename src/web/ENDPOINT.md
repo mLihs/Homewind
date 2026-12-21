@@ -71,7 +71,7 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 | Method | Route | Description |
 |--------|-------|-------------|
 | POST | `/api/v1/action/ridecontrol/settings` | Exactly one of `enable=0\|1`, `input=touch\|karoo`, `protocol=obc\|zwift`, `zwift_reset=1`; `protocol` and `zwift_reset` restart the device (a protocol equal to the running one does not); not available during maintenance. Details: `docs/05_APIS.md` |
-| POST | `/api/v1/action/ridecontrol/session` | Karoo companion session, no parameters: `token=<8 hex>`, `port=47112` for the UDP channel, bound to the caller's IP; `409` `ERR:ridecontrol_off`, `ERR:input_touch`, `ERR:maintenance_active`, `ERR:restart_pending`; `429` `ERR:wait` (`Retry-After`). Details: `docs/05_APIS.md`, `docs/RIDE_CONTROL_COMPANION.md` |
+| POST | `/api/v1/action/ridecontrol/session` | Karoo companion session, no parameters: `token=<8 hex>`, `port=47112` for the UDP channel, bound to the caller's IP; `409` `ERR:ridecontrol_off`, `ERR:input_touch`, `ERR:maintenance_active`, `ERR:restart_pending`, `ERR:ipv4_only`; `429` `ERR:wait` (`Retry-After`). Details: `docs/05_APIS.md`, `docs/RIDE_CONTROL_COMPANION.md` |
 
 ### Fan Actions
 

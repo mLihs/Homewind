@@ -64,28 +64,26 @@ inline bool seqNewer(uint16_t seq, uint16_t last) {
   return static_cast<int16_t>(static_cast<uint16_t>(seq - last)) > 0;
 }
 
-/** Event ids received within a window (each event comes 3 times, 30 ms apart). A full table
- *  replaces its oldest id. */
+/** Event ids received within a window (each event comes 3 times, 30 ms apart). An id is kept
+ *  for its whole window: with every slot taken, a new id is refused. */
 class EventDedupe {
  public:
-  static constexpr size_t kSize = 8;
+  static constexpr size_t kSize = 16;
 
   void clear() {
     for (bool& u : used_) u = false;
   }
 
-  /** True if id was received within windowMs before nowMs; otherwise records it. */
+  /** True (drop) if id was received within windowMs before nowMs, or every slot holds such an
+   *  id; otherwise records it. */
   bool seen(uint16_t id, uint32_t nowMs, uint32_t windowMs) {
-    size_t slot = 0;
-    uint32_t slotAge = 0;
+    size_t slot = kSize;
     for (size_t i = 0; i < kSize; i++) {
-      const uint32_t age = used_[i] ? nowMs - ms_[i] : UINT32_MAX;
-      if (age < windowMs && id_[i] == id) return true;
-      if (age >= slotAge) {
-        slot = i;
-        slotAge = age;
-      }
+      const bool live = used_[i] && nowMs - ms_[i] < windowMs;
+      if (live && id_[i] == id) return true;
+      if (!live) slot = i;
     }
+    if (slot == kSize) return true;
     id_[slot] = id;
     ms_[slot] = nowMs;
     used_[slot] = true;
@@ -101,11 +99,11 @@ class EventDedupe {
 enum class Side : uint8_t { None, Left, Right };
 
 struct SteerParams {
-  int16_t startDeci;    // steering starts at or above, strength 0 (0.1 degrees)
-  int16_t fullDeci;     // strength 1 at or above
-  int16_t releaseDeci;  // an active steer ends below
-  uint32_t smoothMs;    // time constant of the smoothing
-  float step;           // smallest strength change that is sent
+  int16_t startDeci;      // steering starts at or above, strength 0 (0.1 degrees)
+  int16_t fullDeci;       // strength 1 at or above
+  int16_t releaseDeci;    // an active steer ends below
+  uint32_t smoothMs;      // time constant of the smoothing
+  uint16_t stepPermille;  // smallest strength change that is sent
 };
 
 /** Bar angle to a held steer, once per owner pass with the newest sample: first-order smoothing
@@ -119,7 +117,7 @@ class SteerMapper {
   void reset() {
     haveAngle_ = false;
     side_ = Side::None;
-    strength_ = 0.0f;
+    level_ = 0;
   }
 
   /** As reset(). @return true if a steer was held (send None) */
@@ -142,24 +140,28 @@ class SteerMapper {
 
     // At the input's resolution, so a steady angle is reached exactly.
     const float a = std::round(angle_);
-    const float mag = std::fabs(a);
+    const int32_t mag = static_cast<int32_t>(std::fabs(a));
     const Side dir = a > 0.0f ? Side::Right : Side::Left;
     Side next = Side::None;
     if ((side_ == dir && mag >= p_.releaseDeci) || mag >= p_.startDeci) next = dir;
-    float s = 0.0f;
+    // Strength as 0.1 degrees above startDeci: integers, so an exact step is sent.
+    const int32_t range = p_.fullDeci - p_.startDeci;
+    int32_t level = 0;
     if (next != Side::None) {
-      s = (mag - p_.startDeci) / static_cast<float>(p_.fullDeci - p_.startDeci);
-      s = s < 0.0f ? 0.0f : (s > 1.0f ? 1.0f : s);
+      level = mag - p_.startDeci;
+      level = level < 0 ? 0 : (level > range ? range : level);
     }
+    const int32_t change = level > level_ ? level - level_ : level_ - level;
     const bool send = next != side_ ||
-                      (next != Side::None && s != strength_ &&
-                       (std::fabs(s - strength_) >= p_.step || s == 0.0f || s == 1.0f));
+                      (next != Side::None && change != 0 &&
+                       (change * 1000 >= static_cast<int32_t>(p_.stepPermille) * range || level == 0 ||
+                        level == range));
     if (send) {
       side_ = next;
-      strength_ = s;
+      level_ = level;
     }
     side = side_;
-    strength = strength_;
+    strength = static_cast<float>(level_) / static_cast<float>(range);
     return send;
   }
 
@@ -169,7 +171,7 @@ class SteerMapper {
   float angle_ = 0.0f;  // smoothed, 0.1 degrees
   uint32_t lastMs_ = 0;
   Side side_ = Side::None;  // as last sent
-  float strength_ = 0.0f;   // as last sent
+  int32_t level_ = 0;       // as last sent, 0 .. fullDeci - startDeci
 };
 
 }  // namespace karoo

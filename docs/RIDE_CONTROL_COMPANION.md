@@ -41,6 +41,7 @@ New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in 
 | Input is Touch | `409` `ERR:input_touch` (no UDP socket is open) |
 | Maintenance (OTA, factory reset, fan reset, manual) | `409` `ERR:maintenance_active` |
 | Protocol change or Zwift reset waits for its restart | `409` `ERR:restart_pending` |
+| Caller's address not IPv4 | `409` `ERR:ipv4_only` |
 | Ride Control not started yet (boot) | `503` `ERR:not_started` |
 | Fan setup mode | `503` `{"ok":false,"error":"fan_setup"}` (existing answer of every `/api/` path there; the feature never starts) |
 | Less than 2 s since the last accepted call | `429` `ERR:wait` (wait time in the `Retry-After` header, seconds) |
@@ -48,7 +49,7 @@ New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in 
 | Firmware without the feature | `404` |
 
 - The token is a random 32-bit value (never 0), **bound to the caller's IP**. Only one session exists: a new call, from any IP, **replaces** the old one and resets all counters (steer seq, event ids, dedupe table, the 3 s liveness).
-- The session ends on: a new session, feature off, protocol change or reboot, maintenance, the input changing to Touch, Wi-Fi reconnect with a new IP of the Karoo (source IP check fails). There is no explicit end call.
+- The session ends on: a new session, feature off, protocol change or Zwift reset (when accepted, before the restart) or reboot, maintenance, the input changing to Touch, Wi-Fi reconnect with a new IP of the Karoo (source IP check fails). There is no explicit end call. Events and angle of an ended or replaced session are never used: queued events are dropped, and a steer it held is released before the new session's angle is used.
 - **When the Karoo sends:** only while it is really connected to Homewind. That needs all of these: its session call succeeded, and the state keys show `rc` not `off`/`nowifi`, `rc_input=karoo` and `rc_sess=1`. UDP has no answer, so the Karoo keeps polling `GET /api/v1/state` (as in Companion mode today). If any of them is missing, it sends nothing and starts a new session when the state allows it (feature on, input `karoo`, Wi-Fi up). The new call must respect the 2 s rate limit. A new session is idempotent for the Karoo: it takes the new token, restarts its counters at any value and continues.
 
 ## 2. UDP Packet
@@ -85,7 +86,7 @@ Unused fields are ignored. **Angle:** 0.1 degree units, right positive (value 15
 | Stream | Types | Ordering | Delivery |
 |--------|-------|----------|----------|
 | Steer | 1, 6 | steer seq, wrap-aware (newer = `int16(seq - last) > 0`); older or equal dropped | into **one latest-value slot** (spinlock); only the newest counts, nothing is queued |
-| Events | 2 to 5 | event id | duplicate id inside **2 s** dropped (small table of recent ids with ESP receive time); new events go into the command queue (`xQueueSend`, no wait; full = drop and count) |
+| Events | 2 to 5 | event id | duplicate id inside **2 s** dropped (table of the last 16 ids with ESP receive time; an id stays for its 2 s, a new id while all 16 are kept is dropped and counted as duplicate); new events go into the command queue (`xQueueSend`, no wait; full = drop and count) |
 
 Each event is sent **3 times, 30 ms apart**, with the same event id, so a lost first copy is never "old". The first copy that arrives is the one acted on. The first steer packet after a new session is accepted whatever its seq.
 
@@ -118,6 +119,7 @@ Done in the firmware, not in the library (decision 5). Constants in `Config.h`.
 - **Sign:** positive angle = right, negative = left. Steering is held by `steer(dir, strength)` until `steer(NONE)`.
 - **Hysteresis around 4 degrees:** steering starts when `|angle| >= 4`, and ends only when `|angle| < 3` (release point set in package 3; device test pending). Between 3 and 4 an active steer keeps its direction. The sign flipping through 0 passes the release point.
 - Light smoothing (about 100 ms) against Wi-Fi bursts.
+- **Turns while steering:** the library refuses a turn while a steer is held, also strength 0 inside the hysteresis band (3 to 4 degrees); such a turn is dropped and counted in `rc_d_burst`. Homewind applies the angle before it takes events from the queue, but with the smoothing a held steer ends only about 100 to 250 ms after the bar is straight (from 8 to 30 degrees); a turn sent sooner is dropped.
 
 ## 7. Outside a Recorded Ride
 

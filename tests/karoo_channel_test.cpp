@@ -93,19 +93,22 @@ static void testDedupe() {
   CHECK(!d.seen(7, kT0 + 2000, 2000));  // window passed: a new event
   CHECK(!d.seen(8, kT0 + 2010, 2000));
 
-  // A full table replaces its oldest id.
+  // A full table keeps every id for its window and refuses new ones.
   d.clear();
   for (uint16_t id = 0; id < EventDedupe::kSize; id++) CHECK(!d.seen(id, kT0 + id, 2000));
-  CHECK(!d.seen(100, kT0 + 100, 2000));
-  CHECK(!d.seen(0, kT0 + 101, 2000));
-  CHECK(!d.seen(1, kT0 + 102, 2000));  // 0 replaced 1, the oldest left
-  CHECK(d.seen(100, kT0 + 103, 2000));
+  CHECK(d.seen(100, kT0 + 100, 2000));  // dropped
+  CHECK(d.seen(0, kT0 + 101, 2000));    // late copy of the first id: still a duplicate
+  CHECK(d.seen(100, kT0 + 102, 2000));  // not recorded by the refusal
+  CHECK(!d.seen(100, kT0 + 2000, 2000));  // id 0's window passed: its slot is free
+  CHECK(d.seen(100, kT0 + 2001, 2000));
+  CHECK(d.seen(1, kT0 + 2000, 2000));   // id 1's window runs until kT0 + 2001
+  CHECK(!d.seen(0, kT0 + 2001, 2000));  // id 1's slot: id 0 is new again
 
   d.clear();
   CHECK(!d.seen(100, kT0 + 104, 2000));
 }
 
-static const SteerParams kParams = {40, 120, 30, 100, 0.05f};
+static const SteerParams kParams = {40, 120, 30, 100, 50};
 
 // One pass with a constant angle until the smoothing has settled.
 static bool settle(SteerMapper& m, int16_t angle, uint32_t& t, Side& side, float& strength) {
@@ -187,6 +190,20 @@ static void testMapper() {
     if (m.update(85, t, side, s)) sends++;  // +0.5 degrees = strength +0.0625
   }
   CHECK(sends == 1 && s >= 0.55f && s < 0.5625f);
+
+  // An exact 0.4 degree step (strength 0.05) is sent, up and down.
+  static const int16_t kSteps[][2] = {{64, 68}, {68, 72}, {80, 84}, {108, 112}, {44, 48}, {72, 68}, {-64, -68}};
+  for (const auto& step : kSteps) {
+    m.reset();
+    CHECK(m.update(step[0], t, side, s));
+    sends = 0;
+    for (int i = 0; i < 400; i++) {
+      t += 5;
+      if (m.update(step[1], t, side, s)) sends++;
+    }
+    const int16_t mag = step[1] < 0 ? -step[1] : step[1];
+    CHECK(sends == 1 && s == static_cast<float>(mag - 40) / 80.0f);
+  }
 
   // Bursts: the same sample many passes long, then a jump, sends a bounded number of times.
   m.reset();

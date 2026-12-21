@@ -15,7 +15,7 @@ Note on `hold`: Homewind stamps the age at ESP receive time, so a command held b
 is NOT dropped (it arrives fresh). The 1.5 s age drop (rc_d_age) can only be seen if the
 ESP itself delays; `hold` only shows that a late-sent event still works.
 """
-import argparse, http.client, socket, struct, sys, threading, time
+import argparse, http.client, os, socket, struct, sys, threading, time
 
 EV = {"u": 2, "d": 3, "l": 4, "r": 5}
 lock = threading.Lock()
@@ -46,15 +46,23 @@ def get_state(host):
 
 def new_session(host):
     """Returns seconds to wait before the next try (>= 2)."""
-    st, ra, body = http_call(host, "POST", "/api/v1/action/ridecontrol/session")
-    if st == 200:
-        kv = dict(l.split("=", 1) for l in body.splitlines() if "=" in l)
-        with lock:
-            S["token"], S["port"] = int(kv["token"], 16), int(kv["port"])
-        log("session ok (port %d)" % S["port"])
+    with lock:  # a lost answer must not leave an old token in use
+        S["token"], S["ok"] = None, False
+    try:
+        st, ra, body = http_call(host, "POST", "/api/v1/action/ridecontrol/session")
+        if st == 200:
+            kv = dict(l.split("=", 1) for l in body.splitlines() if "=" in l)
+            token, port = int(kv["token"], 16), int(kv["port"])
+            with lock:
+                S["token"], S["port"] = token, port
+            log("session ok (port %d)" % port)
+            return 2
+    except (OSError, http.client.HTTPException, KeyError, ValueError) as e:
+        log("session call failed: %s" % e)
         return 2
     if st == 404:
-        sys.exit("404: firmware without Ride Control")
+        log("404: firmware without Ride Control")
+        os._exit(1)
     log("session refused: %d %s" % (st, body.strip().replace("\n", " ")))
     if st == 429 and ra and ra.isdigit():
         return max(2, int(ra))
@@ -105,7 +113,12 @@ def sender(sock, host_ip):
         if (moved and app) or now - last_t >= 0.25:
             typ = 1 if (moved and app) else 6
             seq += 1
-            sock.sendto(packet(typ, tok, seq, int(round(ang * 10))), (host_ip, port))
+            try:
+                sock.sendto(packet(typ, tok, seq, int(round(ang * 10))), (host_ip, port))
+            except OSError as e:
+                log("udp send failed: %s" % e)
+                with lock:
+                    S["ok"] = False
             last_t, last_deg = now, ang
 
 
@@ -123,9 +136,21 @@ class Events:
         self.id = (self.id + 1) & 0xFFFF
         t0 = time.time()
         for i in range(3):
-            self.sock.sendto(packet(EV[key], tok, ev=self.id), (self.ip, port))
-            if i < 2:
+            if i:
                 time.sleep(0.03)
+                with lock:
+                    ok, tok, port = S["ok"], S["token"], S["port"]
+                    app = S["rc"] == "app" or S["force"]
+                if not (ok and tok is not None and app):
+                    log("event %s id=%d stopped after %d copies: session lost" % (key, self.id, i))
+                    return t0
+            try:
+                self.sock.sendto(packet(EV[key], tok, ev=self.id), (self.ip, port))
+            except OSError as e:
+                log("udp send failed: %s" % e)
+                with lock:
+                    S["ok"] = False
+                return t0
         log("event %s id=%d sent 3x" % (key, self.id))
         return t0
 
@@ -200,14 +225,15 @@ def main():
                     "print send times and rc_k_*/rc_d_* from system/info")
     a = ap.parse_args()
     S["force"], S["http"] = a.force, a.http_port
-    ip = socket.gethostbyname(a.host)
+    ip = socket.gethostbyname(a.host)  # IPv4; used for HTTP and UDP (session binds to it)
+    log("using %s" % ip)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     ev = Events(sock, ip)
-    for fn, args in ((poller, (a.host,)), (sender, (sock, ip))):
+    for fn, args in ((poller, (ip,)), (sender, (sock, ip))):
         threading.Thread(target=fn, args=args, daemon=True).start()
     try:
         if a.latency:
-            latency(ev, a.latency, a.host, ip)
+            latency(ev, a.latency, ip, ip)
         else:
             interactive(ev)
     except KeyboardInterrupt:
