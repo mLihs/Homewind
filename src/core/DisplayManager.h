@@ -152,6 +152,9 @@ private:
   bool _vrcHold = false;
   uint32_t _lastRideControlPollMs = 0;
 #endif
+#if HW_DEBUG_RIDE_CONTROL_CMD
+  uint32_t _lastSteerLogMs = 0;
+#endif
 };
 
 extern DisplayManager* g_displayManager;

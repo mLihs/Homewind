@@ -56,6 +56,9 @@ static_assert(HOMEWIND_WS_AMOLED_VERSION_MAJOR > 1 ||
 namespace {
 constexpr uint32_t kPollMs = 500;   // badges, trainer, fan control
 constexpr uint32_t kRideControlPollMs = 100;  // control page: badge, status, steer bar
+#if HW_DEBUG_RIDE_CONTROL_CMD
+constexpr uint32_t kSteerLogMs = 100;  // gyro steering prototype log, 10 Hz
+#endif
 constexpr uint32_t kWakeMs = 1000;  // homewind_powersave_wake() at most this often
 constexpr uint32_t kAppLostMs = 5UL * 60UL * 1000UL;  // orange APP badge after a dropped link
 
@@ -134,6 +137,9 @@ bool DisplayManager::begin() {
   homewind_set_vrc_callbacks(staticVrcCommand, staticVrcPage);
 #endif
   lcd_lvgl_unlock();
+#if HW_DEBUG_RIDE_CONTROL_CMD
+  homewind_steer_enable(true);  // gyro steering prototype: the angle goes to the log only
+#endif
 
   _initialized = true;
   HW_DEBUG_PRINTF("[Display] Initialized (board %s, TE pulses %lu)\n",
@@ -161,6 +167,20 @@ void DisplayManager::loop() {
 #endif
 
   const uint32_t now = millis();
+#if HW_DEBUG_RIDE_CONTROL_CMD
+  if (now - _lastSteerLogMs >= kSteerLogMs) {
+    _lastSteerLogMs = now;
+    int16_t angle = 0;
+    uint8_t state = STEER_STATE_WARMUP;
+    const char* name = "off";
+    if (homewind_steer_read(&angle, &state)) {
+      name = state == STEER_STATE_OK ? "ok" : (state == STEER_STATE_HELD ? "held" : "warmup");
+    }
+    // uptime ms, angle 0.1 deg (right +), state, yaw rate before bias 0.1 deg/s
+    Serial.printf("[Steer] %lu %d %s %d\n", static_cast<unsigned long>(now), angle, name,
+                  homewind_steer_raw_rate());
+  }
+#endif
 #if HW_DEBUG_DEMO_UI
   // Live data and touch requests are never applied; the panel stays on.
   if (now - _lastWakeMs < kWakeMs || !lcd_lvgl_lock(50)) return;
