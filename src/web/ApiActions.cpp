@@ -1642,10 +1642,13 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
     RideControl::status(rc);
     if (!appendf(out, OUT_BUF_SIZE, used,
                  "rc_drop_input=%lu\nrc_drop_age=%lu\nrc_drop_burst=%lu\nrc_drop_queue=%lu\n"
-                 "rc_stack_free_min=%lu\nrc_max_loop_gap_ms=%lu\n",
+                 "rc_stack_free_min=%lu\nrc_max_loop_gap_ms=%lu\n"
+                 "rc_drop_stopped=%lu\nrc_save_failed=%d\nrc_restart_pending=%d\n",
                  static_cast<unsigned long>(rc.dropInput), static_cast<unsigned long>(rc.dropAge),
                  static_cast<unsigned long>(rc.dropBurst), static_cast<unsigned long>(rc.dropQueueFull),
-                 static_cast<unsigned long>(rc.stackFreeMin), static_cast<unsigned long>(rc.maxLoopGapMs))) {
+                 static_cast<unsigned long>(rc.stackFreeMin), static_cast<unsigned long>(rc.maxLoopGapMs),
+                 static_cast<unsigned long>(rc.dropStopped), rc.saveFailed ? 1 : 0,
+                 rc.restartPending ? 1 : 0)) {
       truncated = true;
     }
   }
@@ -1909,36 +1912,76 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
 }
 
 #if HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD
-// Test builds only. Exactly one of shift=up|down, turn=left|right, steer=left|right|none.
-// 200 OK; 400 ERR:bad_input; 409 ERR:ridecontrol_off; 503 ERR:queue_full (queue full or
-// module not started). Posts as Source::Test, which no input filter drops.
+// Test builds only. Exactly one parameter in total: shift=up|down, turn=left|right,
+// steer=left|right|none (need the feature on) or enable=0|1, input=touch|karoo,
+// protocol=obc|zwift, zwift_reset=1 (work with the feature off; protocol and zwift_reset save
+// and restart by themselves). 200 OK; 400 ERR:bad_input; 409 ERR:ridecontrol_off,
+// ERR:input_fixed (Basic) or ERR:maintenance_active; 503 ERR:queue_full or ERR:not_started.
+// Commands post as Source::Test, which no input filter drops.
 void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
     sendError(request, 503, "System not ready");
     return;
   }
-  char shift[8], turn[8], steer[8];
-  const bool hasShift = WebHelpers::getParamToBuffer(request, "shift", shift, sizeof(shift));
-  const bool hasTurn = WebHelpers::getParamToBuffer(request, "turn", turn, sizeof(turn));
-  const bool hasSteer = WebHelpers::getParamToBuffer(request, "steer", steer, sizeof(steer));
-  if (static_cast<int>(hasShift) + hasTurn + hasSteer != 1) {
+  if (request->params() != 1) {
     sendError(request, 400, "ERR:bad_input");
     return;
   }
-  RideControl::Command cmd;
-  if (hasShift) {
-    if (strcasecmp(shift, "up") == 0) cmd = RideControl::Command::ShiftUp;
-    else if (strcasecmp(shift, "down") == 0) cmd = RideControl::Command::ShiftDown;
+  const AsyncWebParameter* param = request->getParam(0);
+  const char* name = param->name().c_str();
+  const char* value = param->value().c_str();
+
+  RideControl::Command cmd = RideControl::Command::SteerNone;
+  bool isCommand = true;
+  bool setterOk = true;
+  if (strcmp(name, "shift") == 0) {
+    if (strcasecmp(value, "up") == 0) cmd = RideControl::Command::ShiftUp;
+    else if (strcasecmp(value, "down") == 0) cmd = RideControl::Command::ShiftDown;
     else { sendError(request, 400, "ERR:bad_input"); return; }
-  } else if (hasTurn) {
-    if (strcasecmp(turn, "left") == 0) cmd = RideControl::Command::TurnLeft;
-    else if (strcasecmp(turn, "right") == 0) cmd = RideControl::Command::TurnRight;
+  } else if (strcmp(name, "turn") == 0) {
+    if (strcasecmp(value, "left") == 0) cmd = RideControl::Command::TurnLeft;
+    else if (strcasecmp(value, "right") == 0) cmd = RideControl::Command::TurnRight;
+    else { sendError(request, 400, "ERR:bad_input"); return; }
+  } else if (strcmp(name, "steer") == 0) {
+    if (strcasecmp(value, "left") == 0) cmd = RideControl::Command::SteerLeft;
+    else if (strcasecmp(value, "right") == 0) cmd = RideControl::Command::SteerRight;
+    else if (strcasecmp(value, "none") == 0) cmd = RideControl::Command::SteerNone;
     else { sendError(request, 400, "ERR:bad_input"); return; }
   } else {
-    if (strcasecmp(steer, "left") == 0) cmd = RideControl::Command::SteerLeft;
-    else if (strcasecmp(steer, "right") == 0) cmd = RideControl::Command::SteerRight;
-    else if (strcasecmp(steer, "none") == 0) cmd = RideControl::Command::SteerNone;
-    else { sendError(request, 400, "ERR:bad_input"); return; }
+    isCommand = false;
+    if (strcmp(name, "enable") == 0) {
+      if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
+      setterOk = RideControl::setEnabled(value[0] == '1');
+    } else if (strcmp(name, "input") == 0) {
+      if (strcasecmp(value, "touch") == 0) setterOk = RideControl::setInput(RideControl::Input::Touch);
+      else if (strcasecmp(value, "karoo") == 0) setterOk = RideControl::setInput(RideControl::Input::Karoo);
+      else { sendError(request, 400, "ERR:bad_input"); return; }
+    } else if (strcmp(name, "protocol") == 0) {
+      if (strcasecmp(value, "obc") == 0) setterOk = RideControl::setProtocol(RideControl::Protocol::Obc);
+      else if (strcasecmp(value, "zwift") == 0) setterOk = RideControl::setProtocol(RideControl::Protocol::Zwift);
+      else { sendError(request, 400, "ERR:bad_input"); return; }
+    } else if (strcmp(name, "zwift_reset") == 0) {
+      if (strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
+      setterOk = RideControl::zwiftReset();
+    } else {
+      sendError(request, 400, "ERR:bad_input");
+      return;
+    }
+  }
+
+  if (!isCommand) {
+    if (setterOk) {
+      sendSuccess(request);
+#if !HW_ENABLE_DISPLAY
+    } else if (strcmp(name, "input") == 0) {
+      sendError(request, 409, "ERR:input_fixed");
+#endif
+    } else if (MaintenanceMode::admissionClosed()) {
+      sendError(request, 409, "ERR:maintenance_active");
+    } else {
+      sendError(request, 503, "ERR:not_started");
+    }
+    return;
   }
   RideControl::Status st;
   RideControl::status(st);

@@ -1,6 +1,6 @@
 # Virtual Ride Control: Karoo Companion Channel
 
-Specification of the channel from the Karoo app to Homewind (brief decision 14). Status: **specification, nothing built yet**. Names marked *proposed* are final only in the package 1 code. The receive path is built in package 3; the module's input side (package 1) must fit it.
+Specification of the channel from the Karoo app to Homewind (brief decision 14). Status: **specification, nothing built yet**. The state keys are final (package 1). Names marked *proposed* (session endpoint, UDP) are final only in the package 3 code. The receive path is built in package 3; the module's input side (package 1) must fit it.
 
 Scope: one session call (HTTP) and one UDP stream. The protocol towards MyWhoosh and Zwift is not part of it (library `homewind-ride-controler-lib`).
 
@@ -12,15 +12,15 @@ Scope: one session call (HTTP) and one UDP stream. The protocol towards MyWhoosh
 - "Direct" or "through Homewind" is the Karoo app's own mode: **Homewind Companion** = through Homewind (this channel), **Homewind Karoo** = direct (the Karoo runs its own OBC/Zwift server). Homewind does not decide that. Never both in one network.
 - Defaults: feature **off**; input on the Touch = **Touch**; on the Basic the input is always the Karoo.
 
-## State Keys (`GET /api/v1/state`, *proposed*)
+## State Keys (`GET /api/v1/state`)
 
-New keys go **before** the `*_name` block; the 768-byte buffer must still fit (check in package 1). Older firmware has none of them: the app detects the feature by the missing keys or by `404` on the session call.
+New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in package 1). Older firmware has none of them: the app detects the feature by the missing keys or by `404` on the session call.
 
 | Key | Values | Meaning |
 |-----|--------|---------|
 | `rc` | `off`, `nowifi`, `waiting`, `app`, `lost` | Virtual Ride Control: feature off, no Wi-Fi, waiting for an app, an app is connected, app lost |
 | `rc_proto` | `obc`, `zwift` | Protocol chosen on Homewind (applies with a reboot) |
-| `rc_app` | name | Name of the connected app (empty unless `rc=app`); last key of the block, value to end of line |
+| `rc_app` | name | Name of the connected app (empty unless `rc=app`). Comes from the network: printable ASCII only, other bytes `?`, `=` and `,` become `_`, leading and trailing spaces dropped, at most 32 bytes. Last key of the block, value to end of line |
 | `rc_input` | `touch`, `karoo` | Selected input. Basic: always `karoo` |
 | `rc_comp` | `0`, `1` | Companion connected: a valid packet within the last 3 s |
 
@@ -30,15 +30,15 @@ New keys go **before** the `*_name` block; the 768-byte buffer must still fit (c
 
 **Endpoint: `POST /api/v1/action/ridecontrol/session`**, header `X-Homewind: 1` (as every action POST; without it `403`). Reason: all state-changing calls live under `/api/v1/action/<area>/<verb>`, and the brief's test entry is `/api/v1/action/ridecontrol/cmd`; the session sits in the same `ridecontrol` area. No parameters. Unlike `cmd`, it is in release builds.
 
-| Case | Answer |
+| Case | Answer (proposed, plain text like the other action endpoints) |
 |------|--------|
 | OK | `200` `text/plain`: `token=<8 lowercase hex>` newline `port=47112` |
 | Header missing | `403 Forbidden` |
-| Feature off | `409` `{"ok":false,"error":"ridecontrol_off"}` (no UDP socket is open) |
-| Maintenance (OTA, factory reset, fan reset, manual) | `409` `{"ok":false,"error":"maintenance_active"}` |
-| Fan setup mode | `503` `{"ok":false,"error":"fan_setup"}` (every `/api/` path there; the feature never starts) |
-| Less than 2 s since the last accepted call | `429` `{"ok":false,"error":"wait","wait_s":<n>}` |
-| System not ready | `503` |
+| Feature off | `409` `ERR:ridecontrol_off` (no UDP socket is open) |
+| Maintenance (OTA, factory reset, fan reset, manual) | `409` `ERR:maintenance_active` |
+| Fan setup mode | `503` `{"ok":false,"error":"fan_setup"}` (existing answer of every `/api/` path there; the feature never starts) |
+| Less than 2 s since the last accepted call | `429` `ERR:wait` (wait time in the `Retry-After` header, seconds) |
+| System not ready | `503` `System not ready` |
 | Firmware without the feature | `404` |
 
 - The token is a random 32-bit value (never 0), **bound to the caller's IP**. Only one session exists: a new call, from any IP, **replaces** the old one and resets all counters (steer seq, event ids, dedupe table, the 3 s liveness).

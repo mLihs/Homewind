@@ -600,6 +600,9 @@ rc_drop_burst=<n>
 rc_drop_queue=<n>
 rc_stack_free_min=<bytes>
 rc_max_loop_gap_ms=<ms>
+rc_drop_stopped=<n>
+rc_save_failed=0|1
+rc_restart_pending=0|1
 truncated=1                    (if response was truncated)
 ```
 
@@ -661,10 +664,29 @@ trainer_name=...
 POST /api/v1/action/ridecontrol/cmd?shift=up|down
 POST /api/v1/action/ridecontrol/cmd?turn=left|right
 POST /api/v1/action/ridecontrol/cmd?steer=left|right|none
+POST /api/v1/action/ridecontrol/cmd?enable=0|1
+POST /api/v1/action/ridecontrol/cmd?input=touch|karoo
+POST /api/v1/action/ridecontrol/cmd?protocol=obc|zwift
+POST /api/v1/action/ridecontrol/cmd?zwift_reset=1
 ```
-Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1`); release builds have no such route. Exactly one parameter (query or form), header `X-Homewind: 1`. The command is posted as its own source, which the input filter never drops; `steer=left|right` is full strength and is held until `steer=none`. The same builds add the module's counters to `system/info` (`rc_drop_*`, `rc_stack_free_min`, `rc_max_loop_gap_ms`).
+Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1`); release builds have no such route. Exactly one parameter in total (query or form), header `X-Homewind: 1`; a second parameter, an unknown name or a repeated name is `400`.
 
-**Response**: `200` `OK`; `400` `ERR:bad_input` (none or several parameters, or a bad value); `409` `ERR:ridecontrol_off` (feature switch off); `503` `ERR:queue_full` (queue full or module not started), `System not ready`, or maintenance.
+- `shift`, `turn`, `steer`: a command, posted as its own source, which the input filter never drops. `steer=left|right` is full strength and is held until `steer=none`. They need the feature switch on.
+- `enable`, `input`, `protocol`, `zwift_reset`: the module's settings, so a device test needs no UI. They work with the feature off. `enable` and `input` apply at once and are saved. `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
+
+The same builds add the module's counters and save state to `system/info` (`rc_drop_*`, `rc_stack_free_min`, `rc_max_loop_gap_ms`, `rc_save_failed`, `rc_restart_pending`).
+
+| Answer | Meaning |
+|--------|---------|
+| `200` `OK` | done or posted |
+| `400` `ERR:bad_input` | no or several parameters, unknown or repeated name, bad value |
+| `409` `ERR:ridecontrol_off` | command while the feature switch is off |
+| `409` `ERR:input_fixed` | `input` on the Basic |
+| `409` `ERR:maintenance_active` | a setting was refused because maintenance admission is closed |
+| `503` `ERR:queue_full` | command queue full |
+| `503` `ERR:not_started` | a setting was refused because the module is not started |
+| `503` `System not ready` | system not ready |
+| `503` (maintenance answer) | the route is behind the maintenance gate; while maintenance runs it answers as every action endpoint |
 
 #### Fan step (HR range shift)
 ```

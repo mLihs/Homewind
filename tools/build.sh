@@ -92,7 +92,9 @@ check_ride_control_commit() {
   head="$(git -C "$dir" rev-parse HEAD)" || die "cannot read HEAD of $dir"
   echo "homewind-ride-controler-lib commit: $head"
   [[ "$head" == "$RIDE_CONTROL_LIB_COMMIT" ]] || die "homewind-ride-controler-lib is at $head, build.sh expects $RIDE_CONTROL_LIB_COMMIT"
-  [[ -z "$(git -C "$dir" status --porcelain)" ]] || die "homewind-ride-controler-lib has uncommitted changes (untracked files included)"
+  local dirty
+  dirty="$(git -C "$dir" status --porcelain --untracked-files=all)" || die "git status failed in $dir"
+  [[ -z "$dirty" ]] || die "homewind-ride-controler-lib has uncommitted changes (untracked files included)"
 }
 
 read_version() {
