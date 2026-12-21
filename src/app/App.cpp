@@ -243,8 +243,12 @@ static void runWifiReset() {
 
 // BOOT key (GPIO0) held 10 s while Homewind runs: the same Wi-Fi reset as the WebUI.
 // Held at power-on it selects the ROM download mode, so a press counts only after one release.
+// Touch: released within 1 s on the control page it sets the gyro steering straight.
 static constexpr uint8_t kWifiResetPin = 0;
 static constexpr uint32_t kWifiResetHoldMs = 10000;
+#if HW_ENABLE_DISPLAY && HW_ENABLE_RIDE_CONTROL
+static constexpr uint32_t kBootTapMs = 1000;
+#endif
 #if !HW_ENABLE_DISPLAY
 static constexpr uint8_t kStatusLedPin = 21;  // XIAO ESP32-S3 user LED, lit when LOW
 #endif
@@ -286,7 +290,12 @@ static void pollWifiResetButton() {
   }
   if (s_fired || !s_wifiWML.ready()) return;
   if (digitalRead(kWifiResetPin) == HIGH) {
-    if (s_downMs) showWifiResetHold(0);
+    if (s_downMs) {
+      showWifiResetHold(0);
+#if HW_ENABLE_DISPLAY && HW_ENABLE_RIDE_CONTROL
+      if (g_displayManager && millis() - s_downMs < kBootTapMs) g_displayManager->bootKeyTap();
+#endif
+    }
     s_released = true;
     s_downMs = 0;
     return;

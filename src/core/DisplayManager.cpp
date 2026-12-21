@@ -135,11 +135,9 @@ bool DisplayManager::begin() {
   homewind_set_fan_control_callbacks(staticHrShift, staticFanMode);
 #if HW_ENABLE_RIDE_CONTROL
   homewind_set_vrc_callbacks(staticVrcCommand, staticVrcPage);
+  homewind_set_vrc_steer_callback(staticVrcSteer);
 #endif
   lcd_lvgl_unlock();
-#if HW_DEBUG_RIDE_CONTROL_CMD
-  homewind_steer_enable(true);  // gyro steering prototype: the angle goes to the log only
-#endif
 
   _initialized = true;
   HW_DEBUG_PRINTF("[Display] Initialized (board %s, TE pulses %lu)\n",
@@ -525,6 +523,13 @@ void DisplayManager::applyTouchRequests() {
 #else
   (void)steps;
 #endif
+#if HW_ENABLE_RIDE_CONTROL
+  if (_gyroToggleRequest.exchange(false)) {
+    RideControl::Status rc;
+    RideControl::status(rc);
+    RideControl::setGyro(!rc.gyro);
+  }
+#endif
   if (!_modeRequest.exchange(false)) return;
 #if HW_ENABLE_FAN_POWER_MODE
   if (!g_fanModeSettings) return;
@@ -566,7 +571,14 @@ void DisplayManager::pollRideControl() {
   const vrc_state_t state = static_cast<vrc_state_t>(hw::rideControlViewState(rc));
   char app[RideControl::kAppNameMax + 1];
   hw::rideControlViewApp(rc, app);
-  const int16_t steer = rc.enabled ? rc.steer : 0;
+  int16_t steer = rc.enabled ? rc.steer : 0;
+  // Gyro steering on: the bar angle, full deflection at the full-steer angle (0 during the warm-up).
+  int16_t angle = 0;
+  if (homewind_steer_read(&angle, nullptr)) {
+    const int32_t s = static_cast<int32_t>(angle) * RideControl::kSteerFull / HW_RC_STEER_FULL_DECIDEG;
+    steer = static_cast<int16_t>(s > RideControl::kSteerFull ? RideControl::kSteerFull
+                                 : s < -RideControl::kSteerFull ? -RideControl::kSteerFull : s);
+  }
   const bool hold = _vrcPageShown && state == VRC_STATE_APP;
   if (mode != _vrcMode || state != _vrcState || strcmp(app, _vrcApp) != 0 || steer != _vrcSteer ||
       hold != _vrcHold) {
@@ -592,6 +604,20 @@ void DisplayManager::staticVrcPage(bool shown) {
   if (g_displayManager) {
     g_displayManager->_vrcPageShown = shown;
   }
+}
+
+// LVGL task (lock held): a tap sets straight (a flag for the IMU task), a long press only queues
+// the gyro switch for the loop task.
+void DisplayManager::staticVrcSteer(bool longPress) {
+  if (!longPress) {
+    homewind_steer_set_straight();
+  } else if (g_displayManager) {
+    g_displayManager->_gyroToggleRequest = true;
+  }
+}
+
+void DisplayManager::bootKeyTap() {
+  if (_initialized && _vrcPageShown) homewind_steer_set_straight();
 }
 #endif
 

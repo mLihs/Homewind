@@ -1939,6 +1939,11 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
     if (strcasecmp(value, "touch") == 0) setterOk = RideControl::setInput(RideControl::Input::Touch);
     else if (strcasecmp(value, "karoo") == 0) setterOk = RideControl::setInput(RideControl::Input::Karoo);
     else { sendError(request, 400, "ERR:bad_input"); return; }
+#if HW_ENABLE_DISPLAY
+  } else if (strcmp(name, "gyro") == 0) {
+    if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
+    setterOk = RideControl::setGyro(value[0] == '1');
+#endif
   } else if (strcmp(name, "protocol") == 0) {
     RideControl::Protocol protocol;
     if (strcasecmp(value, "obc") == 0) protocol = RideControl::Protocol::Obc;
@@ -1968,8 +1973,9 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
   }
 }
 
-// Exactly one parameter in total: enable=0|1, input=touch|karoo, protocol=obc|zwift or
-// zwift_reset=1. A protocol equal to the running one answers OK without a restart.
+// Exactly one parameter in total: enable=0|1, input=touch|karoo, gyro=0|1 (Touch only),
+// protocol=obc|zwift or zwift_reset=1. A protocol equal to the running one answers OK without a
+// restart.
 void ApiActions::handleRideControlSettings(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
     sendError(request, 503, "System not ready");

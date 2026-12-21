@@ -28,6 +28,9 @@
 #if HW_ENABLE_FAN_SETUP
 #include "FanSetupMode.h"
 #endif
+#if HW_ENABLE_DISPLAY
+#include <homewind_steer.h>
+#endif
 
 namespace RideControl {
 namespace {
@@ -35,6 +38,9 @@ namespace {
 constexpr const char* kNvsNamespace = "homewind";
 constexpr const char* kNvsKey = "ride_ctl";
 constexpr uint8_t kNvsVersion = 1;
+#if HW_ENABLE_DISPLAY
+constexpr const char* kNvsGyroKey = "ride_gyro";  // uint8 0|1, outside the blob: it keeps version 1
+#endif
 
 #pragma pack(push, 1)
 struct NvsData {
@@ -77,6 +83,7 @@ struct Settings {
   Protocol protocol;
   Input input;
   uint32_t serialBase;
+  bool gyro;  // Touch only
 };
 
 struct Entry {
@@ -144,7 +151,7 @@ std::atomic<bool> s_mdnsUp{false};
 std::atomic<bool> s_mdnsBusy{false};
 
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-Settings s_settings = {false, Protocol::Obc, Input::Touch, 0};  // s_mux
+Settings s_settings = {false, Protocol::Obc, Input::Touch, 0, false};  // s_mux
 uint32_t s_changeSeq = 0;                                        // s_mux
 uint32_t s_savedSeq = 0;                                         // s_mux
 // Every switch-off and input change, so the owner task sees one undone before its next pass.
@@ -200,7 +207,7 @@ uint32_t s_karooGen = 0;  // s_karoo.gen as runKaroo() last saw it
 udp_pcb* s_karooPcb = nullptr;
 bool s_karooOpenFailed = false;
 uint32_t s_karooOpenFailMs = 0;
-hw::karoo::SteerMapper s_karooSteer(kSteerParams);
+hw::karoo::SteerMapper s_karooSteer(kSteerParams);  // also maps the Touch gyro angle (one input at a time)
 bool s_companion = false;
 
 // Loop task only.
@@ -231,6 +238,9 @@ bool load(Settings& out) {
   }
   NvsData d;
   const bool read = prefs.getBytesLength(kNvsKey) == sizeof(d) && prefs.getBytes(kNvsKey, &d, sizeof(d)) == sizeof(d);
+#if HW_ENABLE_DISPLAY
+  out.gyro = prefs.getUChar(kNvsGyroKey, 0) == 1;
+#endif
   prefs.end();
   if (!read || d.version != kNvsVersion ||
       d.crc16 != Crc16::calcCRC16(reinterpret_cast<const uint8_t*>(&d), sizeof(d) - sizeof(d.crc16)) ||
@@ -258,9 +268,12 @@ bool save(const Settings& s) {
   if (!prefs.begin(kNvsNamespace, false)) {
     return false;
   }
-  const size_t written = prefs.putBytes(kNvsKey, &d, sizeof(d));
+  bool ok = prefs.putBytes(kNvsKey, &d, sizeof(d)) == sizeof(d);
+#if HW_ENABLE_DISPLAY
+  ok = prefs.putUChar(kNvsGyroKey, s.gyro ? 1 : 0) == 1 && ok;
+#endif
   prefs.end();
-  return written == sizeof(d);
+  return ok;
 }
 
 // skip runs under s_mux: when it returns true, the change is accepted without being applied.
@@ -363,7 +376,7 @@ bool stopRequested() {
 }
 
 // The library ends a running turn and reports every pending tap FAILED through onTapDone(). The
-// Karoo's angle goes with the held steer.
+// Karoo's angle and the mapper (also the gyro's) go with the held steer.
 void releaseAll() {
   s_taps.releasing = true;
   s_switch->releaseAll();
@@ -569,6 +582,23 @@ void karooListen(bool on, uint32_t now) {
   HW_DEBUG_PRINTLN("[RideControl] Karoo receiver open");
 }
 
+// The latest bar angle of the selected input (Karoo or Touch gyro) to steer(). Not valid: a held
+// steer is released once.
+void steerAngle(bool valid, int16_t angle, uint32_t now) {
+  hw::karoo::Side side = hw::karoo::Side::None;
+  float strength = 0.0f;
+  if (valid) {
+    if (!s_karooSteer.update(angle, now, side, strength)) return;
+  } else if (!s_karooSteer.release()) {
+    return;
+  }
+  if (side == hw::karoo::Side::None) {
+    s_switch->steer(hrc::SteerDir::None);
+  } else {
+    s_switch->steer(side == hw::karoo::Side::Left ? hrc::SteerDir::Left : hrc::SteerDir::Right, strength);
+  }
+}
+
 // Once per pass, before the queue: a session change (new or ended) releases the held steer, then
 // the companion's liveness and, while active (a target runs, the input is the Karoo), its angle to
 // steer(). Liveness lost: liveness and angle are cleared and a held steer released once.
@@ -595,20 +625,24 @@ void runKaroo(bool active, uint32_t maxDelayMs) {
     if (s_karooSteer.release()) s_switch->steer(hrc::SteerDir::None);
   }
   if (!active) return;
+  steerAngle(live && angleValid && now - angleMs <= kMaxKarooAgeMs, angle, now);
+}
 
-  hw::karoo::Side side = hw::karoo::Side::None;
-  float strength = 0.0f;
-  if (live && angleValid && now - angleMs <= kMaxKarooAgeMs) {
-    if (!s_karooSteer.update(angle, now, side, strength)) return;
-  } else if (!s_karooSteer.release()) {
-    return;
-  }
-  if (side == hw::karoo::Side::None) {
-    s_switch->steer(hrc::SteerDir::None);
-  } else {
-    s_switch->steer(side == hw::karoo::Side::Left ? hrc::SteerDir::Left : hrc::SteerDir::Right, strength);
+#if HW_ENABLE_DISPLAY
+// Once per pass, before the queue, while active (a target runs, gyro steering is on): the angle the
+// IMU task published (a spinlock read, no I2C). Nothing during the warm-up; held by a finger on the
+// screen, the held angle steers on. Not running (not yet on, no IMU): a held steer released once.
+void runGyro(bool active) {
+  if (!active) return;
+  int16_t angle = 0;
+  uint8_t state = STEER_STATE_WARMUP;
+  if (!homewind_steer_read(&angle, &state)) {
+    steerAngle(false, 0, 0);
+  } else if (state != STEER_STATE_WARMUP) {
+    steerAngle(true, angle, millis());
   }
 }
+#endif
 
 // Runs the library. Its stack may be in PSRAM: this task must never write flash (NVS saves
 // run in loop() on the loop task).
@@ -622,6 +656,9 @@ void taskMain(void*) {
   portEXIT_CRITICAL(&s_mux);
   uint32_t lastLoopMs = millis();
   uint32_t lastStackCheckMs = lastLoopMs - kStackCheckMs;
+#if HW_ENABLE_DISPLAY
+  bool gyroOn = false;
+#endif
 
   for (;;) {
     s_mdnsBusy.store(true);
@@ -632,6 +669,9 @@ void taskMain(void*) {
     const Input wantedInput = fixedInput(s_settings.input);
     const uint32_t wantedOffSeq = s_offSeq;
     const uint32_t wantedInputSeq = s_inputSeq;
+#if HW_ENABLE_DISPLAY
+    const bool gyroSwitch = s_settings.gyro;
+#endif
     portEXIT_CRITICAL(&s_mux);
 
     const bool inputChanged = wantedInputSeq != inputSeq;
@@ -640,6 +680,15 @@ void taskMain(void*) {
       input = wantedInput;
       releaseAll();
     }
+#if HW_ENABLE_DISPLAY
+    // The IMU task reads the bar angle only while gyro steering is on; going off releases.
+    const bool gyro = enabled && input == Input::Touch && gyroSwitch;
+    if (gyro != gyroOn) {
+      gyroOn = gyro;
+      homewind_steer_enable(gyro);
+      if (!gyro) releaseAll();
+    }
+#endif
     const bool stop = stopRequested();
     const bool run = enabled && !stop;
     // Switched off since the last pass, even if on again: stop, then start below.
@@ -664,6 +713,9 @@ void taskMain(void*) {
 
     // First, so a held steer is released before a turn: the library refuses a turn while one is held.
     runKaroo(running && input == Input::Karoo, c.karooDelayMs);
+#if HW_ENABLE_DISPLAY
+    runGyro(running && gyroOn);
+#endif
     Entry e;
     for (size_t i = 0; running && i < kQueueLen && xQueuePeek(s_queue, &e, 0) == pdTRUE; ++i) {
       const bool karoo = static_cast<Source>(e.source) == Source::Karoo;
@@ -728,10 +780,10 @@ bool begin() {
   if (s_started.load(std::memory_order_acquire)) {
     return true;
   }
-  Settings cfg = {false, Protocol::Obc, Input::Touch, 0};
+  Settings cfg = {false, Protocol::Obc, Input::Touch, 0, false};
   bool unsaved = false;
   if (!load(cfg)) {
-    cfg = {false, Protocol::Obc, Input::Touch, newSerialBase()};
+    cfg = {false, Protocol::Obc, Input::Touch, newSerialBase(), false};
     unsaved = !save(cfg);
     if (unsaved) {
       HW_ERROR_PRINTLN("[RideControl] Failed to save to NVS");
@@ -841,6 +893,15 @@ bool setInput(Input input) {
 #endif
 }
 
+bool setGyro(bool on) {
+#if HW_ENABLE_DISPLAY
+  return change([on](Settings& s) { s.gyro = on; }, false);
+#else
+  (void)on;
+  return false;
+#endif
+}
+
 bool setProtocol(Protocol protocol) {
   return change([protocol](Settings& s) { s.protocol = protocol; }, true,
                 [protocol] { return !s_restartWanted && s_status.protocol == protocol; });
@@ -943,6 +1004,7 @@ void status(Status& out) {
   portENTER_CRITICAL(&s_mux);
   out = s_status;
   out.enabled = s_settings.enabled;
+  out.gyro = s_settings.gyro;
   out.saveFailed = s_saveFailed;
   out.restartPending = s_restartWanted;
   portEXIT_CRITICAL(&s_mux);

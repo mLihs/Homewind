@@ -371,11 +371,12 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   let rcSettle = null; // after an accepted request the controls wait for the next frame
   let rcErrorTimer = null;
 
-  // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app]
+  // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app], Touch: [gyro]
   function parseRideControl(u8, off) {
     if (u8.length < off + 8) return null;
     const appLen = u8[off + 7];
     if (appLen > 32 || u8.length < off + 8 + appLen) return null;
+    const gyroAt = off + 8 + appLen;
     return {
       enabled: u8[off] !== 0,
       state: u8[off + 1],
@@ -384,7 +385,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       inputSelectable: u8[off + 4] !== 0,
       companion: u8[off + 5] !== 0,
       restartPending: u8[off + 6] !== 0,
-      app: td.decode(u8.subarray(off + 8, off + 8 + appLen)),
+      app: td.decode(u8.subarray(off + 8, gyroAt)),
+      gyro: u8.length > gyroAt ? u8[gyroAt] !== 0 : null, // null: no gyro steering (Basic, older firmware)
     };
   }
 
@@ -414,6 +416,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     setSeg("rc-protocol-seg", "rcProtocol", zwift ? "zwift" : "obc");
     $("rc-input-field").hidden = !rc.inputSelectable;
     setSeg("rc-input-seg", "rcInput", rc.input === 0 ? "touch" : "karoo");
+    $("rc-gyro-field").hidden = rc.gyro === null;
+    const gyro = $("rc-gyro");
+    if (!rcBusy) gyro.checked = !!rc.gyro;
+    gyro.disabled = locked;
 
     const lines = [];
     lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
@@ -510,6 +516,9 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     if (!section) return;
     $("rc-enable").addEventListener("change", (evt) => {
       setRideControl({ enable: evt.target.checked ? 1 : 0 }, false);
+    });
+    $("rc-gyro").addEventListener("change", (evt) => {
+      setRideControl({ gyro: evt.target.checked ? 1 : 0 }, false);
     });
     section.addEventListener("click", (evt) => {
       const rc = state.rideControl;

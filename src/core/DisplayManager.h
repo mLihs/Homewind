@@ -58,6 +58,12 @@ public:
   /** BOOT key Wi-Fi reset: UI dimmed, pink area from the bottom over pct % of the screen, 0 removes both. Loop task. */
   void setResetProgress(uint8_t pct);
 
+#if HW_ENABLE_RIDE_CONTROL
+  /** BOOT key released within 1 s (loop task): on the control page the bar position becomes
+   *  straight (gyro steering); elsewhere nothing. */
+  void bootKeyTap();
+#endif
+
   /** Detected board revision ("V1", "V1.1"), nullptr before begin() */
   const char* boardRevision() const;
   /** LCD_TE pulses seen during board detection (diagnostics) */
@@ -74,6 +80,7 @@ private:
   void pollRideControl();
   static void staticVrcCommand(vrc_command_t command);
   static void staticVrcPage(bool shown);
+  static void staticVrcSteer(bool longPress);
 #endif
 
   bool _initialized;
@@ -145,6 +152,7 @@ private:
   /* Control page (from pollRideControl); _vrcPageShown is written by the LVGL task */
   std::atomic<bool> _rideControlDirty{false};
   std::atomic<bool> _vrcPageShown{false};
+  std::atomic<bool> _gyroToggleRequest{false};  /* steer bar long press, applied in the loop task */
   vrc_mode_t _vrcMode = VRC_MODE_HIDDEN;
   vrc_state_t _vrcState = VRC_STATE_OFF;
   char _vrcApp[RideControl::kAppNameMax + 1] = {};

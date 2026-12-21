@@ -6,9 +6,13 @@
  * commands from any task. The Karoo companion channel (docs/RIDE_CONTROL_COMPANION.md): its UDP
  * receive callback runs in the lwIP thread, the owner task opens the socket while the feature is
  * on, the input is the Karoo and Wi-Fi is up, and turns the bar angle into steer() calls.
- * Settings: NVS blob `ride_ctl` (namespace "homewind"). Feature switch
- * and input apply at runtime, the protocol and a Zwift reset after a save and a restart.
+ * Touch gyro steering (feature on, input Touch, gyro switch on): the owner task switches the
+ * IMU's steering on and off and feeds its bar angle through the same mapping into steer().
+ * Settings: NVS blob `ride_ctl` (namespace "homewind"), on the Touch the gyro switch in its own
+ * key `ride_gyro` (uint8). Feature switch, input and gyro switch apply at runtime, the protocol
+ * and a Zwift reset after a save and a restart.
  * Missing or invalid blob -> off, OBC, input Touch (Basic: always the Karoo), new serial base.
+ * Missing gyro key -> gyro steering off.
  */
 
 #ifndef HOMEWIND_RIDE_CONTROL_MODULE_H
@@ -50,6 +54,7 @@ struct Status {
   char app[kAppNameMax + 1];    // connected app ("" = generic or none)
   Protocol protocol;            // running protocol; a stored change applies after a reboot
   Input input;
+  bool gyro;                    // stored gyro steering switch (Basic: always false)
   bool companion;               // Karoo companion live: a valid packet within the last 3 s
   int16_t steer;                // last steer sent, -kSteerFull (full left) .. kSteerFull, 0 = straight
   KarooCounters karoo;
@@ -83,6 +88,10 @@ void loop();
 bool setEnabled(bool on);
 /** As setEnabled(). Basic: always false (the input is the Karoo). */
 bool setInput(Input input);
+/** Any task: gyro steering switch, applied at runtime (acts with the feature on and input Touch)
+ *  and saved by loop(); false in the cases of setEnabled(). Gyro steering going off for any
+ *  reason: releaseAll() on the owner task's next pass. Basic: always false (no IMU). */
+bool setGyro(bool on);
 /**
  * Any task: stores the protocol and restarts. loop() saves it and only then calls
  * MaintenanceMode::requestRestartIfIdle(); Status::restartPending is set from here on, also while
