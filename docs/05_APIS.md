@@ -1149,7 +1149,7 @@ The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and labe
 [app_len:uint8][app:bytes]  // as state key rc_app, empty unless state = 3
 ```
 
-**Sent**: On change, to all clients. On client connect and on `telemetry/refresh` without `client_id` it is broadcast to all clients, like `APP_STATUS`; `telemetry/refresh?client_id=` sends it to that client only. Details: `src/web/WEBSOCKET_PROTOCOL.md`.
+**Sent**: On change, to all clients. On client connect it is broadcast to all clients, like `APP_STATUS`. `telemetry/refresh` without `client_id` also broadcasts it; `telemetry/refresh?client_id=` sends it to that client, and the next poll broadcasts the current state to all clients. A broadcast that reached no client is retried by the next poll. Details: `src/web/WEBSOCKET_PROTOCOL.md`.
 
 ---
 

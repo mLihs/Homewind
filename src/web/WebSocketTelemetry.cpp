@@ -666,6 +666,7 @@ void WebSocketTelemetry::emitFrameToClient(uint32_t clientId, TelemetryFrameType
 #if HW_ENABLE_RIDE_CONTROL
     case TelemetryFrameType::RIDE_CONTROL:
       payloadLen = buildRideControl(frameBuffer + 1, MAX_FRAME_SIZE - 1);
+      lastRcLen = 0;  // loop task only: the next poll rebroadcasts the state to all clients
       break;
 #endif
     default:
@@ -750,11 +751,11 @@ void WebSocketTelemetry::emitFrame(TelemetryFrameType frameType) {
 #endif
 #if HW_ENABLE_RIDE_CONTROL
     case TelemetryFrameType::RIDE_CONTROL:
-      // The payload the poll stored; a send not queued for every client is retried by the next poll
+      // The payload the poll stored; a broadcast that reached no client is retried by the next poll
       if (lastRcLen == 0) return;
       frameBuffer[0] = static_cast<uint8_t>(frameType);
       memcpy(frameBuffer + 1, lastRcPayload, lastRcLen);
-      if (wsSocket->binaryAll(frameBuffer, lastRcLen + 1) != AsyncWebSocket::ENQUEUED) {
+      if (wsSocket->binaryAll(frameBuffer, lastRcLen + 1) == AsyncWebSocket::DISCARDED) {
         lastRcLen = 0;
       }
       return;

@@ -367,6 +367,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     MAINTENANCE_MODE: MSG_BUSY,
   };
   let rcBusy = false;
+  let rcRequest = false; // an HTTP request is in flight; a reconnect must not release the lock
   let rcSettle = null; // after an accepted request the controls wait for the next frame
   let rcErrorTimer = null;
 
@@ -415,7 +416,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     setSeg("rc-input-seg", "rcInput", rc.input === 0 ? "touch" : "karoo");
 
     const lines = [];
-    if (rc.input === 1) lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
+    lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
     lines.push("Shifting and steering: " + ((rc.state === 3 && rc.app ? "Active: " + rc.app : RC_STATES[rc.state]) || RC_STATES[0]));
     if (rc.restartPending) lines.push("Restart pending");
     $("rc-status").innerHTML = lines.map((l) => `<div>${window.escapeHtml(l)}</div>`).join("");
@@ -446,9 +447,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   async function setRideControl(params, restarts) {
     if (rcBusy) return;
     rcBusy = true;
+    rcRequest = true;
     $("rc-error").hidden = true;
     renderRideControl();
     const res = await window.ApiV1.rideControlSettings(params);
+    rcRequest = false;
     if (!res.ok) {
       rcBusy = false;
       showRideControlError(res);
@@ -490,14 +493,14 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       "Homewind restarts and Zwift sees it as a new device. Pair it again and restart Zwift.",
       "Zwift Reset", { zwift_reset: 1 }, onCancel);
   }
-  window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1;
+  window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1 && !rcBusy && !state.rideControl.restartPending;
   window.confirmZwiftReset = confirmZwiftReset;
 
   // A reconnect may reach other firmware (OTA): wait for the first valid RIDE_CONTROL frame
   function resetRideControl() {
     state.rideControl = null;
     clearTimeout(rcSettle); rcSettle = null;
-    rcBusy = false;
+    rcBusy = rcRequest;
     const section = $("rc-section");
     if (section) section.hidden = true;
   }
