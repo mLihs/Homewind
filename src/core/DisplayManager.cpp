@@ -128,10 +128,12 @@ bool DisplayManager::begin() {
   }
 
   homewind_init();
+  lcd_lvgl_lock(-1);
   homewind_set_fan_control_callbacks(staticHrShift, staticFanMode);
 #if HW_ENABLE_RIDE_CONTROL
   homewind_set_vrc_callbacks(staticVrcCommand, staticVrcPage);
 #endif
+  lcd_lvgl_unlock();
 
   _initialized = true;
   HW_DEBUG_PRINTF("[Display] Initialized (board %s, TE pulses %lu)\n",
