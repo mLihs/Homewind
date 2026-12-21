@@ -1640,15 +1640,16 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
   ) {
     RideControl::Status rc;
     RideControl::status(rc);
+    // Short keys: with every line at its longest the answer stays within OUT_BUF_SIZE.
     if (!appendf(out, OUT_BUF_SIZE, used,
-                 "rc_drop_input=%lu\nrc_drop_age=%lu\nrc_drop_burst=%lu\nrc_drop_queue=%lu\n"
-                 "rc_stack_free_min=%lu\nrc_max_loop_gap_ms=%lu\n"
-                 "rc_drop_stopped=%lu\nrc_save_failed=%d\nrc_restart_pending=%d\n",
+                 "rc_d_input=%lu\nrc_d_age=%lu\nrc_d_burst=%lu\nrc_d_queue=%lu\n"
+                 "rc_stack_min=%lu\nrc_gap_ms=%lu\n"
+                 "rc_d_stop=%lu\nrc_d_notsent=%lu\nrc_save_fail=%d\nrc_restart=%d\n",
                  static_cast<unsigned long>(rc.dropInput), static_cast<unsigned long>(rc.dropAge),
                  static_cast<unsigned long>(rc.dropBurst), static_cast<unsigned long>(rc.dropQueueFull),
                  static_cast<unsigned long>(rc.stackFreeMin), static_cast<unsigned long>(rc.maxLoopGapMs),
-                 static_cast<unsigned long>(rc.dropStopped), rc.saveFailed ? 1 : 0,
-                 rc.restartPending ? 1 : 0)) {
+                 static_cast<unsigned long>(rc.dropStopped), static_cast<unsigned long>(rc.dropNotSent),
+                 rc.saveFailed ? 1 : 0, rc.restartPending ? 1 : 0)) {
       truncated = true;
     }
   }
@@ -1916,7 +1917,8 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
 // steer=left|right|none (need the feature on) or enable=0|1, input=touch|karoo,
 // protocol=obc|zwift, zwift_reset=1 (work with the feature off; protocol and zwift_reset save
 // and restart by themselves). 200 OK; 400 ERR:bad_input; 409 ERR:ridecontrol_off,
-// ERR:input_fixed (Basic) or ERR:maintenance_active; 503 ERR:queue_full or ERR:not_started.
+// ERR:input_fixed (Basic), ERR:maintenance_active or ERR:restart_pending; 503 ERR:queue_full or
+// ERR:not_started.
 // Commands post as Source::Test, which no input filter drops.
 void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
@@ -1978,6 +1980,8 @@ void ApiActions::handleRideControlCmd(AsyncWebServerRequest* request) {
 #endif
     } else if (MaintenanceMode::admissionClosed()) {
       sendError(request, 409, "ERR:maintenance_active");
+    } else if (MaintenanceMode::restartPending()) {
+      sendError(request, 409, "ERR:restart_pending");
     } else {
       sendError(request, 503, "ERR:not_started");
     }

@@ -594,15 +594,16 @@ fan_setup_result=<saved|unchanged|failed|ended>   (once per boot after leaving t
 mode=fan_setup                 (in the fan setup mode, instead of fan_setup=1)
 board=<V1|V1.1>                (Touch only)
 te_pulses=<n>                  (Touch only)
-rc_drop_input=<n>              (test build --rc-cmd only, see Ride Control test entry)
-rc_drop_age=<n>
-rc_drop_burst=<n>
-rc_drop_queue=<n>
-rc_stack_free_min=<bytes>
-rc_max_loop_gap_ms=<ms>
-rc_drop_stopped=<n>
-rc_save_failed=0|1
-rc_restart_pending=0|1
+rc_d_input=<n>                 (test build --rc-cmd only, see Ride Control test entry)
+rc_d_age=<n>
+rc_d_burst=<n>
+rc_d_queue=<n>
+rc_stack_min=<bytes>
+rc_gap_ms=<ms>
+rc_d_stop=<n>
+rc_d_notsent=<n>
+rc_save_fail=0|1
+rc_restart=0|1
 truncated=1                    (if response was truncated)
 ```
 
@@ -674,7 +675,9 @@ Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1
 - `shift`, `turn`, `steer`: a command, posted as its own source, which the input filter never drops. `steer=left|right` is full strength and is held until `steer=none`. They need the feature switch on.
 - `enable`, `input`, `protocol`, `zwift_reset`: the module's settings, so a device test needs no UI. They work with the feature off. `enable` and `input` apply at once and are saved. `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
 
-The same builds add the module's counters and save state to `system/info` (`rc_drop_*`, `rc_stack_free_min`, `rc_max_loop_gap_ms`, `rc_save_failed`, `rc_restart_pending`).
+Once a restart is pending (after `protocol` or `zwift_reset` is saved, or any other restart), settings answer `409` `ERR:restart_pending`: a change accepted before is saved before the restart.
+
+The same builds add the module's counters and save state to `system/info`: drops `rc_d_input` (not the selected input), `rc_d_age` (Karoo command too old), `rc_d_burst` (4 taps pending, or refused), `rc_d_queue` (queue full), `rc_d_stop` (no target running), `rc_d_notsent` (shift or turn with no app, or a shift the library did not send); `rc_stack_min` (owner task stack high-water mark), `rc_gap_ms` (longest gap between two library loops), `rc_save_fail`, `rc_restart`.
 
 | Answer | Meaning |
 |--------|---------|
@@ -683,6 +686,7 @@ The same builds add the module's counters and save state to `system/info` (`rc_d
 | `409` `ERR:ridecontrol_off` | command while the feature switch is off |
 | `409` `ERR:input_fixed` | `input` on the Basic |
 | `409` `ERR:maintenance_active` | a setting was refused because maintenance admission is closed |
+| `409` `ERR:restart_pending` | a setting was refused because a restart is pending |
 | `503` `ERR:queue_full` | command queue full |
 | `503` `ERR:not_started` | a setting was refused because the module is not started |
 | `503` `System not ready` | system not ready |

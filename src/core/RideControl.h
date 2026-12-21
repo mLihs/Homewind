@@ -40,6 +40,7 @@ struct Status {
   uint32_t dropAge;             // Karoo command older than 1.5 s when taken
   uint32_t dropBurst;           // shift or turn: 4 taps pending in the library, or it refused (Failed)
   uint32_t dropStopped;         // taken while no target runs (off, maintenance, restart)
+  uint32_t dropNotSent;         // shift or turn refused with NoApp, or a shift the library reported not sent
   uint32_t dropQueueFull;
   uint32_t stackFreeMin;        // owner task stack high-water mark, bytes
   uint32_t maxLoopGapMs;        // longest time between two library loop() calls
@@ -52,11 +53,13 @@ struct Status {
 bool begin();
 
 /** Loop task: saves changed settings (a failed write is retried every 5 s), then requests the
- *  restart for a protocol change or Zwift reset. From maintenance admission on it writes nothing. */
+ *  restart for a protocol change or Zwift reset once no newer change is unsaved. From maintenance
+ *  admission on it writes nothing. */
 void loop();
 
-/** Any task: applied at runtime, saved by loop(). False before begin() or once maintenance
- *  admission is closed. */
+/** Any task: applied at runtime, saved by loop(). False before begin(), once maintenance
+ *  admission is closed or once a restart is pending (MaintenanceMode::restartPending()). The
+ *  owner task sees every switch-off and input change, also when undone before its next pass. */
 bool setEnabled(bool on);
 /** As setEnabled(). Basic: always false (the input is the Karoo). */
 bool setInput(Input input);
@@ -65,7 +68,7 @@ bool setInput(Input input);
  * MaintenanceMode::requestRestart(); until the save succeeds Status::restartPending stays set and
  * a failed write shows in Status::saveFailed. A request not yet saved when maintenance is
  * admitted is dropped (maintenance owns NVS and the restart).
- * @return false before begin() or once maintenance admission is closed
+ * @return false before begin(), once maintenance admission is closed or a restart is pending
  */
 bool setProtocol(Protocol protocol);
 /** As setProtocol(), with a new serial base (Zwift sees a new device). */

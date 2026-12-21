@@ -82,14 +82,20 @@ struct Entry {
 // turn for its hold time (the library reports no end for a turn).
 class TapCounter : public hrc::RideTarget::Listener {
  public:
-  void onTapDone(hrc::Command c, hrc::RideResult) override {
-    if ((c == hrc::Command::ShiftUp || c == hrc::Command::ShiftDown) && shifts > 0) shifts--;
+  void onTapDone(hrc::Command c, hrc::RideResult r) override {
+    if ((c == hrc::Command::ShiftUp || c == hrc::Command::ShiftDown) && shifts > 0) {
+      shifts--;
+      if (r != hrc::RideResult::Sent) notSent++;
+    }
   }
-  int pending(uint32_t now) {
-    if (turnActive && static_cast<int32_t>(now - turnEndMs) >= 0) turnActive = false;
+  // loopMs: the time passed to the last library loop(). The library ends a turn in the first
+  // loop() at or past its end, so it counts until then.
+  int pending(uint32_t loopMs) {
+    if (turnActive && static_cast<int32_t>(loopMs - turnEndMs) >= 0) turnActive = false;
     return shifts + (turnActive ? 1 : 0);
   }
   int shifts = 0;
+  uint32_t notSent = 0;
   bool turnActive = false;
   uint32_t turnEndMs = 0;
 };
@@ -131,6 +137,9 @@ portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 Settings s_settings = {false, Protocol::Obc, Input::Touch, 0};  // s_mux
 uint32_t s_changeSeq = 0;                                        // s_mux
 uint32_t s_savedSeq = 0;                                         // s_mux
+// Every switch-off and input change, so the owner task sees one undone before its next pass.
+uint32_t s_offSeq = 0;                                           // s_mux
+uint32_t s_inputSeq = 0;                                         // s_mux
 bool s_restartWanted = false;                                    // s_mux
 bool s_saveFailed = false;                                       // s_mux
 Status s_status = {};                                            // s_mux
@@ -201,6 +210,11 @@ bool change(F apply, bool restart) {
     return false;
   }
   portENTER_CRITICAL(&s_mux);
+  // Under s_mux: loop() requests its restart under it only when no newer change is unsaved.
+  if (MaintenanceMode::restartPending()) {
+    portEXIT_CRITICAL(&s_mux);
+    return false;
+  }
   apply(s_settings);
   s_changeSeq++;
   s_restartWanted = s_restartWanted || restart;
@@ -302,7 +316,7 @@ void dropQueued(Counters& c) {
   }
 }
 
-void runCommand(const Entry& e, Input input, Counters& c) {
+void runCommand(const Entry& e, Input input, uint32_t loopMs, Counters& c) {
   const Source source = static_cast<Source>(e.source);
   if ((source == Source::Touch && input != Input::Touch) || (source == Source::Karoo && input != Input::Karoo)) {
     c.dropInput++;
@@ -316,7 +330,7 @@ void runCommand(const Entry& e, Input input, Counters& c) {
   switch (command) {
     case Command::ShiftUp:
     case Command::ShiftDown: {
-      if (s_taps.pending(millis()) >= kMaxPendingTaps) {
+      if (s_taps.pending(loopMs) >= kMaxPendingTaps) {
         c.dropBurst++;
         return;
       }
@@ -326,22 +340,25 @@ void runCommand(const Entry& e, Input input, Counters& c) {
       if (r != hrc::RideResult::Sent) {
         if (s_taps.shifts > 0) s_taps.shifts--;
         if (r == hrc::RideResult::Failed) c.dropBurst++;
+        else if (r == hrc::RideResult::NoApp) s_taps.notSent++;
       }
       break;
     }
     case Command::TurnLeft:
     case Command::TurnRight: {
-      const uint32_t now = millis();
-      if (s_taps.pending(now) >= kMaxPendingTaps) {
+      if (s_taps.pending(loopMs) >= kMaxPendingTaps) {
         c.dropBurst++;
         return;
       }
       const hrc::RideResult r = s_switch->turn(command == Command::TurnLeft ? hrc::SteerDir::Left : hrc::SteerDir::Right);
       if (r == hrc::RideResult::Sent) {
+        // The library times the turn from its last loop() as well.
         s_taps.turnActive = true;
-        s_taps.turnEndMs = now + hrc::kTurnHoldMs;
+        s_taps.turnEndMs = loopMs + hrc::kTurnHoldMs;
       } else if (r == hrc::RideResult::Failed) {
         c.dropBurst++;
+      } else if (r == hrc::RideResult::NoApp) {
+        s_taps.notSent++;
       }
       break;
     }
@@ -368,6 +385,8 @@ void taskMain(void*) {
   bool running = false;
   portENTER_CRITICAL(&s_mux);
   Input input = fixedInput(s_settings.input);
+  uint32_t offSeq = s_offSeq;
+  uint32_t inputSeq = s_inputSeq;
   portEXIT_CRITICAL(&s_mux);
   uint32_t lastLoopMs = millis();
   uint32_t lastStackCheckMs = lastLoopMs - kStackCheckMs;
@@ -379,17 +398,22 @@ void taskMain(void*) {
     portENTER_CRITICAL(&s_mux);
     const bool enabled = s_settings.enabled;
     const Input wantedInput = fixedInput(s_settings.input);
+    const uint32_t wantedOffSeq = s_offSeq;
+    const uint32_t wantedInputSeq = s_inputSeq;
     portEXIT_CRITICAL(&s_mux);
 
-    if (wantedInput != input) {
+    if (wantedInputSeq != inputSeq) {
+      inputSeq = wantedInputSeq;
       input = wantedInput;
       s_switch->releaseAll();
     }
     const bool run = enabled && !stopRequested();
-    if (running && !run) {
+    // Switched off since the last pass, even if on again: stop, then start below.
+    if (running && (!run || wantedOffSeq != offSeq)) {
       stopTarget();
       running = false;
     }
+    offSeq = wantedOffSeq;
     if (!running) {
       dropQueued(c);
       if (run) {
@@ -403,7 +427,7 @@ void taskMain(void*) {
 
     Entry e;
     for (size_t i = 0; running && i < kQueueLen && xQueueReceive(s_queue, &e, 0) == pdTRUE; ++i) {
-      runCommand(e, input, c);
+      runCommand(e, input, lastLoopMs, c);
     }
 
     const uint32_t now = millis();
@@ -428,6 +452,7 @@ void taskMain(void*) {
     s_status.dropAge = c.dropAge;
     s_status.dropBurst = c.dropBurst;
     s_status.dropStopped = c.dropStopped;
+    s_status.dropNotSent = s_taps.notSent;
     s_status.stackFreeMin = c.stackFreeMin;
     s_status.maxLoopGapMs = c.maxGapMs;
     portEXIT_CRITICAL(&s_mux);
@@ -508,9 +533,15 @@ void loop() {
     return;
   }
   const bool ok = save(cfg);
+  bool restarting = false;
   portENTER_CRITICAL(&s_mux);
   s_saveFailed = !ok;
   if (ok) s_savedSeq = seq;
+  // A change accepted during the save is saved first; from the request on, change() refuses.
+  if (ok && restart && seq == s_changeSeq) {
+    MaintenanceMode::requestRestart();
+    restarting = true;
+  }
   portEXIT_CRITICAL(&s_mux);
   s_saveRetryWait = !ok;
   if (!ok) {
@@ -518,19 +549,24 @@ void loop() {
     HW_ERROR_PRINTLN("[RideControl] Failed to save to NVS, retrying");
     return;
   }
-  if (restart) {
+  if (restarting) {
     HW_DEBUG_PRINTLN("[RideControl] Saved, restarting");
-    MaintenanceMode::requestRestart();
   }
 }
 
 bool setEnabled(bool on) {
-  return change([on](Settings& s) { s.enabled = on; }, false);
+  return change([on](Settings& s) {
+    if (s.enabled && !on) s_offSeq++;
+    s.enabled = on;
+  }, false);
 }
 
 bool setInput(Input input) {
 #if HW_ENABLE_DISPLAY
-  return change([input](Settings& s) { s.input = input; }, false);
+  return change([input](Settings& s) {
+    if (s.input != input) s_inputSeq++;
+    s.input = input;
+  }, false);
 #else
   (void)input;
   return false;

@@ -114,10 +114,10 @@ public:
     if (s == MaintState::IDLE || s == MaintState::ACKED || s == MaintState::FAILED) return;
 
     if (_waitingForRide) {
-      if (port.rideControlStopped()) {
-        ack(port);
-      } else if (elapsedSince(nowMs, _requestedAtMs) > kTotalMs) {
+      if (elapsedSince(nowMs, _requestedAtMs) > kTotalMs) {
         fail(port, nowMs);
+      } else if (port.rideControlStopped()) {
+        ack(port);
       }
       return;
     }

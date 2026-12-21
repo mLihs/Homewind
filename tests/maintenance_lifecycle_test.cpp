@@ -230,8 +230,33 @@ static void testAckWaitsForRideControl() {
   ble->tick(MaintenanceLifecycle::kTotalMs + 1, q);
   CHECK(ble->state() == MaintState::FAILED && ble->failedStep() == MaintState::REMOVING);
   CHECK(ble->restartRequired() && q.discards == 1);
+
+  // The total deadline is strict: a stop seen only after it does not ACK.
+  MaintenanceLifecycle* edge = fresh();
+  FakePort r;
+  r.running = false;
+  r.rideStopped = false;
+  edge->request(MaintReason::OTA, 0);
+  edge->tick(1, r);
+  r.rideStopped = true;
+  edge->tick(MaintenanceLifecycle::kTotalMs + 1, r);
+  CHECK(edge->state() == MaintState::FAILED && edge->result() == MaintResult::FAILED);
+  CHECK(edge->failedStep() == MaintState::REQUESTED && edge->restartRequired());
+  CHECK(r.discards == 1 && g_signals == 1);
+
+  MaintenanceLifecycle* last = fresh();
+  FakePort s;
+  s.running = false;
+  s.rideStopped = false;
+  last->request(MaintReason::OTA, 0);
+  last->tick(1, s);
+  s.rideStopped = true;
+  last->tick(MaintenanceLifecycle::kTotalMs, s);
+  CHECK(last->state() == MaintState::ACKED && last->result() == MaintResult::ACK);
   delete lc;
   delete ble;
+  delete edge;
+  delete last;
 }
 
 static void testDownloadAdmission() {

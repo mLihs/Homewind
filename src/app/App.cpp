@@ -1292,6 +1292,11 @@ void App::loopSubsystems() {
 #if HW_ENABLE_OTA
       busy = busy || (firmwareUpdateManager && firmwareUpdateManager->isUpdating());
 #endif
+#if HW_ENABLE_RIDE_CONTROL
+      RideControl::Status rc;
+      RideControl::status(rc);
+      busy = busy || rc.state == RideControl::StateKind::App;
+#endif
 #if HW_ENABLE_BLE
       if (bleManager && bleReady) {
         // A trainer on mains stays READY all day; only riding counts as busy.

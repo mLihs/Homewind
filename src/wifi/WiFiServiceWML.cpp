@@ -55,6 +55,8 @@ void addMdnsIdentityRecords() {
 // Ride Control adds and removes its mDNS services from its own task. It sees mDNS up only while
 // WML is online (WML begins mDNS before that). WML ends mDNS inside its loop() as soon as it
 // sees the station down, so Ride Control is told first and WML waits until it has withdrawn.
+// After kRideMdnsReleaseMaxMs WML runs anyway, but mDNS is reported up again only once Ride
+// Control has withdrawn: the library adds its services again only after it has removed them.
 constexpr uint32_t kRideMdnsReleaseMaxMs = 1000;
 bool s_rideMdnsUp = false;
 bool s_rideMdnsReleasing = false;
@@ -73,8 +75,11 @@ bool rideMdnsReleased(const WML::WiFiManagerLite& wm) {
     s_rideMdnsReleaseMs = millis();
   }
   if (s_rideMdnsReleasing) {
-    if (!RideControl::mdnsIdle() && millis() - s_rideMdnsReleaseMs < kRideMdnsReleaseMaxMs) return false;
-    s_rideMdnsReleasing = false;
+    if (RideControl::mdnsIdle()) {
+      s_rideMdnsReleasing = false;
+    } else if (millis() - s_rideMdnsReleaseMs < kRideMdnsReleaseMaxMs) {
+      return false;
+    }
   }
   return true;
 }
