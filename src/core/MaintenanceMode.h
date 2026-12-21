@@ -78,8 +78,11 @@ namespace MaintenanceMode {
   bool restartRequired();
   void setRestartRequired();
 
-  /** Reboot from loop() after a 250 ms grace (HTTP handler replies first). */
+  /** Reboot from loop() after a 250 ms grace (HTTP handler replies first), once Ride Control
+   *  has stopped (at most 1 s). */
   void requestRestart();
+  /** Any task: requestRestart() was called. */
+  bool restartPending();
 
   /** WiFi reset from loop(); false (409) unless the lifecycle is IDLE. */
   bool requestWifiReset();

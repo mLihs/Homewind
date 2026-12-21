@@ -4,7 +4,7 @@
  *
  * One owner task runs the HomewindRideControl library; Touch, Karoo and the test API post
  * commands from any task. Settings: NVS blob `ride_ctl` (namespace "homewind"). Feature switch
- * and input apply at runtime, the protocol and a Zwift reset after a reboot.
+ * and input apply at runtime, the protocol and a Zwift reset after a save and a restart.
  * Missing or invalid blob -> off, OBC, input Touch (Basic: always the Karoo), new serial base.
  */
 
@@ -38,26 +38,37 @@ struct Status {
   bool companion;               // Karoo companion live (package 3: always false)
   uint32_t dropInput;           // source is not the selected input
   uint32_t dropAge;             // Karoo command older than 1.5 s when taken
-  uint32_t dropBurst;           // 4 shifts still pending in the library
+  uint32_t dropBurst;           // shift or turn: 4 taps pending in the library, or it refused (Failed)
+  uint32_t dropStopped;         // taken while no target runs (off, maintenance, restart)
   uint32_t dropQueueFull;
   uint32_t stackFreeMin;        // owner task stack high-water mark, bytes
   uint32_t maxLoopGapMs;        // longest time between two library loop() calls
+  bool saveFailed;              // last settings write failed; loop() retries every 5 s
+  bool restartPending;          // protocol change or Zwift reset waits for its save and the restart
 };
 
 /** Loop task, once at boot, never in fan setup mode: loads the settings, builds the stored
  *  protocol and starts the owner task. */
 bool begin();
 
-/** Loop task: saves a queued settings change. */
+/** Loop task: saves changed settings (a failed write is retried every 5 s), then requests the
+ *  restart for a protocol change or Zwift reset. From maintenance admission on it writes nothing. */
 void loop();
 
-/** Any task. False before begin() or once maintenance admission is closed. */
+/** Any task: applied at runtime, saved by loop(). False before begin() or once maintenance
+ *  admission is closed. */
 bool setEnabled(bool on);
-/** Basic: always false (the input is the Karoo). */
+/** As setEnabled(). Basic: always false (the input is the Karoo). */
 bool setInput(Input input);
-/** Stored only; the caller restarts. */
+/**
+ * Any task: stores the protocol and restarts. loop() saves it and only then calls
+ * MaintenanceMode::requestRestart(); until the save succeeds Status::restartPending stays set and
+ * a failed write shows in Status::saveFailed. A request not yet saved when maintenance is
+ * admitted is dropped (maintenance owns NVS and the restart).
+ * @return false before begin() or once maintenance admission is closed
+ */
 bool setProtocol(Protocol protocol);
-/** Stores a new serial base (Zwift sees a new device); the caller restarts. */
+/** As setProtocol(), with a new serial base (Zwift sees a new device). */
 bool zwiftReset();
 
 /**
@@ -67,8 +78,16 @@ bool zwiftReset();
  */
 bool post(Source source, Command command, int16_t value = kSteerFull);
 
-/** Wi-Fi service, after every MDNS.begin(): the running target announces itself again. */
-void noteMdnsBegun();
+/** Wi-Fi service: true once mDNS has begun after a connect, false before mDNS may end. The
+ *  library sees Wi-Fi as up only while this is true. */
+void setMdnsUp(bool up);
+/** Any task: no mDNS call of the owner task can follow (its services are withdrawn after
+ *  setMdnsUp(false), or no target runs). mDNS must not end before this is true. */
+bool mdnsIdle();
+
+/** Any task: no target runs. Once maintenance admission is closed or a restart is pending, none
+ *  starts again; maintenance ACK and the restart wait for this. */
+bool stopped();
 
 /** Any task. */
 void status(Status& out);

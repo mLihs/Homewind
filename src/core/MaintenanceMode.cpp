@@ -21,6 +21,10 @@ extern FanController* g_fanController;
 extern FanHRAdapter* g_fanHrAdapter;
 #endif
 
+#if HW_ENABLE_RIDE_CONTROL
+#include "RideControl.h"
+#endif
+
 #if HW_ENABLE_BLE
 #include "BLERelayManager.h"
 extern BLERelayManager* g_bleRelayManager;
@@ -40,6 +44,7 @@ struct FactoryResetReport {
 constexpr uint32_t kReportBoots = 2;   // AP-mode boot after the reset + the boot after WiFi setup
 constexpr uint32_t kReportMagic = 0x48574652;   // "HWFR"
 constexpr uint32_t kRebootGraceMs = 250;
+constexpr uint32_t kRebootRideStopMaxMs = 1000;
 
 RTC_NOINIT_ATTR FactoryResetReport s_rtcReport;
 FactoryResetReport s_bootReport = {0, 0, 0, 0};
@@ -69,6 +74,14 @@ SemaphoreHandle_t ackSem() {
 
 void giveAck() {
   xSemaphoreGive(ackSem());
+}
+
+bool rideStopped() {
+#if HW_ENABLE_RIDE_CONTROL
+  return RideControl::stopped();
+#else
+  return true;
+#endif
 }
 
 class LoopPort : public hw::MaintPort {
@@ -125,6 +138,9 @@ public:
 #if HW_ENABLE_FANS
     if (g_fanController) g_fanController->discardQueue();
 #endif
+  }
+  bool rideControlStopped() override {
+    return rideStopped();
   }
 };
 
@@ -281,6 +297,10 @@ void requestRestart() {
   s_restartRequested = true;
 }
 
+bool restartPending() {
+  return s_restartRequested;
+}
+
 bool requestWifiReset() {
   if (s_lc.admissionClosed()) return false;
   s_wifiResetRequested = true;
@@ -360,7 +380,8 @@ void loop() {
     s_restartArmed = true;
     s_restartAtMs = now;
   }
-  if (s_restartArmed && now - s_restartAtMs >= kRebootGraceMs) {
+  if (s_restartArmed && now - s_restartAtMs >= kRebootGraceMs &&
+      (rideStopped() || now - s_restartAtMs >= kRebootRideStopMaxMs)) {
     HW_DEBUG_PRINTLN("[MaintenanceMode] Restarting");
     ESP.restart();
   }

@@ -46,6 +46,7 @@ public:
   virtual bool bleQuiesced() = 0;
   virtual bool removeSensors() = 0;
   virtual void discardQueues() = 0;       // BLE + fan queues, both stopped for good
+  virtual bool rideControlStopped() = 0;  // its own task stops at admission; ACK waits for it
 };
 
 class MaintenanceLifecycle {
@@ -112,11 +113,20 @@ public:
     const MaintState s = state();
     if (s == MaintState::IDLE || s == MaintState::ACKED || s == MaintState::FAILED) return;
 
+    if (_waitingForRide) {
+      if (port.rideControlStopped()) {
+        ack(port);
+      } else if (elapsedSince(nowMs, _requestedAtMs) > kTotalMs) {
+        fail(port, nowMs);
+      }
+      return;
+    }
+
     if (s == MaintState::REQUESTED) {
       port.stopFans();
       port.stopHrAdapter();
       if (!port.bleRunning()) {
-        ack(port);
+        stepsDone(port);
         return;
       }
       _discoveryWasOpen = port.quiesceBle();
@@ -147,7 +157,7 @@ public:
     }
     if (state() == MaintState::REMOVING) {
       if (port.removeSensors()) {
-        ack(port);
+        stepsDone(port);
       } else {
         fail(port, nowMs);
       }
@@ -195,6 +205,7 @@ private:
   uint32_t _requestedAtMs = 0;
   uint32_t _stepStartMs = 0;
   bool _discoveryWasOpen = false;
+  bool _waitingForRide = false;   // steps done, the state stays until ride control has stopped
   std::atomic<uint8_t> _failedStep{static_cast<uint8_t>(MaintState::IDLE)};
   std::atomic<uint32_t> _failedElapsedMs{0};
 
@@ -228,6 +239,14 @@ private:
     _result.compare_exchange_strong(expected, static_cast<uint8_t>(r));
     if (r != MaintResult::ACK) _restartRequired.store(true);
     if (_signal) _signal();
+  }
+
+  void stepsDone(MaintPort& port) {
+    if (port.rideControlStopped()) {
+      ack(port);
+    } else {
+      _waitingForRide = true;
+    }
   }
 
   void ack(MaintPort& port) {

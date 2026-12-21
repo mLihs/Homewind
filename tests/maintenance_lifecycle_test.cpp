@@ -27,6 +27,7 @@ struct FakePort : MaintPort {
   bool doneSeen = false;
   bool quiesced = false;
   bool removeOk = true;
+  bool rideStopped = true;
   int fansStopped = 0, adapterStopped = 0, quiesceCalls = 0, removeCalls = 0, discards = 0;
   bool bleRunning() override { return running; }
   void stopFans() override { fansStopped++; }
@@ -36,6 +37,7 @@ struct FakePort : MaintPort {
   bool bleQuiesced() override { return quiesced; }
   bool removeSensors() override { removeCalls++; return removeOk; }
   void discardQueues() override { discards++; }
+  bool rideControlStopped() override { return rideStopped; }
 };
 
 static constexpr uint32_t kScansMs = 8000;
@@ -200,6 +202,38 @@ static void testBleNotRunningAcksImmediately() {
   delete lc;
 }
 
+// ACK only once ride control has stopped; the steps are not run again while waiting.
+static void testAckWaitsForRideControl() {
+  MaintenanceLifecycle* lc = fresh();
+  FakePort p;
+  p.running = false;
+  p.rideStopped = false;
+  lc->request(MaintReason::OTA, 0);
+  lc->tick(1, p);
+  CHECK(lc->state() == MaintState::REQUESTED && lc->result() == MaintResult::PENDING);
+  lc->tick(200, p);
+  CHECK(lc->result() == MaintResult::PENDING && p.fansStopped == 1 && p.discards == 0);
+  p.rideStopped = true;
+  lc->tick(210, p);
+  CHECK(lc->state() == MaintState::ACKED && lc->result() == MaintResult::ACK);
+  CHECK(p.discards == 1 && g_signals == 1);
+
+  MaintenanceLifecycle* ble = fresh();
+  FakePort q;
+  q.quiesced = true;
+  q.rideStopped = false;
+  ble->request(MaintReason::MANUAL, 0);
+  ble->tick(1, q);
+  CHECK(ble->state() == MaintState::REMOVING && q.removeCalls == 1);
+  ble->tick(MaintenanceLifecycle::kTotalMs, q);
+  CHECK(ble->result() == MaintResult::PENDING && q.removeCalls == 1);
+  ble->tick(MaintenanceLifecycle::kTotalMs + 1, q);
+  CHECK(ble->state() == MaintState::FAILED && ble->failedStep() == MaintState::REMOVING);
+  CHECK(ble->restartRequired() && q.discards == 1);
+  delete lc;
+  delete ble;
+}
+
 static void testDownloadAdmission() {
   MaintenanceLifecycle* lc = fresh();
   std::atomic<uint8_t> fw{static_cast<uint8_t>(FwPhase::IDLE)};
@@ -312,6 +346,7 @@ int main() {
   testRemoveFails();
   testWrapAround();
   testBleNotRunningAcksImmediately();
+  testAckWaitsForRideControl();
   testDownloadAdmission();
   testAbortInQuiescing();
   testAbortOutsideQuiescing();

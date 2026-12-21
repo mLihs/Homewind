@@ -53,7 +53,8 @@ constexpr TickType_t kPeriodTicks = pdMS_TO_TICKS(5);
 constexpr uint32_t kStackCheckMs = 1000;
 constexpr size_t kQueueLen = 8;
 constexpr uint32_t kMaxKarooAgeMs = 1500;
-constexpr int kMaxPendingShifts = 4;
+constexpr int kMaxPendingTaps = 4;
+constexpr uint32_t kSaveRetryMs = 5000;
 
 static_assert(kAppNameMax == hrc::RideState::kMaxApp, "app name buffer");
 static_assert(static_cast<uint8_t>(StateKind::Off) == hrc::RideState::Off &&
@@ -77,13 +78,20 @@ struct Entry {
   uint32_t receivedMs;
 };
 
-// Shifts handed to the library and not yet reported back (owner task only).
-class ShiftCounter : public hrc::RideTarget::Listener {
+// Taps handed to the library and not yet done (owner task only): shifts until onTapDone(), a
+// turn for its hold time (the library reports no end for a turn).
+class TapCounter : public hrc::RideTarget::Listener {
  public:
   void onTapDone(hrc::Command c, hrc::RideResult) override {
-    if ((c == hrc::Command::ShiftUp || c == hrc::Command::ShiftDown) && pending > 0) pending--;
+    if ((c == hrc::Command::ShiftUp || c == hrc::Command::ShiftDown) && shifts > 0) shifts--;
   }
-  int pending = 0;
+  int pending(uint32_t now) {
+    if (turnActive && static_cast<int32_t>(now - turnEndMs) >= 0) turnActive = false;
+    return shifts + (turnActive ? 1 : 0);
+  }
+  int shifts = 0;
+  bool turnActive = false;
+  uint32_t turnEndMs = 0;
 };
 
 struct ZwiftParts {
@@ -103,7 +111,8 @@ struct ObcParts {
 // Owner task only (after begin()).
 hrc::RideControlSwitch* s_switch = nullptr;
 hrc::RideTarget* s_target = nullptr;
-ShiftCounter s_shifts;
+TapCounter s_taps;
+bool s_mdnsLive = false;  // s_mdnsUp as read at the start of the owner task's pass
 
 StaticQueue_t s_queueBuf;
 uint8_t s_queueStorage[kQueueLen * sizeof(Entry)];
@@ -111,13 +120,24 @@ QueueHandle_t s_queue = nullptr;
 TaskHandle_t s_task = nullptr;
 
 std::atomic<bool> s_started{false};
-std::atomic<bool> s_mdnsBegun{false};
 std::atomic<uint32_t> s_queueFull{0};
+// Written before the other side's flag is read (both seq_cst): of the owner task and the
+// maintenance coordinator / Wi-Fi service, at least one sees the other's store.
+std::atomic<bool> s_stopped{true};
+std::atomic<bool> s_mdnsUp{false};
+std::atomic<bool> s_mdnsBusy{false};
 
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 Settings s_settings = {false, Protocol::Obc, Input::Touch, 0};  // s_mux
-bool s_dirty = false;                                            // s_mux
+uint32_t s_changeSeq = 0;                                        // s_mux
+uint32_t s_savedSeq = 0;                                         // s_mux
+bool s_restartWanted = false;                                    // s_mux
+bool s_saveFailed = false;                                       // s_mux
 Status s_status = {};                                            // s_mux
+
+// Loop task only.
+bool s_saveRetryWait = false;
+uint32_t s_saveFailedMs = 0;
 
 Input fixedInput(Input stored) {
 #if HW_ENABLE_DISPLAY
@@ -176,13 +196,14 @@ bool save(const Settings& s) {
 }
 
 template <typename F>
-bool change(F apply) {
+bool change(F apply, bool restart) {
   if (!s_started.load(std::memory_order_acquire) || MaintenanceMode::admissionClosed()) {
     return false;
   }
   portENTER_CRITICAL(&s_mux);
   apply(s_settings);
-  s_dirty = true;
+  s_changeSeq++;
+  s_restartWanted = s_restartWanted || restart;
   portEXIT_CRITICAL(&s_mux);
   return true;
 }
@@ -198,6 +219,13 @@ T* construct(Args&&... args) {
 #if HW_ENABLE_DEBUG_LOGS
 void logLine(void*, const char* line) {
   HW_DEBUG_PRINTF("[RideControl] %s\n", line);
+}
+#endif
+
+#if HW_WIFI_BACKEND_WML
+// The library adds and removes its mDNS service only while this says up or on the change.
+bool wifiProbe(void*) {
+  return s_mdnsLive;
 }
 #endif
 
@@ -236,7 +264,10 @@ hrc::RideTarget* buildTarget(const Settings& cfg) {
 #if HW_ENABLE_DEBUG_LOGS
   target->setLifecycleLog(logLine, nullptr);
 #endif
-  target->setListener(&s_shifts);
+#if HW_WIFI_BACKEND_WML
+  target->setWifiProbe(wifiProbe, nullptr);
+#endif
+  target->setListener(&s_taps);
   return target;
 }
 
@@ -244,22 +275,32 @@ bool stopRequested() {
 #if HW_ENABLE_FAN_SETUP
   if (FanSetupMode::enterPending()) return true;
 #endif
-  return MaintenanceMode::admissionClosed();
+  return MaintenanceMode::admissionClosed() || MaintenanceMode::restartPending();
 }
 
 // Every stop: nothing stays pressed and no steer value is carried over to the next start.
 void stopTarget() {
   s_switch->releaseAll();
   s_switch->select(nullptr, true);
+  s_taps.turnActive = false;
 }
 
 struct Counters {
   uint32_t dropInput;
   uint32_t dropAge;
   uint32_t dropBurst;
+  uint32_t dropStopped;
   uint32_t maxGapMs;
   uint32_t stackFreeMin;
 };
+
+// Commands that arrive while no target runs never reach the switch (it would keep a steer).
+void dropQueued(Counters& c) {
+  Entry e;
+  for (size_t i = 0; i < kQueueLen && xQueueReceive(s_queue, &e, 0) == pdTRUE; ++i) {
+    c.dropStopped++;
+  }
+}
 
 void runCommand(const Entry& e, Input input, Counters& c) {
   const Source source = static_cast<Source>(e.source);
@@ -271,25 +312,39 @@ void runCommand(const Entry& e, Input input, Counters& c) {
     c.dropAge++;
     return;
   }
-  switch (static_cast<Command>(e.command)) {
+  const Command command = static_cast<Command>(e.command);
+  switch (command) {
     case Command::ShiftUp:
     case Command::ShiftDown: {
-      if (s_shifts.pending >= kMaxPendingShifts) {
+      if (s_taps.pending(millis()) >= kMaxPendingTaps) {
         c.dropBurst++;
         return;
       }
       // Counted before the call: OBC may report the tap done inside shift().
-      s_shifts.pending++;
-      const auto dir = static_cast<Command>(e.command) == Command::ShiftUp ? hrc::ShiftDir::Up : hrc::ShiftDir::Down;
-      if (s_switch->shift(dir) != hrc::RideResult::Sent && s_shifts.pending > 0) s_shifts.pending--;
+      s_taps.shifts++;
+      const hrc::RideResult r = s_switch->shift(command == Command::ShiftUp ? hrc::ShiftDir::Up : hrc::ShiftDir::Down);
+      if (r != hrc::RideResult::Sent) {
+        if (s_taps.shifts > 0) s_taps.shifts--;
+        if (r == hrc::RideResult::Failed) c.dropBurst++;
+      }
       break;
     }
     case Command::TurnLeft:
-      s_switch->turn(hrc::SteerDir::Left);
+    case Command::TurnRight: {
+      const uint32_t now = millis();
+      if (s_taps.pending(now) >= kMaxPendingTaps) {
+        c.dropBurst++;
+        return;
+      }
+      const hrc::RideResult r = s_switch->turn(command == Command::TurnLeft ? hrc::SteerDir::Left : hrc::SteerDir::Right);
+      if (r == hrc::RideResult::Sent) {
+        s_taps.turnActive = true;
+        s_taps.turnEndMs = now + hrc::kTurnHoldMs;
+      } else if (r == hrc::RideResult::Failed) {
+        c.dropBurst++;
+      }
       break;
-    case Command::TurnRight:
-      s_switch->turn(hrc::SteerDir::Right);
-      break;
+    }
     case Command::SteerLeft:
     case Command::SteerRight: {
       const auto dir = static_cast<Command>(e.command) == Command::SteerLeft ? hrc::SteerDir::Left : hrc::SteerDir::Right;
@@ -318,6 +373,9 @@ void taskMain(void*) {
   uint32_t lastStackCheckMs = lastLoopMs - kStackCheckMs;
 
   for (;;) {
+    s_mdnsBusy.store(true);
+    s_mdnsLive = s_mdnsUp.load();
+
     portENTER_CRITICAL(&s_mux);
     const bool enabled = s_settings.enabled;
     const Input wantedInput = fixedInput(s_settings.input);
@@ -328,18 +386,23 @@ void taskMain(void*) {
       s_switch->releaseAll();
     }
     const bool run = enabled && !stopRequested();
-    const bool mdnsBegun = s_mdnsBegun.exchange(false);
-    if (running && (!run || mdnsBegun)) {
+    if (running && !run) {
       stopTarget();
       running = false;
     }
-    if (run && !running) {
-      s_switch->select(s_target);
-      running = true;
+    if (!running) {
+      dropQueued(c);
+      if (run) {
+        s_stopped.store(false);
+        if (!stopRequested()) {
+          s_switch->select(s_target);
+          running = true;
+        }
+      }
     }
 
     Entry e;
-    while (xQueueReceive(s_queue, &e, 0) == pdTRUE) {
+    for (size_t i = 0; running && i < kQueueLen && xQueueReceive(s_queue, &e, 0) == pdTRUE; ++i) {
       runCommand(e, input, c);
     }
 
@@ -353,6 +416,9 @@ void taskMain(void*) {
       c.stackFreeMin = uxTaskGetStackHighWaterMark(nullptr);
     }
 
+    s_stopped.store(!running);
+    s_mdnsBusy.store(running && s_mdnsLive);
+
     const hrc::RideState state = s_switch->state();
     portENTER_CRITICAL(&s_mux);
     s_status.state = static_cast<StateKind>(state.kind);
@@ -361,6 +427,7 @@ void taskMain(void*) {
     s_status.dropInput = c.dropInput;
     s_status.dropAge = c.dropAge;
     s_status.dropBurst = c.dropBurst;
+    s_status.dropStopped = c.dropStopped;
     s_status.stackFreeMin = c.stackFreeMin;
     s_status.maxLoopGapMs = c.maxGapMs;
     portEXIT_CRITICAL(&s_mux);
@@ -376,9 +443,11 @@ bool begin() {
     return true;
   }
   Settings cfg = {false, Protocol::Obc, Input::Touch, 0};
+  bool unsaved = false;
   if (!load(cfg)) {
     cfg = {false, Protocol::Obc, Input::Touch, newSerialBase()};
-    if (!save(cfg)) {
+    unsaved = !save(cfg);
+    if (unsaved) {
       HW_ERROR_PRINTLN("[RideControl] Failed to save to NVS");
     }
   }
@@ -397,6 +466,8 @@ bool begin() {
 
   portENTER_CRITICAL(&s_mux);
   s_settings = cfg;
+  s_changeSeq = unsaved ? 1 : 0;  // loop() retries the save
+  s_saveFailed = unsaved;
   s_status.protocol = cfg.protocol;
   s_status.input = cfg.input;
   portEXIT_CRITICAL(&s_mux);
@@ -423,30 +494,43 @@ void loop() {
     return;
   }
   portENTER_CRITICAL(&s_mux);
-  const bool dirty = s_dirty;
-  s_dirty = false;
+  const uint32_t seq = s_changeSeq;
+  const bool dirty = seq != s_savedSeq;
+  const bool restart = s_restartWanted;
   const Settings cfg = s_settings;
   portEXIT_CRITICAL(&s_mux);
-  if (!dirty) {
-    return;
-  }
   // From maintenance REQUESTED on, NVS stays untouched (a factory reset erases it).
-  if (MaintenanceMode::admissionClosed()) {
-    HW_DEBUG_PRINTLN("[RideControl] Queued change discarded (maintenance)");
+  if (!dirty || MaintenanceMode::admissionClosed()) {
     return;
   }
-  if (!save(cfg)) {
-    HW_ERROR_PRINTLN("[RideControl] Failed to save to NVS");
+  const uint32_t now = millis();
+  if (s_saveRetryWait && now - s_saveFailedMs < kSaveRetryMs) {
+    return;
+  }
+  const bool ok = save(cfg);
+  portENTER_CRITICAL(&s_mux);
+  s_saveFailed = !ok;
+  if (ok) s_savedSeq = seq;
+  portEXIT_CRITICAL(&s_mux);
+  s_saveRetryWait = !ok;
+  if (!ok) {
+    s_saveFailedMs = now;
+    HW_ERROR_PRINTLN("[RideControl] Failed to save to NVS, retrying");
+    return;
+  }
+  if (restart) {
+    HW_DEBUG_PRINTLN("[RideControl] Saved, restarting");
+    MaintenanceMode::requestRestart();
   }
 }
 
 bool setEnabled(bool on) {
-  return change([on](Settings& s) { s.enabled = on; });
+  return change([on](Settings& s) { s.enabled = on; }, false);
 }
 
 bool setInput(Input input) {
 #if HW_ENABLE_DISPLAY
-  return change([input](Settings& s) { s.input = input; });
+  return change([input](Settings& s) { s.input = input; }, false);
 #else
   (void)input;
   return false;
@@ -454,12 +538,12 @@ bool setInput(Input input) {
 }
 
 bool setProtocol(Protocol protocol) {
-  return change([protocol](Settings& s) { s.protocol = protocol; });
+  return change([protocol](Settings& s) { s.protocol = protocol; }, true);
 }
 
 bool zwiftReset() {
   const uint32_t base = newSerialBase();
-  return change([base](Settings& s) { s.serialBase = base; });
+  return change([base](Settings& s) { s.serialBase = base; }, true);
 }
 
 bool post(Source source, Command command, int16_t value) {
@@ -474,14 +558,24 @@ bool post(Source source, Command command, int16_t value) {
   return false;
 }
 
-void noteMdnsBegun() {
-  s_mdnsBegun.store(true);
+void setMdnsUp(bool up) {
+  s_mdnsUp.store(up);
+}
+
+bool mdnsIdle() {
+  return !s_mdnsBusy.load();
+}
+
+bool stopped() {
+  return s_stopped.load();
 }
 
 void status(Status& out) {
   portENTER_CRITICAL(&s_mux);
   out = s_status;
   out.enabled = s_settings.enabled;
+  out.saveFailed = s_saveFailed;
+  out.restartPending = s_restartWanted;
   portEXIT_CRITICAL(&s_mux);
   out.companion = false;
   out.dropQueueFull = s_queueFull.load(std::memory_order_relaxed);

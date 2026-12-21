@@ -51,6 +51,42 @@ void addMdnsIdentityRecords() {
   }
 }
 
+#if HW_ENABLE_RIDE_CONTROL
+// Ride Control adds and removes its mDNS services from its own task. It sees mDNS up only while
+// WML is online (WML begins mDNS before that). WML ends mDNS inside its loop() as soon as it
+// sees the station down, so Ride Control is told first and WML waits until it has withdrawn.
+constexpr uint32_t kRideMdnsReleaseMaxMs = 1000;
+bool s_rideMdnsUp = false;
+bool s_rideMdnsReleasing = false;
+uint32_t s_rideMdnsReleaseMs = 0;
+
+bool mdnsOnline(const WML::WiFiManagerLite& wm) {
+  return wm.getState() == WML::WiFiState::Connected && WiFi.status() == WL_CONNECTED;
+}
+
+// False while Ride Control still withdraws its services: WML must not run yet.
+bool rideMdnsReleased(const WML::WiFiManagerLite& wm) {
+  if (s_rideMdnsUp && !mdnsOnline(wm)) {
+    s_rideMdnsUp = false;
+    RideControl::setMdnsUp(false);
+    s_rideMdnsReleasing = true;
+    s_rideMdnsReleaseMs = millis();
+  }
+  if (s_rideMdnsReleasing) {
+    if (!RideControl::mdnsIdle() && millis() - s_rideMdnsReleaseMs < kRideMdnsReleaseMaxMs) return false;
+    s_rideMdnsReleasing = false;
+  }
+  return true;
+}
+
+void rideMdnsUpIfOnline(const WML::WiFiManagerLite& wm) {
+  if (!s_rideMdnsUp && !s_rideMdnsReleasing && mdnsOnline(wm)) {
+    s_rideMdnsUp = true;
+    RideControl::setMdnsUp(true);
+  }
+}
+#endif
+
 }  // namespace
 
 // Static instances for wifiMangerLite components
@@ -145,10 +181,6 @@ void WiFiServiceWML::begin(AsyncWebServer* server) {
         HW_DEBUG_PRINTF("[WiFiWML]   IP: %s\n", ipString());
         // wifiMangerLite already started mDNS once; only add identity TXT.
         addMdnsIdentityRecords();
-#if HW_ENABLE_RIDE_CONTROL
-        // mDNS was ended offline; the library may still count its service as added.
-        RideControl::noteMdnsBegun();
-#endif
         SystemState::setWiFiReady(true);
         SystemState::setStationOnline(true);
         break;
@@ -214,6 +246,11 @@ void WiFiServiceWML::loop() {
   if (!initialized) {
     return;
   }
+#if HW_ENABLE_RIDE_CONTROL
+  if (!rideMdnsReleased(*wifiManager)) {
+    return;
+  }
+#endif
   
   // Process wifiManager tasks
   wifiManager->loop();
@@ -222,6 +259,10 @@ void WiFiServiceWML::loop() {
   if (portal) {
     portal->loop();
   }
+#if HW_ENABLE_RIDE_CONTROL
+  rideMdnsReleased(*wifiManager);
+  rideMdnsUpIfOnline(*wifiManager);
+#endif
   
   // Track state changes for UI updates
   bool currentSta = wifiManager->isConnected();
