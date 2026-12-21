@@ -33,6 +33,9 @@
     --success: #00A554;
     --success-text: #006B38;
     --success-tint: #DDF3E7;
+    --warning: #AA5922;
+    --warning-text: #5C3A10;
+    --warning-tint: #FDF3DE;
     --icon-off: #AFBDD4;
 
     --font-ui: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
@@ -466,45 +469,169 @@
   }
 
   .rc-card {
-    margin-top: var(--space-4);
-    padding: var(--space-4);
+    padding: var(--space-5) var(--space-3) var(--space-4);
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
   }
 
-  .rc-card .bike-hint, .rc-card .system-subline {
-    padding: 0;
-    margin: 0;
-  }
-
-  #rc-status {
-    margin-top: var(--space-2);
-  }
-
-  /* Steering settings in one sunken box, as .hr-range but not clickable */
-  .rc-steering {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-m);
-    background: var(--surface-sunken);
-  }
-
-  .rc-steering[hidden] {
+  .rc-card [hidden] {
     display: none;
   }
 
+  .rc-head, .rc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .rc-head {
+    padding: 0 var(--space-3);
+  }
+
+  .rc-head .switch, .rc-row .switch {
+    flex-shrink: 0;
+  }
+
+  .rc-title {
+    margin: 0;
+    font-size: var(--fs-title-m);
+    line-height: var(--lh-title-m);
+    font-weight: var(--fw-semibold);
+  }
+
+  .rc-note, .rc-help {
+    font-size: var(--fs-caption);
+    line-height: var(--lh-caption);
+    color: var(--text-secondary);
+  }
+
+  #rc-off, #rc-error {
+    padding: 0 var(--space-3);
+  }
+
+  .rc-block {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+  }
+
+  /* The segmented control as the block header */
+  .rc-tabs {
+    border: none;
+    border-radius: 0;
+  }
+
+  /* "Karoo Companion" stays on one line at 320 px */
+  .rc-tabs button {
+    padding: 0;
+    white-space: nowrap;
+  }
+
+  .rc-tabs:not([hidden]) + * {
+    border-top: 1px solid var(--border);
+  }
+
+  /* Status area: neutral unless data-look says otherwise */
+  .rc-status {
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-app);
+  }
+
+  .rc-status[data-look="waiting"] {
+    background: var(--warning-tint);
+    color: var(--warning-text);
+  }
+
+  .rc-status[data-look="active"] {
+    background: var(--success-tint);
+    color: var(--success-text);
+  }
+
+  .rc-status[data-look="lost"] {
+    background: var(--danger-tint);
+    color: var(--danger);
+  }
+
+  .rc-state {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    font-weight: var(--fw-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .rc-state::before {
+    content: "";
+    flex-shrink: 0;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--text-disabled);
+  }
+
+  [data-look="waiting"] .rc-state::before {
+    background: var(--warning);
+  }
+
+  [data-look="active"] .rc-state::before {
+    background: var(--success);
+  }
+
+  [data-look="lost"] .rc-state::before {
+    background: var(--danger);
+  }
+
+  .rc-help {
+    margin: var(--space-2) 0 0;
+  }
+
+  ol.rc-help {
+    padding-left: var(--space-4);
+  }
+
+  .rc-status .rc-help {
+    color: inherit;
+  }
+
+  .rc-body {
+    padding: 0 var(--space-4);
+    background: var(--bg-app);
+  }
+
+  .rc-item {
+    padding: var(--space-3) 0;
+  }
+
+  /* Divider between the visible items only */
+  .rc-item:not([hidden]) ~ .rc-item:not([hidden]) {
+    border-top: 1px solid var(--border);
+  }
+
   /* Long row names wrap on narrow phones instead of being cut off */
-  .rc-steering .fan-name {
+  .rc-item .fan-name {
     white-space: normal;
   }
 
-  /* Setting without effect: dimmed like its disabled switch */
-  .rc-card .is-off .fan-name {
-    opacity: 0.65;
+  #rc-deadzone-seg {
+    margin-top: var(--space-2);
+  }
+
+  .rc-footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
+
+  .rc-footer .btn {
+    flex-shrink: 0;
+    width: auto;
+    padding: 0 var(--space-4);
   }
 
   .icon-edit {

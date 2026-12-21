@@ -227,7 +227,7 @@ Total: 10 + app_len bytes (app_len ≤ 32, so at most 42), on the Touch one more
 - `companion`: 1 Karoo companion connected
 - `restart_pending`: 1 while a protocol change or Zwift reset waits for its restart
 - `app`: name of the connected app, empty unless `state` is 3; sanitised as the `rc_app` state key (printable ASCII, `=` and `,` become `_`, spaces trimmed)
-- `gyro` (optional for decoders): gyro steering switch, 0 off, 1 on (setting `gyro` of `ridecontrol/settings`). The Basic sends it as 0 (it has no gyro steering); absent in older firmware (Basic: before the `dead_zone` byte, Touch: before gyro steering). The WebUI shows the "Gyro steering" switch only when it is present and `input_selectable` is 1; the switch sits in the "Steering" block, which needs the `dead_zone` byte.
+- `gyro` (optional for decoders): gyro steering switch, 0 off, 1 on (setting `gyro` of `ridecontrol/settings`). The Basic sends it as 0 (it has no gyro steering); absent in older firmware (Basic: before the `dead_zone` byte, Touch: before gyro steering). The WebUI shows the "Gyro steering" switch only when it is present and `input_selectable` is 1 (with input Touch selected); "Steering starts at" (the dead zone) needs the `dead_zone` byte.
 - `dead_zone` (optional for decoders): bar angle where steering starts, 0.1 degrees, 30, 60, 90 or 120 (setting `dead_zone`, default 30); an active steer ends 1 degree below it. Both boards; absent in older firmware.
 - `gyro_rotation` (Touch only, optional for decoders): display orientation while gyro steering runs, 0 normal, 1 180 degrees (setting `gyro_rotation`). Absent on the Basic and in older firmware.
 

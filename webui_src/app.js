@@ -357,7 +357,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   }
 
   // ---- Virtual Ride Control (RIDE_CONTROL) ----
-  const RC_STATES = ["Off", "No Wi-Fi", "Waiting for app", "Active", "App lost"];
   const RC_ERRORS = {
     bad_input: "Homewind did not accept the setting. Reload the page.",
     input_fixed: "This Homewind always uses the Karoo Companion.",
@@ -394,6 +393,22 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     };
   }
 
+  // Status area of the card: [look (data-look in app.css), text]; null: nothing to report
+  function rideControlStatus(rc) {
+    const zwift = rc.protocol === 1;
+    if (rc.restartPending) return ["neutral", "Homewind is restarting…"];
+    switch (rc.state) {
+      case 1: return ["lost", "No Wi-Fi"];
+      case 2: return ["waiting", zwift ? "Waiting for Zwift" : "Waiting for app"];
+      case 3: {
+        const app = rc.app || (zwift ? "Zwift" : "");
+        return ["active", app ? "Connected: " + app : "Connected"];
+      }
+      case 4: return ["lost", (zwift ? "Zwift" : "App") + " lost. Reconnecting …"];
+      default: return null;
+    }
+  }
+
   function renderRideControl() {
     const rc = state.rideControl;
     const section = $("rc-section");
@@ -401,10 +416,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     section.hidden = false;
     const locked = rcBusy || rc.restartPending;
 
-    const enable = $("rc-enable");
-    if (!rcBusy) enable.checked = rc.enabled;   // while a request runs the switch keeps the tap
-    enable.disabled = locked;
-
+    const setSwitch = (id, on) => {
+      const input = $(id);
+      if (!rcBusy) input.checked = on;   // while a request runs the switch keeps the tap
+      input.disabled = locked;
+    };
     const setSeg = (id, attr, value) => {
       const seg = $(id);
       const buttons = Array.from(seg.querySelectorAll("button"));
@@ -417,32 +433,40 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       });
     };
     const zwift = rc.protocol === 1;
+    const karoo = !rc.inputSelectable || rc.input !== 0;
+
+    setSwitch("rc-enable", rc.enabled);
+    $("rc-off").hidden = rc.enabled;
+    $("rc-protocol-block").hidden = !rc.enabled;
+    $("rc-controller-block").hidden = !rc.enabled;
+
     setSeg("rc-protocol-seg", "rcProtocol", zwift ? "zwift" : "obc");
-    $("rc-input-field").hidden = !rc.inputSelectable;
-    setSeg("rc-input-seg", "rcInput", rc.input === 0 ? "touch" : "karoo");
-    $("rc-gyro-field").hidden = rc.gyro === null;
-    const gyro = $("rc-gyro");
-    if (!rcBusy) gyro.checked = !!rc.gyro;
-    gyro.disabled = locked;
-    $("rc-steering").hidden = rc.deadZone === null;
+    const status = rideControlStatus(rc);
+    const waiting = !rc.restartPending && rc.state === 2;
+    $("rc-status").hidden = !status;
+    $("rc-status").dataset.look = status ? status[0] : "";
+    $("rc-status-text").textContent = status ? status[1] : "";
+    $("rc-help-zwift").hidden = !(waiting && zwift);
+    $("rc-help-obc").hidden = !(waiting && !zwift);
+
+    $("rc-input-seg").hidden = !rc.inputSelectable;
+    setSeg("rc-input-seg", "rcInput", karoo ? "karoo" : "touch");
+    $("rc-gyro-field").hidden = karoo || rc.gyro === null;
+    setSwitch("rc-gyro", !!rc.gyro);
+    $("rc-companion").hidden = !karoo;
+    $("rc-companion").dataset.look = rc.companion ? "active" : "neutral";
+    $("rc-companion-text").textContent = "Companion: " + (rc.companion ? "connected" : "not connected");
+    $("rc-companion-help").hidden = rc.companion;
+    // The dead zone also applies to steering from the Karoo; the orientation only to gyro steering
+    $("rc-deadzone-field").hidden = rc.deadZone === null || (!karoo && !rc.gyro);
     setSeg("rc-deadzone-seg", "rcDeadzone", String(rc.deadZone));
-    // The orientation applies only while gyro steering is on
-    $("rc-gyro-rot-field").hidden = rc.gyroRotated === null;
-    $("rc-gyro-rot-field").classList.toggle("is-off", !rc.gyro);
-    const rot = $("rc-gyro-rot");
-    if (!rcBusy) rot.checked = !!rc.gyroRotated;
-    rot.disabled = locked || !rc.gyro;
+    $("rc-gyro-rot-field").hidden = karoo || !rc.gyro || rc.gyroRotated === null;
+    setSwitch("rc-gyro-rot", !!rc.gyroRotated);
+    // Touch firmware without gyro steering has nothing to show below the selector
+    $("rc-controller").hidden = !karoo && rc.gyro === null;
 
-    const lines = [];
-    lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
-    lines.push("Shifting and steering: " + ((rc.state === 3 && rc.app ? "Active: " + rc.app : RC_STATES[rc.state]) || RC_STATES[0]));
-    if (rc.restartPending) lines.push("Restart pending");
-    $("rc-status").innerHTML = lines.map((l) => `<div>${window.escapeHtml(l)}</div>`).join("");
-
-    $("rc-reset-field").hidden = !zwift;
+    $("rc-reset-field").hidden = !rc.enabled || !zwift;
     $("btn-rc-zwift-reset").disabled = locked;
-    $("rc-help-obc").hidden = zwift;
-    $("rc-help-zwift").hidden = !zwift;
   }
 
   function showRideControlError(res) {
@@ -543,7 +567,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         const value = protocol.dataset.rcProtocol;
         if (value !== (rc.protocol === 1 ? "zwift" : "obc")) {
           confirmRideControl(value === "zwift" ? "Switch to Zwift?" : "Switch to OBC?",
-            "Homewind restarts to switch the protocol.", "Restart", { protocol: value });
+            "Homewind restarts to apply this.", "Restart", { protocol: value });
         }
         return;
       }
