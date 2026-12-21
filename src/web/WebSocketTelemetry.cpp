@@ -208,6 +208,9 @@ void WebSocketTelemetry::loopFlush() {
     // (they will be re-marked by the connect handler anyway)
     dirtyFlags.store(0);
     stagedConnectPhase = 0;  // Reset staged connect
+#if HW_ENABLE_RIDE_CONTROL
+    lastRcLen = 0;  // the next client gets a fresh status, not a stale one
+#endif
     lastSnapshotTime = millis();
     lastHeavySnapshotTime = lastSnapshotTime;
     return;
@@ -227,6 +230,7 @@ void WebSocketTelemetry::loopFlush() {
 
 #if HW_ENABLE_RIDE_CONTROL
   // No change callback in RideControl: poll its status and compare the frame payload.
+  // The broadcast sends exactly lastRcPayload, so a state seen here is never lost.
   if (now - lastRcCheckMs >= 250) {
     lastRcCheckMs = now;
     uint8_t payload[RC_PAYLOAD_MAX];
@@ -746,8 +750,14 @@ void WebSocketTelemetry::emitFrame(TelemetryFrameType frameType) {
 #endif
 #if HW_ENABLE_RIDE_CONTROL
     case TelemetryFrameType::RIDE_CONTROL:
-      payloadLen = buildRideControl(frameBuffer + 1, MAX_FRAME_SIZE - 1);
-      break;
+      // The payload the poll stored; a send not queued for every client is retried by the next poll
+      if (lastRcLen == 0) return;
+      frameBuffer[0] = static_cast<uint8_t>(frameType);
+      memcpy(frameBuffer + 1, lastRcPayload, lastRcLen);
+      if (wsSocket->binaryAll(frameBuffer, lastRcLen + 1) != AsyncWebSocket::ENQUEUED) {
+        lastRcLen = 0;
+      }
+      return;
 #endif
     default:
       return; // Unknown frame type

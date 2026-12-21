@@ -670,7 +670,7 @@ POST /api/v1/action/ridecontrol/settings?zwift_reset=1
 In release builds (`HW_ENABLE_RIDE_CONTROL`), header `X-Homewind: 1` required. Exactly one parameter in total (query or form); a second parameter, an unknown name or a repeated name is `400`. Not allowed during maintenance (`503`, like every non-whitelisted action).
 
 - `enable` and `input` apply at once and are saved. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
-- `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. A `protocol` equal to the running one answers `200` without a restart.
+- `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. A `protocol` equal to the running one answers `200` without a restart while no protocol change or Zwift reset waits for its restart; the refusals below still apply.
 - They work with the feature off. The refusals `409` `ERR:restart_pending` and `ERR:maintenance_active` follow the rules given for the test entry below. State: the `rc*` keys of `GET /api/v1/state` and the `RIDE_CONTROL` WebSocket frame.
 
 | Answer | Meaning |
@@ -1149,7 +1149,7 @@ The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and labe
 [app_len:uint8][app:bytes]  // as state key rc_app, empty unless state = 3
 ```
 
-**Sent**: On change, once per client after connect and on `telemetry/refresh`. Details: `src/web/WEBSOCKET_PROTOCOL.md`.
+**Sent**: On change, to all clients. On client connect and on `telemetry/refresh` without `client_id` it is broadcast to all clients, like `APP_STATUS`; `telemetry/refresh?client_id=` sends it to that client only. Details: `src/web/WEBSOCKET_PROTOCOL.md`.
 
 ---
 

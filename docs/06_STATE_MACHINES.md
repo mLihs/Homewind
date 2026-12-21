@@ -263,7 +263,7 @@ PHASE_* → [error] → PHASE_ERROR
 
 ### Dirty-Flag State
 
-**Dirty Flags**: `std::atomic<uint16_t> dirtyFlags` (bitfield; `markDirty()` sets bits with `fetch_or` from any task, `loopFlush()` takes them with `exchange(0)`)
+**Dirty Flags**: `std::atomic<uint32_t> dirtyFlags` (bitfield; `markDirty()` sets bits with `fetch_or` from any task, `loopFlush()` takes them with `exchange(0)`)
 
 Each frame type has a bit:
 - `SYSTEM_STATUS` (0x01) → bit 0

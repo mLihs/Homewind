@@ -1927,10 +1927,7 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
     if (strcasecmp(value, "obc") == 0) protocol = RideControl::Protocol::Obc;
     else if (strcasecmp(value, "zwift") == 0) protocol = RideControl::Protocol::Zwift;
     else { sendError(request, 400, "ERR:bad_input"); return; }
-    // setProtocol() restarts even for the running protocol
-    RideControl::Status st;
-    RideControl::status(st);
-    setterOk = (st.protocol == protocol && !st.restartPending) || RideControl::setProtocol(protocol);
+    setterOk = RideControl::setProtocol(protocol);
   } else if (strcmp(name, "zwift_reset") == 0) {
     if (strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
     setterOk = RideControl::zwiftReset();
@@ -2482,6 +2479,9 @@ void ApiActions::handleTelemetryRefresh(AsyncWebServerRequest* request) {
     g_webSocketTelemetry->requestSnapshotsForClient(clientId);
   } else {
     g_webSocketTelemetry->markDirty(TelemetryFrameType::BIKE_METRICS);
+#if HW_ENABLE_RIDE_CONTROL
+    g_webSocketTelemetry->markDirty(TelemetryFrameType::RIDE_CONTROL);
+#endif
     const uint8_t clients = g_webSocketTelemetry->getClientCount();
     if (clients <= 1) {
       g_webSocketTelemetry->markDirty(TelemetryFrameType::SENSORS_SNAPSHOT);

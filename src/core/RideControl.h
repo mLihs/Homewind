@@ -72,7 +72,9 @@ bool setInput(Input input);
  * admission during the save it is saved, but the restart is left to maintenance. Only once the
  * restart is requested are maintenance admission and settings refused. Only this restart waits
  * for earlier changes to be saved; any other restart can lose a change not yet saved (also during
- * the 5 s retry after a failed write).
+ * the 5 s retry after a failed write). The running protocol (Status::protocol) with no restart
+ * wanted yet (Status::restartPending) is accepted without storing or restarting; with one wanted
+ * it is stored and restarts like any other.
  * @return false before begin(), once maintenance admission is closed or a restart is pending
  *         (MaintenanceMode::restartPending())
  */

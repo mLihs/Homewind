@@ -357,7 +357,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   }
 
   // ---- Virtual Ride Control (RIDE_CONTROL) ----
-  const RC_STATES = ["Off", "No Wi-Fi", "Waiting for an app", "App connected", "Connection lost"];
+  const RC_STATES = ["Off", "No Wi-Fi", "Waiting for app", "Active", "App lost"];
   const RC_ERRORS = {
     bad_input: "Homewind did not accept the setting. Reload the page.",
     input_fixed: "This Homewind always uses the Karoo Companion.",
@@ -414,8 +414,9 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     $("rc-input-field").hidden = !rc.inputSelectable;
     setSeg("rc-input-seg", "rcInput", rc.input === 0 ? "touch" : "karoo");
 
-    const lines = [rc.state === 3 && rc.app ? "Connected: " + rc.app : (RC_STATES[rc.state] || RC_STATES[0])];
-    if (rc.enabled && rc.input === 1 && rc.companion) lines.push("Karoo Companion connected");
+    const lines = [];
+    if (rc.input === 1) lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
+    lines.push("Shifting and steering: " + ((rc.state === 3 && rc.app ? "Active: " + rc.app : RC_STATES[rc.state]) || RC_STATES[0]));
     if (rc.restartPending) lines.push("Restart pending");
     $("rc-status").innerHTML = lines.map((l) => `<div>${window.escapeHtml(l)}</div>`).join("");
 
@@ -443,6 +444,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
   // The UI follows the next RIDE_CONTROL frame; a restart (protocol, Zwift reset) is done by the firmware
   async function setRideControl(params, restarts) {
+    if (rcBusy) return;
     rcBusy = true;
     $("rc-error").hidden = true;
     renderRideControl();
@@ -466,17 +468,38 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     renderRideControl();
   }
 
-  function confirmRideControl(title, text, label, params) {
+  // The dialog closes on confirm so the inline error stays visible; setRideControl ignores a second request
+  function confirmRideControl(title, text, label, params, onCancel) {
     window.AppModal.open({
       title,
       icon: "--icon-error-svg-data",
       content: `<p class="modal-text-muted">${text}</p>`,
       buttons: [
-        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { setRideControl(params, true); return true; } },
+        onCancel
+          ? { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => onCancel() }
+          : { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
+        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { setRideControl(params, true); return true; } },
       ],
       actions: false,
     });
+  }
+
+  // Shared by the Zwift Reset button and the reset dialog (onCancel returns to it)
+  function confirmZwiftReset(onCancel) {
+    confirmRideControl("Zwift Reset?",
+      "Homewind restarts and Zwift sees it as a new device. Pair it again and restart Zwift.",
+      "Zwift Reset", { zwift_reset: 1 }, onCancel);
+  }
+  window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1;
+  window.confirmZwiftReset = confirmZwiftReset;
+
+  // A reconnect may reach other firmware (OTA): wait for the first valid RIDE_CONTROL frame
+  function resetRideControl() {
+    state.rideControl = null;
+    clearTimeout(rcSettle); rcSettle = null;
+    rcBusy = false;
+    const section = $("rc-section");
+    if (section) section.hidden = true;
   }
 
   function initRideControl() {
@@ -502,8 +525,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         return;
       }
       if (evt.target.closest("#btn-rc-zwift-reset")) {
-        confirmRideControl("Reset Zwift Device?",
-          "Zwift sees Homewind as a new device and you pair it again. Homewind restarts.", "Reset Device", { zwift_reset: 1 });
+        confirmZwiftReset();
       }
     });
   }
@@ -933,6 +955,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         setIndicator(true);
         wsClientId = 0;
         fansSinceOpen = false;
+        resetRideControl();
       };
 
       ws.onmessage = (ev) => {
@@ -4173,7 +4196,7 @@ if (document.readyState === "loading") {
 
   /**
    * Shows a confirmation modal with reset options.
-   * Reset entries first (Factory Reset, Wi-Fi, Fan Setup), then Restart Homewind and Cancel set apart.
+   * Reset entries first (Factory Reset, Wi-Fi, Zwift, Fan Setup), then Restart Homewind and Cancel set apart.
    *
    * @returns {void}
    */
@@ -4219,6 +4242,14 @@ if (document.readyState === "loading") {
             return true;
           },
         },
+        // Zwift Reset only with Virtual Ride Control on the Zwift protocol
+        ...(window.zwiftResetAvailable && window.zwiftResetAvailable() ? [{
+          type: "delete",
+          label: "Zwift Reset",
+          className: "btn btn-regular btn-danger",
+          closeOnClick: false,
+          onClick: () => { window.confirmZwiftReset(() => showResetConfirmation()); return true; },
+        }] : []),
         // Reset Fan Setup only with the Dyson-capable firmware (system/info has fan_type)
         ...((window.fanManager && window.fanManager.getFanType() !== null) ? [{
           type: "delete",

@@ -204,8 +204,9 @@ bool save(const Settings& s) {
   return written == sizeof(d);
 }
 
-template <typename F>
-bool change(F apply, bool restart) {
+// skip runs under s_mux: when it returns true, the change is accepted without being applied.
+template <typename F, typename S>
+bool change(F apply, bool restart, S skip) {
   if (!s_started.load(std::memory_order_acquire) || MaintenanceMode::admissionClosed()) {
     return false;
   }
@@ -215,11 +216,18 @@ bool change(F apply, bool restart) {
     portEXIT_CRITICAL(&s_mux);
     return false;
   }
-  apply(s_settings);
-  s_changeSeq++;
-  s_restartWanted = s_restartWanted || restart;
+  if (!skip()) {
+    apply(s_settings);
+    s_changeSeq++;
+    s_restartWanted = s_restartWanted || restart;
+  }
   portEXIT_CRITICAL(&s_mux);
   return true;
+}
+
+template <typename F>
+bool change(F apply, bool restart) {
+  return change(apply, restart, [] { return false; });
 }
 
 // Built once at boot and never destroyed: PSRAM when present (only the owner task touches it).
@@ -575,7 +583,8 @@ bool setInput(Input input) {
 }
 
 bool setProtocol(Protocol protocol) {
-  return change([protocol](Settings& s) { s.protocol = protocol; }, true);
+  return change([protocol](Settings& s) { s.protocol = protocol; }, true,
+                [protocol] { return !s_restartWanted && s_status.protocol == protocol; });
 }
 
 bool zwiftReset() {
