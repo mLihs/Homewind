@@ -49,7 +49,8 @@ New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in 
 | Firmware without the feature | `404` |
 
 - The token is a random 32-bit value (never 0), **bound to the caller's IP**. Only one session exists: a new call, from any IP, **replaces** the old one and resets all counters (steer seq, event ids, dedupe table, the 3 s liveness).
-- The session ends on: a new session, feature off, protocol change or Zwift reset (when accepted, before the restart) or reboot, maintenance, the input changing to Touch, Wi-Fi reconnect with a new IP of the Karoo (source IP check fails). There is no explicit end call. Events and angle of an ended or replaced session are never used: queued events are dropped, and a steer it held is released before the new session's angle is used.
+- The session ends on: a new session, feature off, protocol change or Zwift reset (when accepted, before the restart) or reboot, maintenance, the input changing to Touch. There is no explicit end call. A new IP of the Karoo (Wi-Fi reconnect) does not end the session, but its packets fail the source check and `rc_sess` is `0` for the new address. A Wi-Fi reset ends it only with the reboot that follows.
+- Ending or replacing a session is not a cancel. From the owner task's next pass (5 ms) on, queued events of the old session are dropped and a steer it held is released before the new session's angle is used. Commands the owner already took in that pass, and shifts or a turn already handed to the library, still run. Feature off, an input change and every stop release everything (also in the library).
 - **When the Karoo sends:** only while it is really connected to Homewind. That needs all of these: its session call succeeded, and the state keys show `rc` not `off`/`nowifi`, `rc_input=karoo` and `rc_sess=1`. UDP has no answer, so the Karoo keeps polling `GET /api/v1/state` (as in Companion mode today). If any of them is missing, it sends nothing and starts a new session when the state allows it (feature on, input `karoo`, Wi-Fi up). The new call must respect the 2 s rate limit. A new session is idempotent for the Karoo: it takes the new token, restarts its counters at any value and continues.
 
 ## 2. UDP Packet
@@ -98,7 +99,7 @@ Each event is sent **3 times, 30 ms apart**, with the same event id, so a lost f
 | Keep-alive | **4 Hz**: sent whenever 250 ms have passed without another steer or keep-alive packet; carries the current angle and counts as a steer sample (shares the steer seq counter) |
 | Companion connected (`rc_comp=1`) | a valid packet (any type) within the last **3 s**, by ESP receive time |
 
-**Keep-alives go out while connected, also without an app (`rc=waiting`)**, so Homewind can show "Companion connected". Shift, turn and steer go out only with `rc=app`. Without a live companion: no steering. When liveness is lost, Homewind clears the angle slot and calls `steer(NONE)` **once**. A late packet after that revives the companion and the slot. With input Touch there is no receiver, so no liveness and `rc_comp=0`.
+**Keep-alives go out while connected, also without an app (`rc=waiting`)**, so Homewind can show "Companion connected". Shift, turn and steer go out only with `rc=app`. Without a live companion: no steering. The steer is also released when the newest angle is older than 1.5 s, even while events keep `rc_comp=1`. When liveness is lost, Homewind clears the angle slot and calls `steer(NONE)` **once**. A late packet after that revives the companion and the slot. With input Touch there is no receiver, so no liveness and `rc_comp=0`.
 
 ## 5. Age
 

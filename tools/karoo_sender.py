@@ -41,7 +41,11 @@ def get_state(host):
     st, _, body = http_call(host, "GET", "/api/v1/state")
     if st != 200:
         raise IOError("state HTTP %d" % st)
-    return dict(l.split("=", 1) for l in body.splitlines() if "=" in l)
+    s = dict(l.split("=", 1) for l in body.splitlines() if "=" in l)
+    if "rc" not in s or "rc_sess" not in s:
+        log("state has no rc/rc_sess: firmware without the Karoo channel")
+        os._exit(1)
+    return s
 
 
 def new_session(host):
@@ -138,10 +142,10 @@ class Events:
         for i in range(3):
             if i:
                 time.sleep(0.03)
-                with lock:
-                    ok, tok, port = S["ok"], S["token"], S["port"]
-                    app = S["rc"] == "app" or S["force"]
-                if not (ok and tok is not None and app):
+                with lock:  # copies stay in the session of the first one
+                    same = S["token"] == tok and S["port"] == port
+                    ok = S["ok"] and (S["rc"] == "app" or S["force"])
+                if not (ok and same):
                     log("event %s id=%d stopped after %d copies: session lost" % (key, self.id, i))
                     return t0
             try:
