@@ -112,6 +112,44 @@
   <!-- Fan Grid -->
   <div class="fan-grid"></div>
 
+  <!-- Virtual Ride Control (shown once the firmware sends RIDE_CONTROL) -->
+  <div id="rc-section" class="system-wrapper" hidden>
+    <div class="system-title">Virtual Ride Control</div>
+    <div class="card rc-card">
+      <div class="fan-head">
+        <div class="fan-name">Enabled</div>
+        <label class="switch"><input type="checkbox" id="rc-enable" aria-label="Virtual Ride Control on"><span class="slider"></span></label>
+      </div>
+      <div>
+        <div class="fanmode-cool-label" id="rc-protocol-label">Protocol</div>
+        <div class="fanmode-cool-seg rc-seg" id="rc-protocol-seg" role="group" aria-labelledby="rc-protocol-label">
+          <button type="button" data-rc-protocol="obc" aria-pressed="false">OBC</button>
+          <button type="button" data-rc-protocol="zwift" aria-pressed="false">Zwift</button>
+        </div>
+      </div>
+      <div id="rc-input-field" hidden>
+        <div class="fanmode-cool-label" id="rc-input-label">Input</div>
+        <div class="fanmode-cool-seg rc-seg" id="rc-input-seg" role="group" aria-labelledby="rc-input-label">
+          <button type="button" data-rc-input="touch" aria-pressed="false">Touch</button>
+          <button type="button" data-rc-input="karoo" aria-pressed="false">Karoo Companion</button>
+        </div>
+      </div>
+      <div id="rc-status" class="system-subline" aria-live="polite"></div>
+      <div id="rc-error" class="bike-hint" aria-live="polite" hidden></div>
+      <div id="rc-reset-field" hidden>
+        <button id="btn-rc-zwift-reset" class="btn btn-regular btn-tertiary" type="button">Reset Zwift Device</button>
+      </div>
+      <div id="rc-help-obc" class="bike-hint">In your app, enable OpenBikeControl and accept Homewind.</div>
+      <div id="rc-help-zwift" class="bike-hint" hidden>
+        <div>In Zwift:</div>
+        <div>1. Pair &quot;Homewind Control&quot; as your trainer.</div>
+        <div>2. Select it under Controls.</div>
+        <div>3. Set the trainer back to your real trainer. Otherwise the ride shows no power.</div>
+        <div>After a reset or rename, pair again and restart Zwift.</div>
+      </div>
+    </div>
+  </div>
+
   <!-- System Settings -->
   <div class="system-wrapper">
     <div class="system-title">System Settings</div>

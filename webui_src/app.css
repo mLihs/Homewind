@@ -451,6 +451,29 @@
     color: var(--accent-strong);
   }
 
+  /* Virtual Ride Control: two segments, --sel (0..1) is set from RIDE_CONTROL */
+  .rc-seg::before {
+    width: calc((100% - 3 * var(--space-1)) / 2);
+  }
+
+  .rc-seg button:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+
+  .rc-card {
+    margin-top: var(--space-4);
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .rc-card .bike-hint, .rc-card .system-subline {
+    padding: 0;
+    margin: 0;
+  }
+
   .icon-edit {
     width: var(--space-4);
     height: var(--space-4);

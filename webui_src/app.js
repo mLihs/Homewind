@@ -22,6 +22,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     FAN_CONTROL: 0x0E, // test firmware only (HW_ENABLE_FAN_POWER_MODE)
     TRAINER_STATUS: 0x0F, // trainer firmware only (HW_ENABLE_TRAINER_MIRROR)
     APP_STATUS: 0x10, // [apps:uint8] BLE centrals connected to Homewind
+    RIDE_CONTROL: 0x11, // Virtual Ride Control state
   };
 
   const SENSOR_TYPE_REV = { 0: "HR", 1: "CSC", 2: "PWR" };
@@ -55,6 +56,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     fanControl: null, // last FAN_CONTROL frame; null on firmware without it
     trainer: null,    // last TRAINER_STATUS frame; null on firmware without it
     appsConnected: null, // last APP_STATUS frame; null until it arrives (older firmware: never)
+    rideControl: null, // last RIDE_CONTROL frame; null on firmware without it
     hrLimitMin: false, // HEART_RATE_SETTINGS flags: plus (lower range) blocked
     hrLimitMax: false, // HEART_RATE_SETTINGS flags: minus (raise range) blocked
   };
@@ -83,7 +85,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       if (!resp.ok) return { ok: false, error: text || ("HTTP " + resp.status) };
       return { ok: true, message: text };
     } catch (e) {
-      return { ok: false, error: (e && e.message) ? e.message : "Network error" };
+      return { ok: false, error: (e && e.message) ? e.message : "Network error", network: true };
     }
   }
 
@@ -353,6 +355,158 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       if (evt.target.closest("#fanmode-ftp")) openFtpModal();
     });
   }
+
+  // ---- Virtual Ride Control (RIDE_CONTROL) ----
+  const RC_STATES = ["Off", "No Wi-Fi", "Waiting for an app", "App connected", "Connection lost"];
+  const RC_ERRORS = {
+    bad_input: "Homewind did not accept the setting. Reload the page.",
+    input_fixed: "This Homewind always uses the Karoo Companion.",
+    not_started: "Virtual Ride Control is not ready. Try again in a moment.",
+    restart_pending: "Homewind is restarting…",
+    maintenance_active: MSG_BUSY,
+    MAINTENANCE_MODE: MSG_BUSY,
+  };
+  let rcBusy = false;
+  let rcSettle = null; // after an accepted request the controls wait for the next frame
+  let rcErrorTimer = null;
+
+  // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app]
+  function parseRideControl(u8, off) {
+    if (u8.length < off + 8) return null;
+    const appLen = u8[off + 7];
+    if (appLen > 32 || u8.length < off + 8 + appLen) return null;
+    return {
+      enabled: u8[off] !== 0,
+      state: u8[off + 1],
+      protocol: u8[off + 2],
+      input: u8[off + 3],
+      inputSelectable: u8[off + 4] !== 0,
+      companion: u8[off + 5] !== 0,
+      restartPending: u8[off + 6] !== 0,
+      app: td.decode(u8.subarray(off + 8, off + 8 + appLen)),
+    };
+  }
+
+  function renderRideControl() {
+    const rc = state.rideControl;
+    const section = $("rc-section");
+    if (!section || !rc) return;
+    section.hidden = false;
+    const locked = rcBusy || rc.restartPending;
+
+    const enable = $("rc-enable");
+    if (!rcBusy) enable.checked = rc.enabled;   // while a request runs the switch keeps the tap
+    enable.disabled = locked;
+
+    const setSeg = (id, attr, value) => {
+      const seg = $(id);
+      const buttons = Array.from(seg.querySelectorAll("button"));
+      seg.style.setProperty("--sel", String(Math.max(0, buttons.findIndex((b) => b.dataset[attr] === value))));
+      buttons.forEach((btn) => {
+        const selected = btn.dataset[attr] === value;
+        btn.setAttribute("aria-pressed", String(selected));
+        btn.classList.toggle("is-selected", selected);
+        btn.disabled = locked;
+      });
+    };
+    const zwift = rc.protocol === 1;
+    setSeg("rc-protocol-seg", "rcProtocol", zwift ? "zwift" : "obc");
+    $("rc-input-field").hidden = !rc.inputSelectable;
+    setSeg("rc-input-seg", "rcInput", rc.input === 0 ? "touch" : "karoo");
+
+    const lines = [rc.state === 3 && rc.app ? "Connected: " + rc.app : (RC_STATES[rc.state] || RC_STATES[0])];
+    if (rc.enabled && rc.input === 1 && rc.companion) lines.push("Karoo Companion connected");
+    if (rc.restartPending) lines.push("Restart pending");
+    $("rc-status").innerHTML = lines.map((l) => `<div>${window.escapeHtml(l)}</div>`).join("");
+
+    $("rc-reset-field").hidden = !zwift;
+    $("btn-rc-zwift-reset").disabled = locked;
+    $("rc-help-obc").hidden = zwift;
+    $("rc-help-zwift").hidden = !zwift;
+  }
+
+  function showRideControlError(res) {
+    let code = "";
+    if (typeof res.error === "string") {
+      if (res.error.startsWith("ERR:")) code = res.error.slice(4);
+      else try { code = JSON.parse(res.error).error || ""; } catch (_) {}
+    }
+    let text = RC_ERRORS[code];
+    if (!text && (res.error === "BUSY" || res.error === "NOT_READY" || res.error === "System not ready")) text = MSG_BUSY;
+    if (!text && res.network) text = MSG_NOT_REACHABLE;
+    const hint = $("rc-error");
+    hint.textContent = text || ("Virtual Ride Control not changed: " + (code || res.error));
+    hint.hidden = false;
+    clearTimeout(rcErrorTimer);
+    rcErrorTimer = setTimeout(() => { hint.hidden = true; }, 5000);
+  }
+
+  // The UI follows the next RIDE_CONTROL frame; a restart (protocol, Zwift reset) is done by the firmware
+  async function setRideControl(params, restarts) {
+    rcBusy = true;
+    $("rc-error").hidden = true;
+    renderRideControl();
+    const res = await window.ApiV1.rideControlSettings(params);
+    if (!res.ok) {
+      rcBusy = false;
+      showRideControlError(res);
+    } else if (restarts) {
+      window.AppModal.open({
+        title: "Restarting Homewind…",
+        icon: "--icon-spinner-svg-data",
+        content: `<p class="modal-text">Homewind is restarting. This page reloads automatically.</p>`,
+        buttons: [],
+        actions: false,
+      });
+      window.startRebootMonitoring();
+    } else {
+      clearTimeout(rcSettle);
+      rcSettle = setTimeout(() => { rcSettle = null; rcBusy = false; renderRideControl(); }, 2000);
+    }
+    renderRideControl();
+  }
+
+  function confirmRideControl(title, text, label, params) {
+    window.AppModal.open({
+      title,
+      icon: "--icon-error-svg-data",
+      content: `<p class="modal-text-muted">${text}</p>`,
+      buttons: [
+        { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
+        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: false, onClick: () => { setRideControl(params, true); return true; } },
+      ],
+      actions: false,
+    });
+  }
+
+  function initRideControl() {
+    const section = $("rc-section");
+    if (!section) return;
+    $("rc-enable").addEventListener("change", (evt) => {
+      setRideControl({ enable: evt.target.checked ? 1 : 0 }, false);
+    });
+    section.addEventListener("click", (evt) => {
+      const rc = state.rideControl;
+      const protocol = evt.target.closest("[data-rc-protocol]");
+      if (protocol && rc) {
+        const value = protocol.dataset.rcProtocol;
+        if (value !== (rc.protocol === 1 ? "zwift" : "obc")) {
+          confirmRideControl(value === "zwift" ? "Switch to Zwift?" : "Switch to OBC?",
+            "Homewind restarts to switch the protocol.", "Restart", { protocol: value });
+        }
+        return;
+      }
+      const input = evt.target.closest("[data-rc-input]");
+      if (input && rc) {
+        if (input.dataset.rcInput !== (rc.input === 0 ? "touch" : "karoo")) setRideControl({ input: input.dataset.rcInput }, false);
+        return;
+      }
+      if (evt.target.closest("#btn-rc-zwift-reset")) {
+        confirmRideControl("Reset Zwift Device?",
+          "Zwift sees Homewind as a new device and you pair it again. Homewind restarts.", "Reset Device", { zwift_reset: 1 });
+      }
+    });
+  }
   
   function updateHrWidgetFromSensors(sensorList) {
     const hrSensor = sensorList.find((x) => x.type === "HR");
@@ -500,6 +654,15 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       case FRAME.APP_STATUS: {
         if (u8.length < off + 1) return;
         state.appsConnected = u8[off];
+        return;
+      }
+
+      case FRAME.RIDE_CONTROL: {
+        const rc = parseRideControl(u8, off);
+        if (!rc) return;
+        state.rideControl = rc;
+        if (rcSettle) { clearTimeout(rcSettle); rcSettle = null; rcBusy = false; }
+        renderRideControl();
         return;
       }
 
@@ -834,6 +997,9 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     trainerEnable: (on) => httpPost("/api/v1/action/trainer/enable", { on: on ? "true" : "false" }),
     trainerForget: () => httpPost("/api/v1/action/trainer/forget", {}),
 
+    // Virtual Ride Control: exactly one of enable, input, protocol, zwift_reset
+    rideControlSettings: (params) => httpPost("/api/v1/action/ridecontrol/settings", params),
+
     // Fan controls
     setFanControlState: (slot, controlState) =>
       httpPost("/api/v1/action/fan/control", { slot, controlState }),
@@ -889,9 +1055,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
   // Start WS on DOM ready
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => { initFanMode(); connectWS(); });
+    document.addEventListener("DOMContentLoaded", () => { initFanMode(); initRideControl(); connectWS(); });
   } else {
     initFanMode();
+    initRideControl();
     connectWS();
   }
 
