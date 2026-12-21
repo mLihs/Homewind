@@ -41,6 +41,7 @@ struct Status {
   uint32_t dropBurst;           // shift or turn: 4 taps pending in the library, or it refused (Failed)
   uint32_t dropStopped;         // taken while no target runs (off, maintenance, restart)
   uint32_t dropNotSent;         // shift or turn refused with NoApp, or a shift the library reported not sent
+                                // (not the shifts an input change or a stop drops)
   uint32_t dropQueueFull;
   uint32_t stackFreeMin;        // owner task stack high-water mark, bytes
   uint32_t maxLoopGapMs;        // longest time between two library loop() calls
@@ -95,6 +96,9 @@ void setMdnsUp(bool up);
 /** Any task: no mDNS call of the owner task can follow (its services are withdrawn after
  *  setMdnsUp(false), or no target runs). mDNS must not end before this is true. */
 bool mdnsIdle();
+/** Any task: call after every MDNS.begin() (an MDNS.end() drops every service). The running
+ *  targets announce their services again on the owner task's next pass. No-op before begin(). */
+void mdnsRestarted();
 
 /** Any task: no target runs. Once maintenance admission is closed or a restart is pending, none
  *  starts again; maintenance ACK and the restart wait for this. */

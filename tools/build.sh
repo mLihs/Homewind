@@ -31,7 +31,7 @@ WORKSPACE_LIBS=(
 )
 
 # Expected HEAD of the workspace copy of homewind-ride-controler-lib. Change it only together with a library update.
-RIDE_CONTROL_LIB_COMMIT=ff628bdd6dc9cfeb61bf02ffbff05cdcc550f04c
+RIDE_CONTROL_LIB_COMMIT=76c941a0de0fc852f70d4b990f2e132174c8883a
 RIDE_CONTROL_LIB_DIR="$WORKSPACE/homewind-ride-controler-lib"
 
 usage() {

@@ -186,6 +186,9 @@ void WiFiServiceWML::begin(AsyncWebServer* server) {
         HW_DEBUG_PRINTF("[WiFiWML]   IP: %s\n", ipString());
         // wifiMangerLite already started mDNS once; only add identity TXT.
         addMdnsIdentityRecords();
+#if HW_ENABLE_RIDE_CONTROL
+        RideControl::mdnsRestarted();
+#endif
         SystemState::setWiFiReady(true);
         SystemState::setStationOnline(true);
         break;

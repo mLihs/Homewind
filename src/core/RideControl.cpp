@@ -79,13 +79,13 @@ struct Entry {
 };
 
 // Taps handed to the library and not yet done (owner task only): shifts until onTapDone(), a
-// turn for its hold time (the library reports no end for a turn).
+// turn for its hold time or until releaseAll() (the library reports no end for a turn).
 class TapCounter : public hrc::RideTarget::Listener {
  public:
   void onTapDone(hrc::Command c, hrc::RideResult r) override {
     if ((c == hrc::Command::ShiftUp || c == hrc::Command::ShiftDown) && shifts > 0) {
       shifts--;
-      if (r != hrc::RideResult::Sent) notSent++;
+      if (r != hrc::RideResult::Sent && !releasing) notSent++;
     }
   }
   // loopMs: the time passed to the last library loop(). The library ends a turn in the first
@@ -98,6 +98,7 @@ class TapCounter : public hrc::RideTarget::Listener {
   uint32_t notSent = 0;
   bool turnActive = false;
   uint32_t turnEndMs = 0;
+  bool releasing = false;  // the taps releaseAll() drops are not counted as not sent
 };
 
 struct ZwiftParts {
@@ -114,7 +115,7 @@ struct ObcParts {
   explicit ObcParts(const hrc::ObcConfig& cfg) : server(), target(server, cfg) {}
 };
 
-// Owner task only (after begin()).
+// Owner task only (after begin()); s_switch->reannounce() from any task.
 hrc::RideControlSwitch* s_switch = nullptr;
 hrc::RideTarget* s_target = nullptr;
 TapCounter s_taps;
@@ -300,11 +301,18 @@ bool stopRequested() {
   return MaintenanceMode::admissionClosed() || MaintenanceMode::restartPending();
 }
 
+// The library ends a running turn and reports every pending tap FAILED through onTapDone().
+void releaseAll() {
+  s_taps.releasing = true;
+  s_switch->releaseAll();
+  s_taps.releasing = false;
+  s_taps.turnActive = false;
+}
+
 // Every stop: nothing stays pressed and no steer value is carried over to the next start.
 void stopTarget() {
-  s_switch->releaseAll();
+  releaseAll();
   s_switch->select(nullptr, true);
-  s_taps.turnActive = false;
 }
 
 struct Counters {
@@ -342,7 +350,7 @@ void runCommand(const Entry& e, Input input, uint32_t loopMs, Counters& c) {
         c.dropBurst++;
         return;
       }
-      // Counted before the call: OBC may report the tap done inside shift().
+      // Counted before the call; a shift not SENT gets no onTapDone().
       s_taps.shifts++;
       const hrc::RideResult r = s_switch->shift(command == Command::ShiftUp ? hrc::ShiftDir::Up : hrc::ShiftDir::Down);
       if (r != hrc::RideResult::Sent) {
@@ -413,7 +421,7 @@ void taskMain(void*) {
     if (wantedInputSeq != inputSeq) {
       inputSeq = wantedInputSeq;
       input = wantedInput;
-      s_switch->releaseAll();
+      releaseAll();
     }
     const bool run = enabled && !stopRequested();
     // Switched off since the last pass, even if on again: stop, then start below.
@@ -610,6 +618,12 @@ void setMdnsUp(bool up) {
 
 bool mdnsIdle() {
   return !s_mdnsBusy.load();
+}
+
+void mdnsRestarted() {
+  if (s_started.load(std::memory_order_acquire)) {
+    s_switch->reannounce();
+  }
 }
 
 bool stopped() {
