@@ -116,9 +116,12 @@
   <div id="rc-section" class="system-wrapper" hidden>
     <div class="system-title">Virtual Ride Control</div>
     <div class="card rc-card">
-      <div class="fan-head">
-        <div class="fan-name">Enabled</div>
-        <label class="switch"><input type="checkbox" id="rc-enable" aria-label="Virtual Ride Control on"><span class="slider"></span></label>
+      <div>
+        <div class="fan-head">
+          <div class="fan-name">Enabled</div>
+          <label class="switch"><input type="checkbox" id="rc-enable" aria-label="Virtual Ride Control on"><span class="slider"></span></label>
+        </div>
+        <div id="rc-status" class="system-subline" aria-live="polite"></div>
       </div>
       <div>
         <div class="fanmode-cool-label" id="rc-protocol-label">Protocol</div>
@@ -128,33 +131,35 @@
         </div>
       </div>
       <div id="rc-input-field" hidden>
-        <div class="fanmode-cool-label" id="rc-input-label">Input</div>
+        <div class="fanmode-cool-label" id="rc-input-label">Controller</div>
         <div class="fanmode-cool-seg rc-seg" id="rc-input-seg" role="group" aria-labelledby="rc-input-label">
-          <button type="button" data-rc-input="touch" aria-pressed="false">Touch</button>
+          <button type="button" data-rc-input="touch" aria-pressed="false">Homewind Touch</button>
           <button type="button" data-rc-input="karoo" aria-pressed="false">Karoo Companion</button>
         </div>
       </div>
-      <div class="hr-range rc-value" id="rc-deadzone" role="button" tabindex="0" hidden>
-        <div class="hr-range-label">Dead zone (steering starts at)</div>
-        <div class="hr-range-value-row">
-          <div class="hr-value-number" id="rc-deadzone-value">4.0°</div>
-          <div class="icon-edit"></div>
+      <div id="rc-steering" class="rc-steering" role="group" aria-label="Steering" hidden>
+        <div id="rc-gyro-field" hidden>
+          <div class="fan-head">
+            <div class="fan-name">Gyro steering</div>
+            <label class="switch"><input type="checkbox" id="rc-gyro" aria-label="Gyro steering on"><span class="slider"></span></label>
+          </div>
+        </div>
+        <div>
+          <div class="fanmode-cool-label" id="rc-deadzone-label">Dead zone</div>
+          <div class="fanmode-cool-seg rc-seg" id="rc-deadzone-seg" role="group" aria-labelledby="rc-deadzone-label">
+            <button type="button" data-rc-deadzone="30" aria-pressed="false" aria-label="Dead zone 3 degrees">3°</button>
+            <button type="button" data-rc-deadzone="60" aria-pressed="false" aria-label="Dead zone 6 degrees">6°</button>
+            <button type="button" data-rc-deadzone="90" aria-pressed="false" aria-label="Dead zone 9 degrees">9°</button>
+            <button type="button" data-rc-deadzone="120" aria-pressed="false" aria-label="Dead zone 12 degrees">12°</button>
+          </div>
+        </div>
+        <div id="rc-gyro-rot-field" hidden>
+          <div class="fan-head">
+            <div class="fan-name">Display orientation inverted</div>
+            <label class="switch"><input type="checkbox" id="rc-gyro-rot" aria-label="Display orientation inverted while gyro steering"><span class="slider"></span></label>
+          </div>
         </div>
       </div>
-      <div id="rc-gyro-field" hidden>
-        <div class="fan-head">
-          <div class="fan-name">Gyro steering</div>
-          <label class="switch"><input type="checkbox" id="rc-gyro" aria-label="Gyro steering on"><span class="slider"></span></label>
-        </div>
-      </div>
-      <div id="rc-gyro-rot-field" hidden>
-        <div class="fanmode-cool-label" id="rc-gyro-rot-label">Display with gyro steering</div>
-        <div class="fanmode-cool-seg rc-seg" id="rc-gyro-rot-seg" role="group" aria-labelledby="rc-gyro-rot-label">
-          <button type="button" data-rc-gyro-rot="0" aria-pressed="false">Normal</button>
-          <button type="button" data-rc-gyro-rot="180" aria-pressed="false">180°</button>
-        </div>
-      </div>
-      <div id="rc-status" class="system-subline" aria-live="polite"></div>
       <div id="rc-error" class="bike-hint" aria-live="polite" hidden></div>
       <div id="rc-reset-field" hidden>
         <button id="btn-rc-zwift-reset" class="btn btn-regular btn-tertiary" type="button">Zwift Reset</button>

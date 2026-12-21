@@ -109,20 +109,20 @@ Each event is sent **3 times, 30 ms apart**, with the same event id, so a lost f
 
 ## 6. Angle to Steer
 
-Done in the firmware, not in the library (decision 5). Constants in `Config.h`; the strength 0 point is the `dead_zone` setting (`ridecontrol/settings?dead_zone=`, 2.0 to 8.0 degrees in steps of 0.5, default `HW_RC_STEER_START_DECIDEG` = 4 degrees, NVS key `ride_dz`). The same mapping, with the same setting, serves the Touch gyro.
+Done in the firmware, not in the library (decision 5). Constants in `Config.h`; the strength 0 point is the `dead_zone` setting (`ridecontrol/settings?dead_zone=`, 3, 6, 9 or 12 degrees, default `HW_RC_STEER_START_DECIDEG` = 3 degrees, NVS key `ride_dz`). The same mapping, with the same setting, serves the Touch gyro.
 
 | Constant | Value | Meaning |
 |----------|-------|---------|
-| strength 0 point (start) | `dead_zone`, default 4 degrees | at or below: strength 0 |
+| strength 0 point (start) | `dead_zone`, default 3 degrees | at or below: strength 0 |
 | release point | 1 degree below the start | an active steer ends below |
-| strength 1 point | 12 degrees | at or above: strength 1 |
+| strength 1 point | 8 degrees above the start (default 11 degrees) | at or above: strength 1 |
 
-- Strength = `(|angle| - start) / (12 - start)`, clamped to 0..1 (linear between).
+- Strength = `(|angle| - start) / 8`, clamped to 0..1 (linear between).
 - **Sign:** positive angle = right, negative = left. Steering is held by `steer(dir, strength)` until `steer(NONE)`.
-- **Hysteresis around the start (default 4 degrees):** steering starts when `|angle| >= start`, and ends only when `|angle| < start - 1` (release point set in package 3; device test pending). Between the two an active steer keeps its direction. The sign flipping through 0 passes the release point.
+- **Hysteresis around the start (default 3 degrees):** steering starts when `|angle| >= start`, and ends only when `|angle| < start - 1` (release point set in package 3; device test pending). Between the two an active steer keeps its direction. The sign flipping through 0 passes the release point.
 - A changed `dead_zone` applies at the owner task's next pass: a held steer is released once, and the next angle steers with the new start.
 - Light smoothing (about 100 ms) against Wi-Fi bursts.
-- **Turns while steering:** the library refuses a turn while a steer is held, also strength 0 inside the hysteresis band (3 to 4 degrees with the default start); such a turn is dropped and counted in `rc_d_burst`. Homewind applies the angle before it takes events from the queue, but with the smoothing a held steer ends only about 100 to 250 ms after the bar is straight (from 8 to 30 degrees); a turn sent sooner is dropped.
+- **Turns while steering:** the library refuses a turn while a steer is held, also strength 0 inside the hysteresis band (2 to 3 degrees with the default start); such a turn is dropped and counted in `rc_d_burst`. Homewind applies the angle before it takes events from the queue, but with the smoothing a held steer ends only about 100 to 250 ms after the bar is straight (from 8 to 30 degrees); a turn sent sooner is dropped.
 
 ## 7. Outside a Recorded Ride
 

@@ -673,16 +673,16 @@ POST /api/v1/action/ridecontrol/settings?enable=0|1
 POST /api/v1/action/ridecontrol/settings?input=touch|karoo
 POST /api/v1/action/ridecontrol/settings?gyro=0|1
 POST /api/v1/action/ridecontrol/settings?gyro_rotation=0|180
-POST /api/v1/action/ridecontrol/settings?dead_zone=2.0..8.0
+POST /api/v1/action/ridecontrol/settings?dead_zone=3|6|9|12
 POST /api/v1/action/ridecontrol/settings?protocol=obc|zwift
 POST /api/v1/action/ridecontrol/settings?zwift_reset=1
 ```
 In release builds (`HW_ENABLE_RIDE_CONTROL`), header `X-Homewind: 1` required. Exactly one parameter in total (query or form); a second parameter, an unknown name or a repeated name is `400`. Not allowed during maintenance (`503`, like every non-whitelisted action).
 
 - `enable` and `input` apply at once and are saved. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
-- `gyro` (Touch only; the Basic answers `400` `ERR:bad_input`): gyro steering switch, applies at once and is saved (NVS key `ride_gyro` next to the `ride_ctl` blob; missing = off). Gyro steering runs only with the feature on, input `touch` and this switch on: the owner task then switches the IMU's steering on (display in the `gyro_rotation` orientation, auto-rotation locked) and feeds the bar angle through the same angle-to-steer mapping as the Karoo's angle (start `dead_zone`, default 4°; release 1° below it; full 12°). Nothing is sent during the 1.5 s warm-up; while a finger is on the screen the last angle is held and keeps steering. Gyro steering going off (switch, input, feature) releases everything (`releaseAll()`). On the Touch's control page a long press on the steer bar toggles the switch too. State: the `gyro` byte of the `RIDE_CONTROL` WebSocket frame.
+- `gyro` (Touch only; the Basic answers `400` `ERR:bad_input`): gyro steering switch, applies at once and is saved (NVS key `ride_gyro` next to the `ride_ctl` blob; missing = off). Gyro steering runs only with the feature on, input `touch` and this switch on: the owner task then switches the IMU's steering on (display in the `gyro_rotation` orientation, auto-rotation locked) and feeds the bar angle through the same angle-to-steer mapping as the Karoo's angle (start `dead_zone`, default 3°; release 1° below it; full 8° above it). Nothing is sent during the 1.5 s warm-up; while a finger is on the screen the last angle is held and keeps steering. Gyro steering going off (switch, input, feature) releases everything (`releaseAll()`). On the Touch's control page a long press on the steer bar toggles the switch too. State: the `gyro` byte of the `RIDE_CONTROL` WebSocket frame.
 - `gyro_rotation` (Touch only; the Basic answers `400` `ERR:bad_input`): display orientation while gyro steering runs, `0` normal (default), `180` turned by 180°; saved in NVS key `ride_rot` (uint8 0|1, missing = normal). When gyro steering goes on, the IMU task turns the display to it; a change while gyro steering runs applies at once (within 20 ms). Auto-rotation stays locked while gyro steering runs and starts again from the orientation shown when it goes off. State: the `gyro_rotation` byte of the `RIDE_CONTROL` frame.
-- `dead_zone` (both boards): bar angle in degrees where steering starts, `2.0` to `8.0` in steps of `0.5` (`4`, `4.0` and `4.5` are accepted; anything else is `400` `ERR:bad_input`), default `4.0`. An active steer ends 1° below it (start 4.0, release 3.0); full steer stays at 12°. One setting for both inputs, the Karoo and the Touch gyro (the same mapping; on the Touch it also sets the start and release of the gyro's recentre logic). Applies at once: the owner task's next pass sets it and releases a held steer once; the next angle steers with the new value. Saved in NVS key `ride_dz` (uint8, 0.1°, outside the `ride_ctl` blob, which stays version 1); missing or out of range = 4.0. State: the `dead_zone` byte of the `RIDE_CONTROL` frame.
+- `dead_zone` (both boards): bar angle in degrees where steering starts, `3`, `6`, `9` or `12` (also `3.0` etc.; anything else is `400` `ERR:bad_input`), default `3`. An active steer ends 1° below it (start 3, release 2); full steer is 8° above it (11°, 14°, 17°, 20°). One setting for both inputs, the Karoo and the Touch gyro (the same mapping; on the Touch it also sets the start and release of the gyro's recentre logic). Applies at once: the owner task's next pass sets it and releases a held steer once; the next angle steers with the new value. Saved in NVS key `ride_dz` (uint8, 0.1°, outside the `ride_ctl` blob, which stays version 1); missing or any other value = 3. State: the `dead_zone` byte of the `RIDE_CONTROL` frame.
 - `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. A `protocol` equal to the running one answers `200` without a restart while no protocol change or Zwift reset waits for its restart; the refusals below still apply.
 - They work with the feature off. The refusals `409` `ERR:restart_pending` and `ERR:maintenance_active` follow the rules given for the test entry below. State: the `rc*` keys of `GET /api/v1/state` and the `RIDE_CONTROL` WebSocket frame.
 
@@ -729,7 +729,7 @@ POST /api/v1/action/ridecontrol/cmd?enable=0|1
 POST /api/v1/action/ridecontrol/cmd?input=touch|karoo
 POST /api/v1/action/ridecontrol/cmd?gyro=0|1
 POST /api/v1/action/ridecontrol/cmd?gyro_rotation=0|180
-POST /api/v1/action/ridecontrol/cmd?dead_zone=2.0..8.0
+POST /api/v1/action/ridecontrol/cmd?dead_zone=3|6|9|12
 POST /api/v1/action/ridecontrol/cmd?protocol=obc|zwift
 POST /api/v1/action/ridecontrol/cmd?zwift_reset=1
 ```
@@ -1189,7 +1189,7 @@ The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and labe
 [restart_pending:uint8]   // protocol change or Zwift reset waits for its restart 0|1
 [app_len:uint8][app:bytes]  // as state key rc_app, empty unless state = 3
 [gyro:uint8]              // gyro steering switch 0|1; Basic: always 0 (no gyro steering)
-[dead_zone:uint8]         // steer start in 0.1 degrees, 20..80 (setting dead_zone)
+[dead_zone:uint8]         // steer start in 0.1 degrees: 30, 60, 90 or 120 (setting dead_zone)
 [gyro_rotation:uint8]     // Touch only: display while gyro steering runs, 0 normal, 1 180 degrees
 ```
 Older firmware ends earlier: the Touch after `gyro`, the Basic after `app`. Only trailing bytes were added, so a decoder that reads the fixed part and `app` still works. A decoder must take `gyro` as present only with `input_selectable` = 1 (Touch): older web UIs shown against this firmware on a Basic would offer a "Gyro steering" switch (its setting answers `400`).

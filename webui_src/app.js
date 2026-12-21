@@ -424,11 +424,14 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     const gyro = $("rc-gyro");
     if (!rcBusy) gyro.checked = !!rc.gyro;
     gyro.disabled = locked;
+    $("rc-steering").hidden = rc.deadZone === null;
+    setSeg("rc-deadzone-seg", "rcDeadzone", String(rc.deadZone));
+    // The orientation applies only while gyro steering is on
     $("rc-gyro-rot-field").hidden = rc.gyroRotated === null;
-    setSeg("rc-gyro-rot-seg", "rcGyroRot", rc.gyroRotated ? "180" : "0");
-    $("rc-deadzone").hidden = rc.deadZone === null;
-    $("rc-deadzone").setAttribute("aria-disabled", String(locked));
-    if (rc.deadZone !== null) $("rc-deadzone-value").textContent = (rc.deadZone / 10).toFixed(1) + "°";
+    $("rc-gyro-rot-field").classList.toggle("is-off", !rc.gyro);
+    const rot = $("rc-gyro-rot");
+    if (!rcBusy) rot.checked = !!rc.gyroRotated;
+    rot.disabled = locked || !rc.gyro;
 
     const lines = [];
     lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
@@ -508,35 +511,6 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       "Homewind restarts and Zwift sees it as a new device. Pair it again and restart Zwift.",
       "Zwift Reset", { zwift_reset: 1 }, onCancel);
   }
-  function openDeadZoneModal() {
-    const rc = state.rideControl;
-    if (!window.AppModal || !rc || rc.deadZone === null || rcBusy || rc.restartPending) return;
-    const container = document.createElement("div");
-    container.innerHTML = `<input type="number" class="fan-token-input fan-token-input-full" min="2" max="8" step="0.5" inputmode="decimal" /><div class="fan-modal-error" aria-live="polite"></div>`;
-    const input = container.querySelector("input");
-    const errorEl = container.querySelector(".fan-modal-error");
-    input.value = (rc.deadZone / 10).toFixed(1);
-
-    window.AppModal.open({
-      title: "Dead zone",
-      subline: "Steering starts at this bar angle (2.0–8.0°), for the Karoo and gyro steering",
-      content: container,
-      saveLabel: "Save",
-      cancelLabel: "Cancel",
-      onSave: () => {
-        const halves = Number(input.value) * 2;
-        if (!(Number.isInteger(halves) && halves >= 4 && halves <= 16)) {
-          errorEl.textContent = "Enter a value from 2.0 to 8.0° in steps of 0.5.";
-          errorEl.classList.add("is-visible");
-          return false;
-        }
-        window.AppModal.close();
-        if (halves * 5 !== state.rideControl.deadZone) setRideControl({ dead_zone: (halves / 2).toFixed(1) }, false);
-        return true;
-      },
-      onOpen: () => input.focus(),
-    });
-  }
 
   window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1 && !rcBusy && !state.rideControl.restartPending;
   window.confirmZwiftReset = confirmZwiftReset;
@@ -559,6 +533,9 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     $("rc-gyro").addEventListener("change", (evt) => {
       setRideControl({ gyro: evt.target.checked ? 1 : 0 }, false);
     });
+    $("rc-gyro-rot").addEventListener("change", (evt) => {
+      setRideControl({ gyro_rotation: evt.target.checked ? 180 : 0 }, false);
+    });
     section.addEventListener("click", (evt) => {
       const rc = state.rideControl;
       const protocol = evt.target.closest("[data-rc-protocol]");
@@ -575,13 +552,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         if (input.dataset.rcInput !== (rc.input === 0 ? "touch" : "karoo")) setRideControl({ input: input.dataset.rcInput }, false);
         return;
       }
-      const rot = evt.target.closest("[data-rc-gyro-rot]");
-      if (rot && rc) {
-        if (rot.dataset.rcGyroRot !== (rc.gyroRotated ? "180" : "0")) setRideControl({ gyro_rotation: rot.dataset.rcGyroRot }, false);
-        return;
-      }
-      if (evt.target.closest("#rc-deadzone")) {
-        openDeadZoneModal();
+      const deadZone = evt.target.closest("[data-rc-deadzone]");
+      if (deadZone && rc) {
+        const deci = Number(deadZone.dataset.rcDeadzone);
+        if (deci !== rc.deadZone) setRideControl({ dead_zone: deci / 10 }, false);
         return;
       }
       if (evt.target.closest("#btn-rc-zwift-reset")) {

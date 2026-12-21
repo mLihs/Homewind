@@ -14,7 +14,7 @@
  * Feature switch, input, steer start, gyro switch and orientation apply at runtime, the protocol
  * and a Zwift reset after a save and a restart.
  * Missing or invalid blob -> off, OBC, input Touch (Basic: always the Karoo), new serial base,
- * and the defaults below. Missing or invalid key -> steer start 4.0 degrees, gyro steering off,
+ * and the defaults below. Missing or invalid key -> steer start 3.0 degrees, gyro steering off,
  * orientation normal.
  */
 
@@ -43,15 +43,18 @@ constexpr int16_t kSteerFull = 1000;
 constexpr size_t kKarooDropReasons = 6;
 
 // Steer start ("dead zone"): the bar angle where steering starts, 0.1 degrees, for the Karoo and
-// the Touch gyro alike. An active steer ends 1 degree below it; full steer stays at
-// HW_RC_STEER_FULL_DECIDEG.
-constexpr uint8_t kSteerStartMin = 20;
-constexpr uint8_t kSteerStartMax = 80;
-constexpr uint8_t kSteerStartStep = 5;
+// the Touch gyro alike. An active steer ends 1 degree below it; full steer is 8 degrees above it.
+constexpr uint8_t kSteerStartMin = 30;
+constexpr uint8_t kSteerStartMax = 120;
+constexpr uint8_t kSteerStartStep = 30;
 constexpr uint8_t kSteerStartDefault = HW_RC_STEER_START_DECIDEG;
 constexpr uint8_t kSteerReleaseGap = HW_RC_STEER_START_DECIDEG - HW_RC_STEER_RELEASE_DECIDEG;
-static_assert(kSteerStartMax < HW_RC_STEER_FULL_DECIDEG && kSteerStartMin > kSteerReleaseGap,
+constexpr uint8_t kSteerFullGap = HW_RC_STEER_FULL_DECIDEG - HW_RC_STEER_START_DECIDEG;
+static_assert(HW_RC_STEER_FULL_DECIDEG > HW_RC_STEER_START_DECIDEG && kSteerStartMin > kSteerReleaseGap,
               "steer start range");
+
+/** Full steer angle of a steer start, 0.1 degrees. */
+constexpr int16_t steerFullDeci(uint8_t start) { return static_cast<int16_t>(start + kSteerFullGap); }
 
 constexpr bool validSteerStart(int deci) {
   return deci >= kSteerStartMin && deci <= kSteerStartMax && deci % kSteerStartStep == 0;

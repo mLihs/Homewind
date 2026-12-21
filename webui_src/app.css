@@ -406,7 +406,7 @@
     color: var(--text-secondary);
   }
 
-  /* Light counterpart of .fanmode-seg; --sel (0..4) is set from FAN_CONTROL */
+  /* Light counterpart of .fanmode-seg; --segs segments (default 5), --sel (0 .. segs - 1) is set in app.js */
   .fanmode-cool-seg {
     position: relative;
     display: flex;
@@ -423,7 +423,7 @@
     top: var(--space-1);
     bottom: var(--space-1);
     left: var(--space-1);
-    width: calc((100% - 6 * var(--space-1)) / 5);
+    width: calc((100% - (var(--segs, 5) + 1) * var(--space-1)) / var(--segs, 5));
     border-radius: var(--radius-pill);
     background: var(--surface);
     box-shadow: var(--shadow-1);
@@ -451,9 +451,13 @@
     color: var(--accent-strong);
   }
 
-  /* Virtual Ride Control: two segments, --sel (0..1) is set from RIDE_CONTROL */
-  .rc-seg::before {
-    width: calc((100% - 3 * var(--space-1)) / 2);
+  /* Virtual Ride Control: two segments, the dead zone four; --sel is set from RIDE_CONTROL */
+  .rc-seg {
+    --segs: 2;
+  }
+
+  #rc-deadzone-seg {
+    --segs: 4;
   }
 
   .rc-seg button:disabled {
@@ -474,9 +478,33 @@
     margin: 0;
   }
 
-  .rc-card .rc-value[aria-disabled="true"] {
+  #rc-status {
+    margin-top: var(--space-2);
+  }
+
+  /* Steering settings in one sunken box, as .hr-range but not clickable */
+  .rc-steering {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+    background: var(--surface-sunken);
+  }
+
+  .rc-steering[hidden] {
+    display: none;
+  }
+
+  /* Long row names wrap on narrow phones instead of being cut off */
+  .rc-steering .fan-name {
+    white-space: normal;
+  }
+
+  /* Setting without effect: dimmed like its disabled switch */
+  .rc-card .is-off .fan-name {
     opacity: 0.65;
-    cursor: not-allowed;
   }
 
   .icon-edit {

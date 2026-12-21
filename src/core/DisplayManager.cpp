@@ -575,7 +575,8 @@ void DisplayManager::pollRideControl() {
   // Gyro steering on: the bar angle, full deflection at the full-steer angle (0 during the warm-up).
   int16_t angle = 0;
   if (homewind_steer_read(&angle, nullptr)) {
-    const int32_t s = static_cast<int32_t>(angle) * RideControl::kSteerFull / HW_RC_STEER_FULL_DECIDEG;
+    const int32_t s = static_cast<int32_t>(angle) * RideControl::kSteerFull /
+                      RideControl::steerFullDeci(rc.steerStart);
     steer = static_cast<int16_t>(s > RideControl::kSteerFull ? RideControl::kSteerFull
                                  : s < -RideControl::kSteerFull ? -RideControl::kSteerFull : s);
   }

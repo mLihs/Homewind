@@ -264,18 +264,18 @@ static void testSetStraight() {
 static void testThresholds() {
   Sim m;
   CHECK(m.s.start_deg == STEER_START_DEG && m.s.release_deg == STEER_RELEASE_DEG);
-  steer_angle_set_thresholds(&m.s, 7.0f, 6.0f);
+  steer_angle_set_thresholds(&m.s, 6.0f, 5.0f);  // dead_zone 6
   m.still(3.0f);
-  m.turn(6.5f, 0.5f);  // below the start
+  m.turn(5.5f, 0.5f);  // below the start
   m.still(0.1f);
   CHECK(m.s.dir == 0);
-  m.turn(1.0f, 0.2f);  // 7.5
+  m.turn(1.0f, 0.2f);  // 6.5
   m.still(0.1f);
   CHECK(m.s.dir == 1);
-  m.turn(-1.2f, 0.2f);  // 6.3: held down to the release
+  m.turn(-1.2f, 0.2f);  // 5.3: held down to the release
   m.still(0.1f);
   CHECK(m.s.dir == 1);
-  m.turn(-0.6f, 0.2f);  // 5.7
+  m.turn(-0.6f, 0.2f);  // 4.7
   m.still(0.02f);
   CHECK(m.s.dir == 0);
   steer_angle_reset(&m.s);

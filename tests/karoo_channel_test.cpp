@@ -108,7 +108,7 @@ static void testDedupe() {
   CHECK(!d.seen(100, kT0 + 104, 2000));
 }
 
-static const SteerParams kParams = {40, 120, 30, 100, 50};
+static const SteerParams kParams = {30, 110, 20, 100, 50};
 
 // One pass with a constant angle until the smoothing has settled.
 static bool settle(SteerMapper& m, int16_t angle, uint32_t& t, Side& side, float& strength) {
@@ -127,27 +127,27 @@ static void testMapper() {
   uint32_t t = kT0;
 
   // First sample is taken as it is.
-  CHECK(!m.update(39, t, side, s) && side == Side::None);
+  CHECK(!m.update(29, t, side, s) && side == Side::None);
   m.reset();
-  CHECK(m.update(40, t, side, s) && side == Side::Right && s == 0.0f);
+  CHECK(m.update(30, t, side, s) && side == Side::Right && s == 0.0f);
   m.reset();
-  CHECK(m.update(-120, t, side, s) && side == Side::Left && s == 1.0f);
+  CHECK(m.update(-110, t, side, s) && side == Side::Left && s == 1.0f);
   m.reset();
-  CHECK(m.update(80, t, side, s) && side == Side::Right && s == 0.5f);
-  CHECK(!m.update(80, t + 5, side, s));  // nothing new: nothing sent
+  CHECK(m.update(70, t, side, s) && side == Side::Right && s == 0.5f);
+  CHECK(!m.update(70, t + 5, side, s));  // nothing new: nothing sent
   m.reset();
   CHECK(m.update(500, t, side, s) && s == 1.0f);
 
-  // Hysteresis: an active steer holds between 3 and 4 degrees, ends below 3.
+  // Hysteresis: an active steer holds between 2 and 3 degrees, ends below 2.
   m.reset();
-  CHECK(m.update(50, t, side, s) && side == Side::Right);
-  settle(m, 35, t, side, s);
+  CHECK(m.update(40, t, side, s) && side == Side::Right);
+  settle(m, 25, t, side, s);
   CHECK(side == Side::Right && s == 0.0f);
-  settle(m, 29, t, side, s);
+  settle(m, 19, t, side, s);
   CHECK(side == Side::None);
-  settle(m, 35, t, side, s);
-  CHECK(side == Side::None);  // does not start below 4 degrees
-  settle(m, 41, t, side, s);
+  settle(m, 25, t, side, s);
+  CHECK(side == Side::None);  // does not start below 3 degrees
+  settle(m, 31, t, side, s);
   CHECK(side == Side::Right);
 
   // Through 0 to the other side: released on the way.
@@ -164,35 +164,35 @@ static void testMapper() {
   m.reset();
   m.update(0, t, side, s);
   t += 5;
-  m.update(120, t, side, s);
-  CHECK(side == Side::None);  // 5 ms into a 100 ms smoothing: about 0.6 degrees
+  m.update(110, t, side, s);
+  CHECK(side == Side::None);  // 5 ms into a 100 ms smoothing: about 0.5 degrees
   for (int i = 0; i < 60; i++) {
     t += 5;
-    m.update(120, t, side, s);
+    m.update(110, t, side, s);
   }
-  CHECK(side == Side::Right && s > 0.0f);  // 300 ms: about 11.4 degrees
-  settle(m, 120, t, side, s);
+  CHECK(side == Side::Right && s > 0.0f);  // 300 ms: about 10.5 degrees
+  settle(m, 110, t, side, s);
   CHECK(s == 1.0f);
 
   // Small strength changes are not sent; a step of 0.05 is.
   m.reset();
-  m.update(80, t, side, s);
-  CHECK(!m.update(82, t, side, s));  // same millisecond: no smoothing step
+  m.update(70, t, side, s);
+  CHECK(!m.update(72, t, side, s));  // same millisecond: no smoothing step
   int sends = 0;
   for (int i = 0; i < 400; i++) {
     t += 5;
-    if (m.update(83, t, side, s)) sends++;  // +0.3 degrees = strength +0.0375
+    if (m.update(73, t, side, s)) sends++;  // +0.3 degrees = strength +0.0375
   }
   CHECK(sends == 0 && s == 0.5f);
   sends = 0;
   for (int i = 0; i < 400; i++) {
     t += 5;
-    if (m.update(85, t, side, s)) sends++;  // +0.5 degrees = strength +0.0625
+    if (m.update(75, t, side, s)) sends++;  // +0.5 degrees = strength +0.0625
   }
   CHECK(sends == 1 && s >= 0.55f && s < 0.5625f);
 
   // An exact 0.4 degree step (strength 0.05) is sent, up and down.
-  static const int16_t kSteps[][2] = {{64, 68}, {68, 72}, {80, 84}, {108, 112}, {44, 48}, {72, 68}, {-64, -68}};
+  static const int16_t kSteps[][2] = {{54, 58}, {58, 62}, {70, 74}, {98, 102}, {34, 38}, {62, 58}, {-54, -58}};
   for (const auto& step : kSteps) {
     m.reset();
     CHECK(m.update(step[0], t, side, s));
@@ -202,7 +202,7 @@ static void testMapper() {
       if (m.update(step[1], t, side, s)) sends++;
     }
     const int16_t mag = step[1] < 0 ? -step[1] : step[1];
-    CHECK(sends == 1 && s == static_cast<float>(mag - 40) / 80.0f);
+    CHECK(sends == 1 && s == static_cast<float>(mag - 30) / 80.0f);
   }
 
   // Bursts: the same sample many passes long, then a jump, sends a bounded number of times.
@@ -211,22 +211,22 @@ static void testMapper() {
   sends = 0;
   for (int i = 0; i < 60; i++) {
     t += 5;
-    if (m.update(i < 40 ? 0 : 120, t, side, s)) sends++;
+    if (m.update(i < 40 ? 0 : 110, t, side, s)) sends++;
   }
   CHECK(sends > 0 && sends <= 21);
 
   // release(): true only while a steer is held.
   m.reset();
-  m.update(80, t, side, s);
+  m.update(70, t, side, s);
   CHECK(m.release());
   CHECK(!m.release());
-  CHECK(!m.update(20, t, side, s) && side == Side::None);
+  CHECK(!m.update(10, t, side, s) && side == Side::None);
 
-  // setThresholds(): releases a held steer, then the new start and release apply.
+  // setThresholds(): releases a held steer, then the new start, full angle and release apply.
   m.reset();
   CHECK(m.update(50, t, side, s) && side == Side::Right);
-  CHECK(m.setThresholds(60, 50));
-  CHECK(!m.setThresholds(60, 50));
+  CHECK(m.setThresholds(60, 140, 50));
+  CHECK(!m.setThresholds(60, 140, 50));
   CHECK(!m.update(55, t, side, s) && side == Side::None);  // below the new start
   m.reset();
   CHECK(m.update(60, t, side, s) && side == Side::Right && s == 0.0f);
@@ -235,11 +235,13 @@ static void testMapper() {
   settle(m, 49, t, side, s);
   CHECK(side == Side::None);
   m.reset();
-  CHECK(m.update(90, t, side, s) && s == 0.5f);  // strength over the new range (6 .. 12 degrees)
-  CHECK(m.setThresholds(20, 10));
-  CHECK(!m.update(15, t, side, s) && side == Side::None);
+  CHECK(m.update(100, t, side, s) && s == 0.5f);  // strength over the new range (6 .. 14 degrees)
+  CHECK(m.setThresholds(120, 200, 110));
+  CHECK(!m.update(115, t, side, s) && side == Side::None);
   m.reset();
-  CHECK(m.update(-20, t, side, s) && side == Side::Left && s == 0.0f);
+  CHECK(m.update(-160, t, side, s) && side == Side::Left && s == 0.5f);
+  m.reset();
+  CHECK(m.update(200, t, side, s) && s == 1.0f);
 }
 
 int main() {

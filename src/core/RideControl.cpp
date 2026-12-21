@@ -698,7 +698,7 @@ void taskMain(void*) {
     // A new steer start releases a held steer once; the next angle steers with it.
     if (wantedSteerStart != steerStart) {
       steerStart = wantedSteerStart;
-      if (s_karooSteer.setThresholds(steerStart, steerStart - kSteerReleaseGap)) {
+      if (s_karooSteer.setThresholds(steerStart, steerFullDeci(steerStart), steerStart - kSteerReleaseGap)) {
         s_switch->steer(hrc::SteerDir::None);
       }
 #if HW_ENABLE_DISPLAY

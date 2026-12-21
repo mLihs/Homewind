@@ -1926,13 +1926,14 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
 }
 
 #if HW_ENABLE_RIDE_CONTROL
-// Degrees "<d>", "<d>.0" or "<d>.5" to 0.1 degrees; -1 for anything else.
-static int parseHalfDegrees(const char* v) {
-  if (v[0] < '0' || v[0] > '9') return -1;
-  const int deci = (v[0] - '0') * 10;
-  if (v[1] == '\0') return deci;
-  if (v[1] != '.' || (v[2] != '0' && v[2] != '5') || v[3] != '\0') return -1;
-  return deci + (v[2] - '0');
+// Degrees "3", "12" or "3.0" (one or two digits) to 0.1 degrees; -1 for anything else.
+static int parseWholeDegrees(const char* v) {
+  if (v[0] < '1' || v[0] > '9') return -1;
+  int deg = v[0] - '0';
+  size_t i = 1;
+  if (v[i] >= '0' && v[i] <= '9') deg = deg * 10 + (v[i++] - '0');
+  if (v[i] == '.' && v[i + 1] == '0') i += 2;
+  return v[i] == '\0' ? deg * 10 : -1;
 }
 
 // Applies one setting and answers: 200 OK; 400 ERR:bad_input (also an unknown name);
@@ -1957,7 +1958,7 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
     setterOk = RideControl::setGyroRotation(value[0] == '1');
 #endif
   } else if (strcmp(name, "dead_zone") == 0) {
-    const int deci = parseHalfDegrees(value);
+    const int deci = parseWholeDegrees(value);
     if (!RideControl::validSteerStart(deci)) { sendError(request, 400, "ERR:bad_input"); return; }
     setterOk = RideControl::setSteerStart(static_cast<uint8_t>(deci));
   } else if (strcmp(name, "protocol") == 0) {
@@ -1990,7 +1991,7 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
 }
 
 // Exactly one parameter in total: enable=0|1, input=touch|karoo, gyro=0|1 (Touch only),
-// gyro_rotation=0|180 (Touch only), dead_zone=2.0..8.0 (degrees, step 0.5), protocol=obc|zwift or
+// gyro_rotation=0|180 (Touch only), dead_zone=3|6|9|12 (degrees), protocol=obc|zwift or
 // zwift_reset=1. A protocol equal to the running one answers OK without a restart.
 void ApiActions::handleRideControlSettings(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
