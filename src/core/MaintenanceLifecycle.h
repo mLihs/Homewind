@@ -69,6 +69,7 @@ public:
   // in one critical section.
   MaintAdmit requestDownload(std::atomic<uint8_t>& fwPhase, uint32_t nowMs) {
     Guard g(_lock);
+    if (_restartClaimed) return MaintAdmit::CONFLICT;
     if (state() == MaintState::IDLE &&
         fwPhase.load() != static_cast<uint8_t>(FwPhase::READY_TO_UPDATE)) {
       return MaintAdmit::NOT_READY;

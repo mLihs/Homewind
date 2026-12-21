@@ -675,9 +675,9 @@ Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1
 - `shift`, `turn`, `steer`: a command, posted as its own source, which the input filter never drops. `steer=left|right` is full strength and is held until `steer=none`. They need the feature switch on.
 - `enable`, `input`, `protocol`, `zwift_reset`: the module's settings, so a device test needs no UI. They work with the feature off. `enable` and `input` apply at once and are saved. `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
 
-Once a restart is pending (after `protocol` or `zwift_reset` is saved, or any other restart), settings answer `409` `ERR:restart_pending`. Only Ride Control's own restart waits until every change accepted before is saved; any other restart (e.g. `system/restart`, the restart after the AP phase, the Wi-Fi manager) can lose a change not yet saved, as can any restart while a failed write waits for its retry (5 s).
+Settings answer `409` `ERR:restart_pending` only once a restart is actually requested through the maintenance module: Ride Control's own, after `protocol` or `zwift_reset` is saved, or another one such as `system/restart` or the restart after the AP phase. `rc_restart=1` alone does not refuse settings. Only Ride Control's own restart waits until every change accepted before is saved; any other restart (e.g. `system/restart`, the restart after the AP phase, the Wi-Fi manager) can lose a change not yet saved, as can any restart while a failed write waits for its retry (5 s).
 
-The same builds add the module's counters and save state to `system/info`: drops `rc_d_input` (not the selected input), `rc_d_age` (Karoo command too old), `rc_d_burst` (4 taps pending, or refused), `rc_d_queue` (queue full), `rc_d_stop` (no target running), `rc_d_notsent` (shift or turn with no app, or a shift the library did not send); `rc_stack_min` (owner task stack high-water mark), `rc_gap_ms` (longest gap between two library loops), `rc_save_fail`, `rc_restart`.
+The same builds add the module's counters and save state to `system/info`: drops `rc_d_input` (not the selected input), `rc_d_age` (Karoo command too old), `rc_d_burst` (4 taps pending, or refused), `rc_d_queue` (queue full), `rc_d_stop` (no target running), `rc_d_notsent` (shift or turn with no app, or a shift the library did not send); `rc_stack_min` (owner task stack high-water mark), `rc_gap_ms` (longest gap between two library loops), `rc_save_fail`, `rc_restart` (a protocol change or Zwift reset waits for its restart, saved or not yet saved; maintenance may own the restart).
 
 | Answer | Meaning |
 |--------|---------|
@@ -686,7 +686,7 @@ The same builds add the module's counters and save state to `system/info`: drops
 | `409` `ERR:ridecontrol_off` | command while the feature switch is off |
 | `409` `ERR:input_fixed` | `input` on the Basic |
 | `409` `ERR:maintenance_active` | a setting was refused because maintenance admission is closed |
-| `409` `ERR:restart_pending` | a setting was refused because a restart is pending |
+| `409` `ERR:restart_pending` | a setting was refused because a restart has been requested |
 | `503` `ERR:queue_full` | command queue full |
 | `503` `ERR:not_started` | a setting was refused because the module is not started |
 | `503` `System not ready` | system not ready |

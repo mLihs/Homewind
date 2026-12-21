@@ -280,6 +280,9 @@ static void testRestartClaim() {
   std::atomic<uint8_t> fw{static_cast<uint8_t>(FwPhase::READY_TO_UPDATE)};
   CHECK(lc->requestDownload(fw, 0) == MaintAdmit::CONFLICT);
   CHECK(fw.load() == static_cast<uint8_t>(FwPhase::READY_TO_UPDATE));
+  fw.store(static_cast<uint8_t>(FwPhase::IDLE));
+  CHECK(lc->requestDownload(fw, 1) == MaintAdmit::CONFLICT);
+  CHECK(fw.load() == static_cast<uint8_t>(FwPhase::IDLE));
   CHECK(lc->state() == MaintState::IDLE && !lc->admissionClosed());
 
   MaintenanceLifecycle* admitted = fresh();

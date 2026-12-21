@@ -45,7 +45,8 @@ struct Status {
   uint32_t stackFreeMin;        // owner task stack high-water mark, bytes
   uint32_t maxLoopGapMs;        // longest time between two library loop() calls
   bool saveFailed;              // last settings write failed; loop() retries every 5 s
-  bool restartPending;          // protocol change or Zwift reset waits for its save and the restart
+  bool restartPending;          // protocol change or Zwift reset waits for its restart (saved or
+                                // not yet saved; maintenance may own the restart)
 };
 
 /** Loop task, once at boot, never in fan setup mode: loads the settings, builds the stored
@@ -65,13 +66,15 @@ bool setEnabled(bool on);
 bool setInput(Input input);
 /**
  * Any task: stores the protocol and restarts. loop() saves it and only then calls
- * MaintenanceMode::requestRestartIfIdle(); until the save succeeds Status::restartPending stays
- * set and a failed write shows in Status::saveFailed. Maintenance owns NVS and the restart: a
- * request not yet saved when maintenance is admitted is dropped; with an admission during the
- * save it is saved, but the restart is left to maintenance. Once the restart is requested,
- * maintenance admission is refused. Only this restart waits for earlier changes to be saved; any
- * other restart can lose a change not yet saved (also during the 5 s retry after a failed write).
+ * MaintenanceMode::requestRestartIfIdle(); Status::restartPending is set from here on, also while
+ * unsaved or left to maintenance, and a failed write shows in Status::saveFailed. Maintenance owns
+ * NVS and the restart: a request not yet saved when maintenance is admitted is dropped; with an
+ * admission during the save it is saved, but the restart is left to maintenance. Only once the
+ * restart is requested are maintenance admission and settings refused. Only this restart waits
+ * for earlier changes to be saved; any other restart can lose a change not yet saved (also during
+ * the 5 s retry after a failed write).
  * @return false before begin(), once maintenance admission is closed or a restart is pending
+ *         (MaintenanceMode::restartPending())
  */
 bool setProtocol(Protocol protocol);
 /** As setProtocol(), with a new serial base (Zwift sees a new device). */
