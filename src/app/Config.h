@@ -160,6 +160,33 @@
 #define HW_ENABLE_RIDE_CONTROL 1
 #endif
 
+// Ride Control: Karoo companion channel (docs/RIDE_CONTROL_COMPANION.md). Angles in 0.1 degrees.
+#define HW_RC_KAROO_PORT 47112
+#ifndef HW_RC_SESSION_INTERVAL_MS
+#define HW_RC_SESSION_INTERVAL_MS 2000  // least time between two accepted session calls
+#endif
+#ifndef HW_RC_COMPANION_LIVE_MS
+#define HW_RC_COMPANION_LIVE_MS 3000    // companion connected: a valid packet within this time
+#endif
+#ifndef HW_RC_EVENT_DEDUPE_MS
+#define HW_RC_EVENT_DEDUPE_MS 2000      // an event id received again within this time is a copy
+#endif
+#ifndef HW_RC_STEER_START_DECIDEG
+#define HW_RC_STEER_START_DECIDEG 40    // steering starts at or above, strength 0
+#endif
+#ifndef HW_RC_STEER_FULL_DECIDEG
+#define HW_RC_STEER_FULL_DECIDEG 120    // strength 1 at or above
+#endif
+#ifndef HW_RC_STEER_RELEASE_DECIDEG
+#define HW_RC_STEER_RELEASE_DECIDEG 30  // an active steer ends below
+#endif
+#ifndef HW_RC_STEER_SMOOTH_MS
+#define HW_RC_STEER_SMOOTH_MS 100       // time constant of the angle smoothing
+#endif
+#ifndef HW_RC_STEER_STEP_PERMILLE
+#define HW_RC_STEER_STEP_PERMILLE 50    // smallest strength change sent (0.4 degrees)
+#endif
+
 // OTA Update support (optional, starts after PH_RUNNING)
 #ifndef HW_ENABLE_OTA
 #define HW_ENABLE_OTA 1

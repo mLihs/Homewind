@@ -3,7 +3,10 @@
  * @brief Virtual Ride Control: shifting and steering in Zwift (Zwift protocol) or MyWhoosh (OBC)
  *
  * One owner task runs the HomewindRideControl library; Touch, Karoo and the test API post
- * commands from any task. Settings: NVS blob `ride_ctl` (namespace "homewind"). Feature switch
+ * commands from any task. The Karoo companion channel (docs/RIDE_CONTROL_COMPANION.md): its UDP
+ * receive callback runs in the lwIP thread, the owner task opens the socket while the feature is
+ * on, the input is the Karoo and Wi-Fi is up, and turns the bar angle into steer() calls.
+ * Settings: NVS blob `ride_ctl` (namespace "homewind"). Feature switch
  * and input apply at runtime, the protocol and a Zwift reset after a save and a restart.
  * Missing or invalid blob -> off, OBC, input Touch (Basic: always the Karoo), new serial base.
  */
@@ -26,8 +29,20 @@ enum class Source : uint8_t { Touch, Karoo, Test };
 enum class Command : uint8_t { ShiftUp, ShiftDown, TurnLeft, TurnRight, SteerLeft, SteerRight, SteerNone };
 enum class StateKind : uint8_t { Off, NoWifi, Waiting, App, Lost };
 
+enum class SessionResult : uint8_t { Ok, NotStarted, Maintenance, RestartPending, Off, InputTouch, Wait };
+
 constexpr size_t kAppNameMax = 32;
 constexpr int16_t kSteerFull = 1000;
+constexpr size_t kKarooDropReasons = 6;
+
+// Karoo companion channel (docs/RIDE_CONTROL_COMPANION.md).
+struct KarooCounters {
+  uint32_t ok;                        // valid packets
+  uint32_t drop[kKarooDropReasons];   // length, magic, version, type, token, source
+  uint32_t dup;                       // event id received within 2 s, or steer seq not newer
+  uint32_t sessions;                  // sessions started
+  uint32_t maxDelayMs;                // longest time from receive until the owner task took a shift or turn
+};
 
 struct Status {
   bool enabled;                 // stored feature switch
@@ -35,7 +50,8 @@ struct Status {
   char app[kAppNameMax + 1];    // connected app ("" = generic or none)
   Protocol protocol;            // running protocol; a stored change applies after a reboot
   Input input;
-  bool companion;               // Karoo companion live (package 3: always false)
+  bool companion;               // Karoo companion live: a valid packet within the last 3 s
+  KarooCounters karoo;
   uint32_t dropInput;           // source is not the selected input
   uint32_t dropAge;             // Karoo command older than 1.5 s when taken
   uint32_t dropBurst;           // shift or turn: 4 taps pending in the library, or it refused (Failed)
@@ -89,6 +105,18 @@ bool zwiftReset();
  * @return false if not started or the queue is full (counted)
  */
 bool post(Source source, Command command, int16_t value = kSteerFull);
+
+/**
+ * Any task: starts the Karoo companion session for the caller and replaces any other (new
+ * token, steer seq, event ids and liveness). The session ends when the feature is switched off,
+ * the input changes, maintenance is admitted or a restart is requested.
+ * @param ipv4 caller's IPv4 address as lwIP stores it; UDP packets must come from it
+ * @param token Ok: the new token, never 0
+ * @param retryAfterS Wait: seconds until a call is accepted (one per HW_RC_SESSION_INTERVAL_MS)
+ */
+SessionResult startSession(uint32_t ipv4, uint32_t& token, uint32_t& retryAfterS);
+/** Any task: a session exists and its address is ipv4. */
+bool sessionFor(uint32_t ipv4);
 
 /** Wi-Fi service: true once mDNS has begun after a connect, false before mDNS may end. The
  *  library sees Wi-Fi as up only while this is true. */

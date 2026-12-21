@@ -83,6 +83,7 @@ private:
   static void handleTelemetryRefresh(AsyncWebServerRequest* request);
 #if HW_ENABLE_RIDE_CONTROL
   static void handleRideControlSettings(AsyncWebServerRequest* request);
+  static void handleRideControlSession(AsyncWebServerRequest* request);
   static void answerRideControlSetting(AsyncWebServerRequest* request, const char* name, const char* value);
 #if HW_DEBUG_RIDE_CONTROL_CMD
   static void handleRideControlCmd(AsyncWebServerRequest* request);

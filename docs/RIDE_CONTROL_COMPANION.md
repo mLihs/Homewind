@@ -1,6 +1,6 @@
 # Virtual Ride Control: Karoo Companion Channel
 
-Specification of the channel from the Karoo app to Homewind (brief decision 14). Status: **specification, nothing built yet**. The state keys are final (package 1). Names marked *proposed* (session endpoint, UDP) are final only in the package 3 code. The receive path is built in package 3; the module's input side (package 1) must fit it.
+Specification of the channel from the Karoo app to Homewind (brief decision 14). Status: **built in package 3 (firmware side)**. The names of the session endpoint, the UDP packet and the state key `rc_sess` are final (package 3); the other state keys are final since package 1. The receive path is built in package 3; the module's input side (package 1) must fit it.
 
 Scope: one session call (HTTP) and one UDP stream. The protocol towards MyWhoosh and Zwift is not part of it (library `homewind-ride-controler-lib`).
 
@@ -14,15 +14,16 @@ Scope: one session call (HTTP) and one UDP stream. The protocol towards MyWhoosh
 
 ## State Keys (`GET /api/v1/state`)
 
-New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in package 1). Older firmware has none of them: the app detects the feature by the missing keys or by `404` on the session call.
+New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in package 1; with `rc_sess`, 10 bytes with its newline, the longest answer is 593 bytes, checked in package 3). Older firmware has none of them: the app detects the feature by the missing keys or by `404` on the session call.
 
 | Key | Values | Meaning |
 |-----|--------|---------|
 | `rc` | `off`, `nowifi`, `waiting`, `app`, `lost` | Virtual Ride Control: feature off, no Wi-Fi, waiting for an app, an app is connected, app lost |
 | `rc_proto` | `obc`, `zwift` | Protocol chosen on Homewind (applies with a reboot) |
-| `rc_app` | name | Name of the connected app (empty unless `rc=app`). Comes from the network: printable ASCII only, other bytes `?`, `=` and `,` become `_`, leading and trailing spaces dropped, at most 32 bytes. Last key of the block, value to end of line |
 | `rc_input` | `touch`, `karoo` | Selected input. Basic: always `karoo` |
-| `rc_comp` | `0`, `1` | Companion connected: a valid packet within the last 3 s |
+| `rc_comp` | `0`, `1` | Companion connected: a valid packet within the last 3 s. Always `0` with `rc_input=touch` (no receiver) |
+| `rc_sess` | `0`, `1` | Session valid **for the caller**: a session exists and the HTTP caller's IP equals the session IP. The value depends on who asks; other clients see `0`. |
+| `rc_app` | name | Name of the connected app (empty unless `rc=app`). Comes from the network: printable ASCII only, other bytes `?`, `=` and `,` become `_`, leading and trailing spaces dropped, at most 32 bytes. Last key of the block (stays after `rc_sess`), value to end of line |
 
 ---
 
@@ -30,24 +31,27 @@ New keys go **before** the `*_name` block; the 768-byte buffer fits (checked in 
 
 **Endpoint: `POST /api/v1/action/ridecontrol/session`**, header `X-Homewind: 1` (as every action POST; without it `403`). Reason: all state-changing calls live under `/api/v1/action/<area>/<verb>`, and the brief's test entry is `/api/v1/action/ridecontrol/cmd`; the session sits in the same `ridecontrol` area. No parameters. Unlike `cmd`, it is in release builds.
 
-| Case | Answer (proposed, plain text like the other action endpoints) |
+| Case | Answer (plain text like the other action endpoints) |
 |------|--------|
 | OK | `200` `text/plain`: `token=<8 lowercase hex>` newline `port=47112` |
 | Header missing | `403 Forbidden` |
 | Feature off | `409` `ERR:ridecontrol_off` (no UDP socket is open) |
+| Input is Touch | `409` `ERR:input_touch` (no UDP socket is open) |
 | Maintenance (OTA, factory reset, fan reset, manual) | `409` `ERR:maintenance_active` |
+| Protocol change or Zwift reset waits for its restart | `409` `ERR:restart_pending` |
+| Ride Control not started yet (boot) | `503` `ERR:not_started` |
 | Fan setup mode | `503` `{"ok":false,"error":"fan_setup"}` (existing answer of every `/api/` path there; the feature never starts) |
 | Less than 2 s since the last accepted call | `429` `ERR:wait` (wait time in the `Retry-After` header, seconds) |
 | System not ready | `503` `System not ready` |
 | Firmware without the feature | `404` |
 
 - The token is a random 32-bit value (never 0), **bound to the caller's IP**. Only one session exists: a new call, from any IP, **replaces** the old one and resets all counters (steer seq, event ids, dedupe table, the 3 s liveness).
-- The session ends on: a new session, feature off, protocol change or reboot, maintenance, Wi-Fi reconnect with a new IP of the Karoo (source IP check fails). There is no explicit end call.
-- **How the Karoo learns it is invalid:** UDP has no answer. The Karoo keeps polling `GET /api/v1/state` (as in Companion mode today). It registers again when it has sent packets for more than 3 s and `rc_comp=0` in two consecutive state answers, or when a state call fails and then works again, or when `rc` was `off`/`nowifi` and is not any more. Re-registering is idempotent for the Karoo: it takes the new token, restarts its counters at any value and continues. It must respect the 2 s rate limit.
+- The session ends on: a new session, feature off, protocol change or reboot, maintenance, the input changing to Touch, Wi-Fi reconnect with a new IP of the Karoo (source IP check fails). There is no explicit end call.
+- **When the Karoo sends:** only while it is really connected to Homewind. That needs all of these: its session call succeeded, and the state keys show `rc` not `off`/`nowifi`, `rc_input=karoo` and `rc_sess=1`. UDP has no answer, so the Karoo keeps polling `GET /api/v1/state` (as in Companion mode today). If any of them is missing, it sends nothing and starts a new session when the state allows it (feature on, input `karoo`, Wi-Fi up). The new call must respect the 2 s rate limit. A new session is idempotent for the Karoo: it takes the new token, restarts its counters at any value and continues.
 
 ## 2. UDP Packet
 
-Port **47112**, UDP, to the device IP. 16 bytes, little endian, one packet per datagram. Homewind listens only while the feature is on (no listening socket otherwise).
+Port **47112**, UDP, to the device IP. 16 bytes, little endian, one packet per datagram. Homewind listens whenever the feature is on **and** the input is the Karoo, independent of whether the Karoo records a ride. With the feature off or the input Touch there is no listening socket. Packets without a valid session token are dropped.
 
 | Offset | Size | Field | Meaning |
 |--------|------|-------|---------|
@@ -91,7 +95,7 @@ Each event is sent **3 times, 30 ms apart**, with the same event id, so a lost f
 | Keep-alive | **4 Hz**: sent whenever 250 ms have passed without another steer or keep-alive packet; carries the current angle and counts as a steer sample (shares the steer seq counter) |
 | Companion connected (`rc_comp=1`) | a valid packet (any type) within the last **3 s**, by ESP receive time |
 
-Without a live companion: no steering. When liveness is lost, Homewind clears the angle slot and calls `steer(NONE)` **once**. A late packet after that revives the companion and the slot. `rc_comp` counts valid packets even when the input filter (section 8) drops the commands.
+**Keep-alives go out while connected, also without an app (`rc=waiting`)**, so Homewind can show "Companion connected". Shift, turn and steer go out only with `rc=app`. Without a live companion: no steering. When liveness is lost, Homewind clears the angle slot and calls `steer(NONE)` **once**. A late packet after that revives the companion and the slot. With input Touch there is no receiver, so no liveness and `rc_comp=0`.
 
 ## 5. Age
 
@@ -110,16 +114,16 @@ Done in the firmware, not in the library (decision 5). Constants in `Config.h`.
 
 - Strength = `(|angle| - 4) / (12 - 4)`, clamped to 0..1 (linear between).
 - **Sign:** positive angle = right, negative = left. Steering is held by `steer(dir, strength)` until `steer(NONE)`.
-- **Hysteresis around 4 degrees:** steering starts when `|angle| >= 4`, and ends only when `|angle| < 3` (proposed release point, **to be confirmed in package 3**). Between 3 and 4 an active steer keeps its direction. The sign flipping through 0 passes the release point.
+- **Hysteresis around 4 degrees:** steering starts when `|angle| >= 4`, and ends only when `|angle| < 3` (release point set in package 3; device test pending). Between 3 and 4 an active steer keeps its direction. The sign flipping through 0 passes the release point.
 - Light smoothing (about 100 ms) against Wi-Fi bursts.
 
 ## 7. Outside a Recorded Ride
 
-The firmware treats packets the same whether or not a ride is recorded. Whether the Karoo app sends outside a recorded ride is the **Karoo app's choice**. **Open point for the hand-over note (package 4).** Recommendation: it sends whenever its Companion mode is active, the session is valid and `rc` is `waiting` or `app`.
+The firmware treats packets the same whether or not a ride is recorded. **Decision:** when the Karoo sends is the Karoo app's own rule, the same as in its direct mode: during a recorded or paused ride, or without recording when "Control without recording (indoor)" is on. Homewind does not check it. The conditions of section 1 (connected to Homewind) apply on top.
 
 ## 8. Input Filter
 
-Applied when a command is taken from the queue, in the owner task: with `rc_input=touch` all Karoo commands (events and angle) are dropped and counted; with `rc_input=karoo` Touch commands are dropped. On the Basic the input is always the Karoo, so Karoo commands are always accepted. A Karoo that sees `rc_input=touch` should stop sending; liveness still counts.
+Applied when a command is taken from the queue, in the owner task: with `rc_input=touch` there is no receiver, so no Karoo packet arrives; a command still in the queue when the input changes to Touch is dropped and counted. With `rc_input=karoo` Touch commands are dropped. On the Basic the input is always the Karoo, so Karoo commands are always accepted. A Karoo that sees `rc_input=touch` sends nothing (section 1). The session ends when the input changes to Touch.
 
 ## 9. Security
 

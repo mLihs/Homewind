@@ -19,8 +19,11 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
+#include <lwip/priv/tcpip_priv.h>
+#include <lwip/udp.h>
 #include "Crc16.h"
 #include "DebugLog.h"
+#include "KarooChannel.h"
 #include "MaintenanceMode.h"
 #if HW_ENABLE_FAN_SETUP
 #include "FanSetupMode.h"
@@ -55,8 +58,13 @@ constexpr size_t kQueueLen = 8;
 constexpr uint32_t kMaxKarooAgeMs = 1500;
 constexpr int kMaxPendingTaps = 4;
 constexpr uint32_t kSaveRetryMs = 5000;
+constexpr uint32_t kKarooOpenRetryMs = 1000;
+const hw::karoo::SteerParams kSteerParams = {HW_RC_STEER_START_DECIDEG, HW_RC_STEER_FULL_DECIDEG,
+                                             HW_RC_STEER_RELEASE_DECIDEG, HW_RC_STEER_SMOOTH_MS,
+                                             HW_RC_STEER_STEP_PERMILLE / 1000.0f};
 
 static_assert(kAppNameMax == hrc::RideState::kMaxApp, "app name buffer");
+static_assert(kKarooDropReasons == hw::karoo::kDropReasons, "Karoo drop counters");
 static_assert(static_cast<uint8_t>(StateKind::Off) == hrc::RideState::Off &&
                   static_cast<uint8_t>(StateKind::NoWifi) == hrc::RideState::NoWifi &&
                   static_cast<uint8_t>(StateKind::Waiting) == hrc::RideState::Waiting &&
@@ -144,6 +152,33 @@ uint32_t s_inputSeq = 0;                                         // s_mux
 bool s_restartWanted = false;                                    // s_mux
 bool s_saveFailed = false;                                       // s_mux
 Status s_status = {};                                            // s_mux
+
+// Karoo companion channel: the session call (async_tcp), the UDP receive callback (tcpip thread)
+// and the owner task share it under s_karooMux (lock order: s_mux, then s_karooMux).
+struct Karoo {
+  uint32_t token;         // 0 = no session
+  uint32_t ip;            // session address, IPv4 as lwIP stores it
+  bool sessionSeen;
+  uint32_t sessionMs;     // last accepted session call
+  bool packetSeen;        // a valid packet in this session (liveness)
+  uint32_t packetMs;      // its receive time
+  bool steerSeen;         // a steer sample in this session
+  uint16_t steerSeq;
+  bool angleValid;        // latest-value slot of the bar angle
+  int16_t angle;          // 0.1 degrees, right positive
+  uint32_t angleMs;       // receive time
+  hw::karoo::EventDedupe events;
+  KarooCounters counters;
+};
+portMUX_TYPE s_karooMux = portMUX_INITIALIZER_UNLOCKED;
+Karoo s_karoo;
+
+// Owner task only.
+udp_pcb* s_karooPcb = nullptr;
+bool s_karooOpenFailed = false;
+uint32_t s_karooOpenFailMs = 0;
+hw::karoo::SteerMapper s_karooSteer(kSteerParams);
+bool s_companion = false;
 
 // Loop task only.
 bool s_saveRetryWait = false;
@@ -301,12 +336,17 @@ bool stopRequested() {
   return MaintenanceMode::admissionClosed() || MaintenanceMode::restartPending();
 }
 
-// The library ends a running turn and reports every pending tap FAILED through onTapDone().
+// The library ends a running turn and reports every pending tap FAILED through onTapDone(). The
+// Karoo's angle goes with the held steer.
 void releaseAll() {
   s_taps.releasing = true;
   s_switch->releaseAll();
   s_taps.releasing = false;
   s_taps.turnActive = false;
+  s_karooSteer.reset();
+  portENTER_CRITICAL(&s_karooMux);
+  s_karoo.angleValid = false;
+  portEXIT_CRITICAL(&s_karooMux);
 }
 
 // Every stop: nothing stays pressed and no steer value is carried over to the next start.
@@ -322,6 +362,7 @@ struct Counters {
   uint32_t dropStopped;
   uint32_t maxGapMs;
   uint32_t stackFreeMin;
+  uint32_t karooDelayMs;
 };
 
 // Commands that arrive while no target runs never reach the switch (it would keep a steer).
@@ -338,9 +379,13 @@ void runCommand(const Entry& e, Input input, uint32_t loopMs, Counters& c) {
     c.dropInput++;
     return;
   }
-  if (source == Source::Karoo && millis() - e.receivedMs > kMaxKarooAgeMs) {
-    c.dropAge++;
-    return;
+  if (source == Source::Karoo) {
+    const uint32_t ageMs = millis() - e.receivedMs;
+    if (ageMs > kMaxKarooAgeMs) {
+      c.dropAge++;
+      return;
+    }
+    if (ageMs > c.karooDelayMs) c.karooDelayMs = ageMs;
   }
   const Command command = static_cast<Command>(e.command);
   switch (command) {
@@ -394,6 +439,151 @@ void runCommand(const Entry& e, Input input, uint32_t loopMs, Counters& c) {
   }
 }
 
+// s_karooMux held.
+void endSessionLocked() {
+  s_karoo.token = 0;
+  s_karoo.ip = 0;
+  s_karoo.packetSeen = false;
+  s_karoo.steerSeen = false;
+  s_karoo.angleValid = false;
+  s_karoo.events.clear();
+}
+
+void endSession() {
+  portENTER_CRITICAL(&s_karooMux);
+  const bool ended = s_karoo.token != 0;
+  if (ended) endSessionLocked();
+  portEXIT_CRITICAL(&s_karooMux);
+  if (ended) HW_DEBUG_PRINTLN("[RideControl] Karoo session ended");
+}
+
+// tcpip thread: short and never blocks. Drops are only counted; nothing of a packet is logged.
+void karooReceive(void*, udp_pcb*, pbuf* p, const ip_addr_t* addr, u16_t) {
+  using namespace hw::karoo;
+  uint8_t data[kPacketLen] = {};
+  const size_t len = p->tot_len;
+  if (len == kPacketLen) pbuf_copy_partial(p, data, kPacketLen, 0);
+  pbuf_free(p);
+  const uint32_t source = IP_IS_V4(addr) ? ip4_addr_get_u32(ip_2_ip4(addr)) : 0;
+  const uint32_t now = millis();
+  Packet packet = {};
+  bool event = false;
+  portENTER_CRITICAL(&s_karooMux);
+  const Drop drop = check(data, len, s_karoo.token, source, s_karoo.ip, packet);
+  if (drop != Drop::None) {
+    s_karoo.counters.drop[static_cast<size_t>(drop) - 1]++;
+  } else {
+    s_karoo.counters.ok++;
+    s_karoo.packetSeen = true;
+    s_karoo.packetMs = now;
+    if (isSteer(packet.type)) {
+      if (!s_karoo.steerSeen || seqNewer(packet.seq, s_karoo.steerSeq)) {
+        s_karoo.steerSeen = true;
+        s_karoo.steerSeq = packet.seq;
+        s_karoo.angleValid = true;
+        s_karoo.angle = packet.angle;
+        s_karoo.angleMs = now;
+      } else {
+        s_karoo.counters.dup++;
+      }
+    } else if (s_karoo.events.seen(packet.eventId, now, HW_RC_EVENT_DEDUPE_MS)) {
+      s_karoo.counters.dup++;
+    } else {
+      event = true;
+    }
+  }
+  portEXIT_CRITICAL(&s_karooMux);
+  if (event) {
+    static const Command kEvents[] = {Command::ShiftUp, Command::ShiftDown, Command::TurnLeft, Command::TurnRight};
+    post(Source::Karoo, kEvents[static_cast<uint8_t>(packet.type) - static_cast<uint8_t>(PacketType::ShiftUp)]);
+  }
+}
+
+struct UdpCall {
+  tcpip_api_call_data base;
+  udp_pcb* pcb;
+};
+
+err_t karooOpenCall(tcpip_api_call_data* data) {
+  udp_pcb*& pcb = reinterpret_cast<UdpCall*>(data)->pcb;
+  pcb = udp_new();
+  if (!pcb) return ERR_MEM;
+  const err_t err = udp_bind(pcb, IP4_ADDR_ANY, HW_RC_KAROO_PORT);
+  if (err != ERR_OK) {
+    udp_remove(pcb);
+    pcb = nullptr;
+    return err;
+  }
+  udp_recv(pcb, karooReceive, nullptr);
+  return ERR_OK;
+}
+
+err_t karooCloseCall(tcpip_api_call_data* data) {
+  udp_remove(reinterpret_cast<UdpCall*>(data)->pcb);
+  return ERR_OK;
+}
+
+// Opens or closes the UDP socket. tcpip_api_call() runs the raw lwIP calls under lwIP's core
+// lock, which the receive callback runs under as well: after the close no callback runs or follows.
+void karooListen(bool on, uint32_t now) {
+  if (on == (s_karooPcb != nullptr)) return;
+  UdpCall call = {};
+  if (!on) {
+    call.pcb = s_karooPcb;
+    tcpip_api_call(karooCloseCall, &call.base);
+    s_karooPcb = nullptr;
+    HW_DEBUG_PRINTLN("[RideControl] Karoo receiver closed");
+    return;
+  }
+  if (s_karooOpenFailed && now - s_karooOpenFailMs < kKarooOpenRetryMs) return;
+  tcpip_api_call(karooOpenCall, &call.base);
+  if (!call.pcb) {
+    if (!s_karooOpenFailed) HW_ERROR_PRINTLN("[RideControl] Karoo receiver: no UDP socket, retrying");
+    s_karooOpenFailed = true;
+    s_karooOpenFailMs = now;
+    return;
+  }
+  s_karooOpenFailed = false;
+  s_karooPcb = call.pcb;
+  HW_DEBUG_PRINTLN("[RideControl] Karoo receiver open");
+}
+
+// Once per pass: the companion's liveness and, while active (a target runs, the input is the
+// Karoo), its angle to steer(). Liveness lost: the angle is dropped and a held steer released once.
+void runKaroo(bool active, uint32_t maxDelayMs) {
+  portENTER_CRITICAL(&s_karooMux);
+  s_karoo.counters.maxDelayMs = maxDelayMs;
+  const bool packetSeen = s_karoo.packetSeen;
+  const uint32_t packetMs = s_karoo.packetMs;
+  const bool angleValid = s_karoo.angleValid;
+  const int16_t angle = s_karoo.angle;
+  const uint32_t angleMs = s_karoo.angleMs;
+  portEXIT_CRITICAL(&s_karooMux);
+  // After the snapshot, so no receive time in it is later.
+  const uint32_t now = millis();
+  const bool live = packetSeen && now - packetMs < HW_RC_COMPANION_LIVE_MS;
+  if (s_companion && !live) {
+    portENTER_CRITICAL(&s_karooMux);
+    s_karoo.angleValid = false;
+    portEXIT_CRITICAL(&s_karooMux);
+  }
+  s_companion = live;
+  if (!active) return;
+
+  hw::karoo::Side side = hw::karoo::Side::None;
+  float strength = 0.0f;
+  if (live && angleValid && now - angleMs <= kMaxKarooAgeMs) {
+    if (!s_karooSteer.update(angle, now, side, strength)) return;
+  } else if (!s_karooSteer.release()) {
+    return;
+  }
+  if (side == hw::karoo::Side::None) {
+    s_switch->steer(hrc::SteerDir::None);
+  } else {
+    s_switch->steer(side == hw::karoo::Side::Left ? hrc::SteerDir::Left : hrc::SteerDir::Right, strength);
+  }
+}
+
 // Runs the library. Its stack may be in PSRAM: this task must never write flash (NVS saves
 // run in loop() on the loop task).
 void taskMain(void*) {
@@ -418,7 +608,8 @@ void taskMain(void*) {
     const uint32_t wantedInputSeq = s_inputSeq;
     portEXIT_CRITICAL(&s_mux);
 
-    if (wantedInputSeq != inputSeq) {
+    const bool inputChanged = wantedInputSeq != inputSeq;
+    if (inputChanged) {
       inputSeq = wantedInputSeq;
       input = wantedInput;
       releaseAll();
@@ -428,6 +619,9 @@ void taskMain(void*) {
     if (running && (!run || wantedOffSeq != offSeq)) {
       stopTarget();
       running = false;
+    }
+    if (!run || input != Input::Karoo || inputChanged || wantedOffSeq != offSeq) {
+      endSession();
     }
     offSeq = wantedOffSeq;
     if (!running) {
@@ -445,6 +639,7 @@ void taskMain(void*) {
     for (size_t i = 0; running && i < kQueueLen && xQueueReceive(s_queue, &e, 0) == pdTRUE; ++i) {
       runCommand(e, input, lastLoopMs, c);
     }
+    runKaroo(running && input == Input::Karoo, c.karooDelayMs);
 
     const uint32_t now = millis();
     if (now - lastLoopMs > c.maxGapMs) c.maxGapMs = now - lastLoopMs;
@@ -456,14 +651,20 @@ void taskMain(void*) {
       c.stackFreeMin = uxTaskGetStackHighWaterMark(nullptr);
     }
 
+    const hrc::RideState state = s_switch->state();
+    // Closed before the stop is reported.
+    karooListen(running && input == Input::Karoo && state.kind != hrc::RideState::Off &&
+                    state.kind != hrc::RideState::NoWifi,
+                now);
+
     s_stopped.store(!running);
     s_mdnsBusy.store(running && s_mdnsLive);
 
-    const hrc::RideState state = s_switch->state();
     portENTER_CRITICAL(&s_mux);
     s_status.state = static_cast<StateKind>(state.kind);
     memcpy(s_status.app, state.app, sizeof(s_status.app));
     s_status.input = input;
+    s_status.companion = s_companion;
     s_status.dropInput = c.dropInput;
     s_status.dropAge = c.dropAge;
     s_status.dropBurst = c.dropBurst;
@@ -612,6 +813,63 @@ bool post(Source source, Command command, int16_t value) {
   return false;
 }
 
+SessionResult startSession(uint32_t ipv4, uint32_t& token, uint32_t& retryAfterS) {
+  if (!s_started.load(std::memory_order_acquire)) {
+    return SessionResult::NotStarted;
+  }
+  if (MaintenanceMode::admissionClosed()) {
+    return SessionResult::Maintenance;
+  }
+  if (MaintenanceMode::restartPending()) {
+    return SessionResult::RestartPending;
+  }
+  if (stopRequested()) {
+    return SessionResult::Maintenance;  // fan setup mode
+  }
+  uint32_t newToken;
+  do {
+    newToken = esp_random();
+  } while (newToken == 0);
+
+  SessionResult result = SessionResult::Ok;
+  // Under s_mux: a switch-off or input change from here on ends the session in the owner task.
+  portENTER_CRITICAL(&s_mux);
+  if (!s_settings.enabled) {
+    result = SessionResult::Off;
+  } else if (fixedInput(s_settings.input) != Input::Karoo) {
+    result = SessionResult::InputTouch;
+  } else {
+    portENTER_CRITICAL(&s_karooMux);
+    const uint32_t now = millis();
+    const uint32_t sinceMs = now - s_karoo.sessionMs;
+    if (s_karoo.sessionSeen && sinceMs < HW_RC_SESSION_INTERVAL_MS) {
+      result = SessionResult::Wait;
+      retryAfterS = (HW_RC_SESSION_INTERVAL_MS - sinceMs + 999) / 1000;
+    } else {
+      endSessionLocked();
+      s_karoo.token = newToken;
+      s_karoo.ip = ipv4;
+      s_karoo.sessionSeen = true;
+      s_karoo.sessionMs = now;
+      s_karoo.counters.sessions++;
+    }
+    portEXIT_CRITICAL(&s_karooMux);
+  }
+  portEXIT_CRITICAL(&s_mux);
+  if (result == SessionResult::Ok) {
+    token = newToken;
+    HW_DEBUG_PRINTLN("[RideControl] Karoo session started");
+  }
+  return result;
+}
+
+bool sessionFor(uint32_t ipv4) {
+  portENTER_CRITICAL(&s_karooMux);
+  const bool own = s_karoo.token != 0 && s_karoo.ip == ipv4;
+  portEXIT_CRITICAL(&s_karooMux);
+  return own;
+}
+
 void setMdnsUp(bool up) {
   s_mdnsUp.store(up);
 }
@@ -637,7 +895,9 @@ void status(Status& out) {
   out.saveFailed = s_saveFailed;
   out.restartPending = s_restartWanted;
   portEXIT_CRITICAL(&s_mux);
-  out.companion = false;
+  portENTER_CRITICAL(&s_karooMux);
+  out.karoo = s_karoo.counters;
+  portEXIT_CRITICAL(&s_karooMux);
   out.dropQueueFull = s_queueFull.load(std::memory_order_relaxed);
 }
 

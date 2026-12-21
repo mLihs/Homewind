@@ -315,6 +315,11 @@ void ApiActions::registerRoutes(void* serverPtr) {
   server->on("/api/v1/action/ridecontrol/settings", HTTP_POST, [](AsyncWebServerRequest* req) {
     maintenanceGateWrapper(req, handleRideControlSettings);
   });
+  // Not gated: answers 409 ERR:maintenance_active itself
+  server->on("/api/v1/action/ridecontrol/session", HTTP_POST, [](AsyncWebServerRequest* req) {
+    if (!WebHelpers::requireHomewindHeader(req)) return;
+    handleRideControlSession(req);
+  });
 #if HW_DEBUG_RIDE_CONTROL_CMD
   server->on("/api/v1/action/ridecontrol/cmd", HTTP_POST, [](AsyncWebServerRequest* req) {
     maintenanceGateWrapper(req, handleRideControlCmd);
@@ -1566,8 +1571,8 @@ void ApiActions::handleFirmwareStatus(AsyncWebServerRequest* request) {
 void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
   // System info endpoint (read-only)
   // Returns: name, version, build_id, uptime, free_heap, device_id, hostname
-  // (+ board, te_pulses with display). Fixed 512-byte buffer.
-  static const size_t OUT_BUF_SIZE = 512;
+  // (+ board, te_pulses with display). Fixed 512-byte buffer, 768 with the Ride Control counters.
+  static const size_t OUT_BUF_SIZE = (HW_ENABLE_RIDE_CONTROL && HW_DEBUG_RIDE_CONTROL_CMD) ? 768 : 512;
   static_assert(OUT_BUF_SIZE >= 512, "Buffer must be at least 512 bytes");
   char out[OUT_BUF_SIZE];
   size_t used = 0;
@@ -1656,6 +1661,17 @@ void ApiActions::handleSystemInfo(AsyncWebServerRequest* request) {
                  static_cast<unsigned long>(rc.stackFreeMin), static_cast<unsigned long>(rc.maxLoopGapMs),
                  static_cast<unsigned long>(rc.dropStopped), static_cast<unsigned long>(rc.dropNotSent),
                  rc.saveFailed ? 1 : 0, rc.restartPending ? 1 : 0)) {
+      truncated = true;
+    }
+    const RideControl::KarooCounters& k = rc.karoo;
+    if (!truncated && !appendf(out, OUT_BUF_SIZE, used,
+                               "rc_k_ok=%lu\nrc_k_drop=%lu,%lu,%lu,%lu,%lu,%lu\nrc_k_dup=%lu\n"
+                               "rc_k_sess=%lu\nrc_k_delay_ms=%lu\n",
+                               static_cast<unsigned long>(k.ok), static_cast<unsigned long>(k.drop[0]),
+                               static_cast<unsigned long>(k.drop[1]), static_cast<unsigned long>(k.drop[2]),
+                               static_cast<unsigned long>(k.drop[3]), static_cast<unsigned long>(k.drop[4]),
+                               static_cast<unsigned long>(k.drop[5]), static_cast<unsigned long>(k.dup),
+                               static_cast<unsigned long>(k.sessions), static_cast<unsigned long>(k.maxDelayMs))) {
       truncated = true;
     }
   }
@@ -1883,10 +1899,11 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
     const char* rcState = kRcState[static_cast<uint8_t>(hw::rideControlViewState(rc))];
     char rcApp[RideControl::kAppNameMax + 1];
     hw::rideControlViewApp(rc, rcApp);
-    if (!appendf(out, OUT_BUF_SIZE, used, "rc=%s\nrc_proto=%s\nrc_input=%s\nrc_comp=%u\nrc_app=%s\n",
+    const bool rcSess = RideControl::sessionFor(request->client()->getRemoteAddress4().addr);
+    if (!appendf(out, OUT_BUF_SIZE, used, "rc=%s\nrc_proto=%s\nrc_input=%s\nrc_comp=%u\nrc_sess=%u\nrc_app=%s\n",
                  rcState, rc.protocol == RideControl::Protocol::Zwift ? "zwift" : "obc",
                  rc.input == RideControl::Input::Karoo ? "karoo" : "touch",
-                 rc.companion ? 1u : 0u, rcApp)) {
+                 rc.companion ? 1u : 0u, rcSess ? 1u : 0u, rcApp)) {
       truncated = true;
     }
   }
@@ -1964,6 +1981,49 @@ void ApiActions::handleRideControlSettings(AsyncWebServerRequest* request) {
   }
   const AsyncWebParameter* param = request->getParam(0);
   answerRideControlSetting(request, param->name().c_str(), param->value().c_str());
+}
+
+// Karoo companion session (docs/RIDE_CONTROL_COMPANION.md), no parameters. 200
+// token=<8 hex>\nport=<port>\n, the token bound to the caller's IPv4 address; 409
+// ERR:ridecontrol_off, ERR:input_touch, ERR:maintenance_active or ERR:restart_pending; 429
+// ERR:wait with Retry-After (seconds); 503 ERR:not_started.
+void ApiActions::handleRideControlSession(AsyncWebServerRequest* request) {
+  if (!checkSystemReady()) {
+    sendError(request, 503, "System not ready");
+    return;
+  }
+  uint32_t token = 0;
+  uint32_t retryAfterS = 0;
+  switch (RideControl::startSession(request->client()->getRemoteAddress4().addr, token, retryAfterS)) {
+    case RideControl::SessionResult::Ok: {
+      char out[32];
+      snprintf(out, sizeof(out), "token=%08lx\nport=%u\n", static_cast<unsigned long>(token),
+               static_cast<unsigned>(HW_RC_KAROO_PORT));
+      sendResponse(request, 200, out);
+      return;
+    }
+    case RideControl::SessionResult::Wait: {
+      AsyncWebServerResponse* response = request->beginResponse(429, "text/plain", "ERR:wait");
+      response->addHeader("Retry-After", static_cast<long>(retryAfterS));
+      request->send(response);
+      return;
+    }
+    case RideControl::SessionResult::Off:
+      sendError(request, 409, "ERR:ridecontrol_off");
+      return;
+    case RideControl::SessionResult::InputTouch:
+      sendError(request, 409, "ERR:input_touch");
+      return;
+    case RideControl::SessionResult::Maintenance:
+      sendError(request, 409, "ERR:maintenance_active");
+      return;
+    case RideControl::SessionResult::RestartPending:
+      sendError(request, 409, "ERR:restart_pending");
+      return;
+    case RideControl::SessionResult::NotStarted:
+      sendError(request, 503, "ERR:not_started");
+      return;
+  }
 }
 
 #if HW_DEBUG_RIDE_CONTROL_CMD
