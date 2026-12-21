@@ -78,6 +78,15 @@ public:
     return r;
   }
 
+  // Restart that must not cut a maintenance short: false once admitted; after a claim
+  // every admission answers CONFLICT.
+  bool claimRestart() {
+    Guard g(_lock);
+    if (state() != MaintState::IDLE) return false;
+    _restartClaimed = true;
+    return true;
+  }
+
   // Download job could not be enqueued: no rollback, the loop may already quiesce.
   void failAdmission() {
     _failedStep.store(static_cast<uint8_t>(MaintState::REQUESTED));
@@ -126,7 +135,11 @@ public:
       port.stopFans();
       port.stopHrAdapter();
       if (!port.bleRunning()) {
-        stepsDone(port);
+        if (elapsedSince(nowMs, _requestedAtMs) > kTotalMs) {
+          fail(port, nowMs);
+        } else {
+          stepsDone(port);
+        }
         return;
       }
       _discoveryWasOpen = port.quiesceBle();
@@ -206,6 +219,7 @@ private:
   uint32_t _stepStartMs = 0;
   bool _discoveryWasOpen = false;
   bool _waitingForRide = false;   // steps done, the state stays until ride control has stopped
+  bool _restartClaimed = false;   // _lock
   std::atomic<uint8_t> _failedStep{static_cast<uint8_t>(MaintState::IDLE)};
   std::atomic<uint32_t> _failedElapsedMs{0};
 
@@ -219,6 +233,7 @@ private:
     if (state() != MaintState::IDLE) {
       return (this->reason() == reason) ? MaintAdmit::ALREADY : MaintAdmit::CONFLICT;
     }
+    if (_restartClaimed) return MaintAdmit::CONFLICT;
     _reason.store(static_cast<uint8_t>(reason));
     _result.store(static_cast<uint8_t>(MaintResult::PENDING));
     _failedStep.store(static_cast<uint8_t>(MaintState::IDLE));

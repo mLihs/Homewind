@@ -259,6 +259,38 @@ static void testAckWaitsForRideControl() {
   delete last;
 }
 
+// First tick after the total deadline: no ACK on the BLE-off path either.
+static void testTotalDeadlineBeforeFastAck() {
+  MaintenanceLifecycle* lc = fresh();
+  FakePort p;
+  p.running = false;
+  lc->request(MaintReason::OTA, 0);
+  lc->tick(MaintenanceLifecycle::kTotalMs + 1, p);
+  CHECK(lc->state() == MaintState::FAILED && lc->result() == MaintResult::FAILED);
+  CHECK(lc->failedStep() == MaintState::REQUESTED && lc->restartRequired());
+  CHECK(p.discards == 1 && g_signals == 1);
+  delete lc;
+}
+
+// Restart claim and admission exclude each other.
+static void testRestartClaim() {
+  MaintenanceLifecycle* lc = fresh();
+  CHECK(lc->claimRestart());
+  CHECK(lc->request(MaintReason::FACTORY_RESET, 0) == MaintAdmit::CONFLICT);
+  std::atomic<uint8_t> fw{static_cast<uint8_t>(FwPhase::READY_TO_UPDATE)};
+  CHECK(lc->requestDownload(fw, 0) == MaintAdmit::CONFLICT);
+  CHECK(fw.load() == static_cast<uint8_t>(FwPhase::READY_TO_UPDATE));
+  CHECK(lc->state() == MaintState::IDLE && !lc->admissionClosed());
+
+  MaintenanceLifecycle* admitted = fresh();
+  CHECK(admitted->request(MaintReason::OTA, 0) == MaintAdmit::ACCEPTED);
+  CHECK(!admitted->claimRestart());
+  CHECK(admitted->request(MaintReason::OTA, 1) == MaintAdmit::ALREADY);
+  CHECK(admitted->state() == MaintState::REQUESTED);
+  delete lc;
+  delete admitted;
+}
+
 static void testDownloadAdmission() {
   MaintenanceLifecycle* lc = fresh();
   std::atomic<uint8_t> fw{static_cast<uint8_t>(FwPhase::IDLE)};
@@ -372,6 +404,8 @@ int main() {
   testWrapAround();
   testBleNotRunningAcksImmediately();
   testAckWaitsForRideControl();
+  testTotalDeadlineBeforeFastAck();
+  testRestartClaim();
   testDownloadAdmission();
   testAbortInQuiescing();
   testAbortOutsideQuiescing();

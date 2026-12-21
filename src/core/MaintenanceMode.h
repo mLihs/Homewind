@@ -81,7 +81,10 @@ namespace MaintenanceMode {
   /** Reboot from loop() after a 250 ms grace (HTTP handler replies first), once Ride Control
    *  has stopped (at most 1 s). */
   void requestRestart();
-  /** Any task: requestRestart() was called. */
+  /** As requestRestart(), atomic with admission: false (nothing requested) once maintenance is
+   *  admitted; after true every admission answers CONFLICT (409 maintenance_active). */
+  bool requestRestartIfIdle();
+  /** Any task: requestRestart() or requestRestartIfIdle() was called. */
   bool restartPending();
 
   /** WiFi reset from loop(); false (409) unless the lifecycle is IDLE. */

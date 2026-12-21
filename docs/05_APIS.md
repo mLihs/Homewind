@@ -286,7 +286,7 @@ POST /api/v1/action/fan/reset
 ```
 Deletes all fans and the fan type; HR settings, fan mode, sensors and WiFi stay. Enters maintenance (reason `fan_reset`); after fans and BLE are stopped (Dyson sessions get an MQTT DISCONNECT) the loop erases `fans_data`, `fans_dys`, `fan_names` and then `fan_type`, then reboots with type `none`. Optional form body `type` = `xiaomi` or `dyson` stores that type instead of erasing `fan_type` (the WebUI no longer sends it); any other value gives `400` `bad_type`. A reset already admitted keeps its type. If stopping fails, nothing is erased and `maintenance/status` shows `restart_required`; if an erase fails, the device does not reboot and also shows `restart_required`. Fans are not switched off by the reset itself; the WebUI turns them off before calling it.
 
-**Response**: `202` `{"ok":true,"job":"fan_reset"}` (also when already admitted); `409` `{"ok":false,"error":"maintenance_active"}` if another maintenance runs.
+**Response**: `202` `{"ok":true,"job":"fan_reset"}` (also when already admitted); `409` `{"ok":false,"error":"maintenance_active"}` if another maintenance runs or a Ride Control restart is pending.
 
 ---
 
@@ -487,7 +487,7 @@ Admission enters maintenance (reason `ota`): the main loop stops fans, the HR ad
 
 **Status Codes**:
 - `202 Accepted`: Download admitted (also when it was already admitted)
-- `409 Conflict`: `{"ok":false,"error":"not_ready_to_update"}` or `{"ok":false,"error":"maintenance_active"}` (other maintenance running)
+- `409 Conflict`: `{"ok":false,"error":"not_ready_to_update"}` or `{"ok":false,"error":"maintenance_active"}` (other maintenance running, or a Ride Control restart pending)
 - `500`: `{"ok":false,"error":"restart_required"}` – admitted, but the download job could not be queued; maintenance has already started, restart the device
 - `503 Service Unavailable`: System not ready or OTA not available
 
@@ -675,7 +675,7 @@ Only in builds made with `tools/build.sh --rc-cmd` (`HW_DEBUG_RIDE_CONTROL_CMD=1
 - `shift`, `turn`, `steer`: a command, posted as its own source, which the input filter never drops. `steer=left|right` is full strength and is held until `steer=none`. They need the feature switch on.
 - `enable`, `input`, `protocol`, `zwift_reset`: the module's settings, so a device test needs no UI. They work with the feature off. `enable` and `input` apply at once and are saved. `protocol` and `zwift_reset` (new serial base) are saved, then the device restarts by itself; the answer `200` comes before the restart. On the Basic the input is always the Karoo: `input` answers `409` `ERR:input_fixed`.
 
-Once a restart is pending (after `protocol` or `zwift_reset` is saved, or any other restart), settings answer `409` `ERR:restart_pending`: a change accepted before is saved before the restart.
+Once a restart is pending (after `protocol` or `zwift_reset` is saved, or any other restart), settings answer `409` `ERR:restart_pending`. Only Ride Control's own restart waits until every change accepted before is saved; any other restart (e.g. `system/restart`, the restart after the AP phase, the Wi-Fi manager) can lose a change not yet saved, as can any restart while a failed write waits for its retry (5 s).
 
 The same builds add the module's counters and save state to `system/info`: drops `rc_d_input` (not the selected input), `rc_d_age` (Karoo command too old), `rc_d_burst` (4 taps pending, or refused), `rc_d_queue` (queue full), `rc_d_stop` (no target running), `rc_d_notsent` (shift or turn with no app, or a shift the library did not send); `rc_stack_min` (owner task stack high-water mark), `rc_gap_ms` (longest gap between two library loops), `rc_save_fail`, `rc_restart`.
 
@@ -755,7 +755,7 @@ Enters maintenance (reason `factory_reset`). After the main loop has stopped fan
 
 **Status Codes**:
 - `202 Accepted`: Admitted (also when already admitted)
-- `409 Conflict`: Other maintenance running (e.g. OTA download)
+- `409 Conflict`: Other maintenance running (e.g. OTA download), or a Ride Control restart pending
 
 **Result**: Only known after the reboot: `maintenance/status` reports `factory_reset.attempted` and `factory_reset.failed_mask` (bit 0 settings, bit 1 WiFi, bit 2 trainer table: `trainerForget()` failed, trainer firmware only). The report stays for two boots: the access-point boot right after the reset and the boot after the WiFi setup; a power cut clears it.
 
@@ -763,7 +763,7 @@ Enters maintenance (reason `factory_reset`). After the main loop has stopped fan
 
 ### Maintenance Mode (Debug)
 
-Maintenance is one-way since 1.6.0: once admitted, BLE and fans stay stopped until reboot.
+Maintenance is one-way since 1.6.0: once admitted, BLE and fans stay stopped until reboot. Ride Control's own restart (after `protocol` or `zwift_reset` is saved) and maintenance exclude each other: once that restart is requested, OTA download, factory reset, fan reset and maintenance begin answer `409` `maintenance_active`; if maintenance was admitted first, Ride Control requests no restart (maintenance ends in a reboot).
 
 #### Begin Maintenance Mode
 ```
@@ -771,7 +771,7 @@ POST /api/v1/action/system/maintenance/begin
 ```
 Begin manual maintenance (debug endpoint, reason `manual`). The `reason` parameter is ignored; OTA and factory reset have their own endpoints.
 
-**Response**: `202` `{"ok":true,"job":"maintenance"}`; `409` `{"ok":false,"error":"maintenance_active"}` if another reason is active.
+**Response**: `202` `{"ok":true,"job":"maintenance"}`; `409` `{"ok":false,"error":"maintenance_active"}` if another reason is active or a Ride Control restart is pending.
 
 ---
 

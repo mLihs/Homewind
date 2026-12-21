@@ -538,9 +538,10 @@ void loop() {
   s_saveFailed = !ok;
   if (ok) s_savedSeq = seq;
   // A change accepted during the save is saved first; from the request on, change() refuses.
+  // Maintenance admitted since the check above owns the restart: none is requested. Lock order:
+  // s_mux, then the maintenance lock.
   if (ok && restart && seq == s_changeSeq) {
-    MaintenanceMode::requestRestart();
-    restarting = true;
+    restarting = MaintenanceMode::requestRestartIfIdle();
   }
   portEXIT_CRITICAL(&s_mux);
   s_saveRetryWait = !ok;

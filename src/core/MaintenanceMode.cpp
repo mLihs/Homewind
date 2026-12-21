@@ -297,6 +297,12 @@ void requestRestart() {
   s_restartRequested = true;
 }
 
+bool requestRestartIfIdle() {
+  if (!s_lc.claimRestart()) return false;
+  s_restartRequested = true;
+  return true;
+}
+
 bool restartPending() {
   return s_restartRequested;
 }
