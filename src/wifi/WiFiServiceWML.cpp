@@ -51,34 +51,51 @@ void addMdnsIdentityRecords() {
   }
 }
 
+// Loop task only: wifiReset() was called, loop() runs it.
+bool s_wifiResetPending = false;
+
 #if HW_ENABLE_RIDE_CONTROL
 // Ride Control adds and removes its mDNS services from its own task. It sees mDNS up only while
 // WML is online (WML begins mDNS before that). WML ends mDNS inside its loop() as soon as it
-// sees the station down, so Ride Control is told first and WML waits until it has withdrawn.
-// After kRideMdnsReleaseMaxMs WML runs anyway, but mDNS is reported up again only once Ride
-// Control has withdrawn: the library adds its services again only after it has removed them.
-constexpr uint32_t kRideMdnsReleaseMaxMs = 1000;
+// sees the station down, and in the factoryReset() of wifiReset(), so Ride Control is told first
+// and WML waits until it has withdrawn. mDNS is reported up again only once Ride Control has
+// withdrawn: the library adds its services again only after it has removed them.
+// A withdrawal ends within two owner task passes of up to about 205 ms each (TcpServer::stop()
+// flushes for up to 200 ms), so only a hung owner task reaches kRideMdnsReleaseMaxMs; WML then
+// runs anyway, so that Wi-Fi still recovers.
+// Not covered (WML gives no hook): the station dropping between the check here and WML's own
+// check in its loop(), and /wml/reset and /wml/factoryreset of the setup page, which end mDNS
+// inside portal->loop().
+constexpr uint32_t kRideMdnsReleaseMaxMs = 5000;
 bool s_rideMdnsUp = false;
 bool s_rideMdnsReleasing = false;
+bool s_rideMdnsHolding = false;  // WML waits for the withdrawal
 uint32_t s_rideMdnsReleaseMs = 0;
 
 bool mdnsOnline(const WML::WiFiManagerLite& wm) {
   return wm.getState() == WML::WiFiState::Connected && WiFi.status() == WL_CONNECTED;
 }
 
-// False while Ride Control still withdraws its services: WML must not run yet.
-bool rideMdnsReleased(const WML::WiFiManagerLite& wm) {
-  if (s_rideMdnsUp && !mdnsOnline(wm)) {
+// False while Ride Control still withdraws its services: WML must not run yet. goingDown: mDNS
+// ends although the station may still be online.
+bool rideMdnsReleased(const WML::WiFiManagerLite& wm, bool goingDown) {
+  if (s_rideMdnsUp && (goingDown || !mdnsOnline(wm))) {
     s_rideMdnsUp = false;
     RideControl::setMdnsUp(false);
     s_rideMdnsReleasing = true;
+    s_rideMdnsHolding = true;
     s_rideMdnsReleaseMs = millis();
   }
   if (s_rideMdnsReleasing) {
     if (RideControl::mdnsIdle()) {
       s_rideMdnsReleasing = false;
-    } else if (millis() - s_rideMdnsReleaseMs < kRideMdnsReleaseMaxMs) {
-      return false;
+    } else if (s_rideMdnsHolding) {
+      if (millis() - s_rideMdnsReleaseMs < kRideMdnsReleaseMaxMs) {
+        return false;
+      }
+      s_rideMdnsHolding = false;
+      HW_ERROR_PRINTF("[WiFiWML] Ride Control mDNS not withdrawn after %lu ms, Wi-Fi goes on\n",
+                      static_cast<unsigned long>(kRideMdnsReleaseMaxMs));
     }
   }
   return true;
@@ -255,10 +272,22 @@ void WiFiServiceWML::loop() {
     return;
   }
 #if HW_ENABLE_RIDE_CONTROL
-  if (!rideMdnsReleased(*wifiManager)) {
+  if (!rideMdnsReleased(*wifiManager, s_wifiResetPending)) {
     return;
   }
 #endif
+  if (s_wifiResetPending) {
+    s_wifiResetPending = false;
+    // Checked again: maintenance may have been admitted since MaintenanceMode::loop() called the hook.
+    if (MaintenanceMode::admissionClosed()) {
+      HW_DEBUG_PRINTLN("[WiFiWML] WiFi reset dropped (maintenance)");
+    } else {
+      HW_DEBUG_PRINTLN("[WiFiWML] WiFi reset (API) via factoryReset(callback, true)");
+      wifiManager->factoryReset([this]() {
+        storage->clear();
+      }, true);  // restart = true; WML schedules ESP restart
+    }
+  }
   
   // Process wifiManager tasks
   wifiManager->loop();
@@ -268,7 +297,7 @@ void WiFiServiceWML::loop() {
     portal->loop();
   }
 #if HW_ENABLE_RIDE_CONTROL
-  rideMdnsReleased(*wifiManager);
+  rideMdnsReleased(*wifiManager, false);
   rideMdnsUpIfOnline(*wifiManager);
 #endif
   
@@ -346,10 +375,7 @@ bool WiFiServiceWML::wifiReset() {
   if (!initialized || !wifiManager || !storage) {
     return false;
   }
-  HW_DEBUG_PRINTLN("[WiFiWML] WiFi reset (API) via factoryReset(callback, true)");
-  wifiManager->factoryReset([this]() {
-    storage->clear();
-  }, true);  // restart = true; WML schedules ESP restart
+  s_wifiResetPending = true;
   return true;
 }
 

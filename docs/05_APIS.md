@@ -751,7 +751,7 @@ POST /api/v1/action/system/wifi_reset
 ```
 Clear WiFi credentials (NVS) and reboot. Other settings (sensors, fans, etc.) are preserved. Available only when using the WML WiFi backend (Production mode).
 
-**Implementation**: The handler queues the reset; the main loop calls `WiFiManagerLite::factoryReset(clearCallback, true)`, which clears the credentials and schedules the restart.
+**Implementation**: The handler queues the reset; the main loop calls `WiFiManagerLite::factoryReset(clearCallback, true)`, which clears the credentials and schedules the restart. The reset ends mDNS, so with Virtual Ride Control (`HW_ENABLE_RIDE_CONTROL`) the loop first tells Ride Control that mDNS goes down and calls it only once Ride Control has withdrawn its mDNS services (normally within one 5 ms pass; after 5 s it logs an error and resets anyway). Maintenance admitted in the meantime drops the reset. The setup page's `/wml/reset` and `/wml/factoryreset` do not wait (see `08_OPEN_TOPICS.md`).
 
 **Response**: `202` `{"ok":true,"job":"wifi_reset","rebooting":true}`
 
