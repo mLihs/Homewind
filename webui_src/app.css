@@ -474,6 +474,11 @@
     margin: 0;
   }
 
+  .rc-card .rc-value[aria-disabled="true"] {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+
   .icon-edit {
     width: var(--space-4);
     height: var(--space-4);

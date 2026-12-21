@@ -127,6 +127,14 @@ class SteerMapper {
     return held;
   }
 
+  /** New startDeci and releaseDeci (below startDeci, startDeci below fullDeci), then as release().
+   *  @return true if a steer was held (send None) */
+  bool setThresholds(int16_t startDeci, int16_t releaseDeci) {
+    p_.startDeci = startDeci;
+    p_.releaseDeci = releaseDeci;
+    return release();
+  }
+
   /** @return true when side / strength are to be sent */
   bool update(int16_t angleDeci, uint32_t nowMs, Side& side, float& strength) {
     if (!haveAngle_) {

@@ -38,8 +38,11 @@ namespace {
 constexpr const char* kNvsNamespace = "homewind";
 constexpr const char* kNvsKey = "ride_ctl";
 constexpr uint8_t kNvsVersion = 1;
+// Outside the blob: it keeps version 1.
+constexpr const char* kNvsSteerStartKey = "ride_dz";  // uint8, 0.1 degrees
 #if HW_ENABLE_DISPLAY
-constexpr const char* kNvsGyroKey = "ride_gyro";  // uint8 0|1, outside the blob: it keeps version 1
+constexpr const char* kNvsGyroKey = "ride_gyro";      // uint8 0|1
+constexpr const char* kNvsRotationKey = "ride_rot";   // uint8 0 normal, 1 180 degrees
 #endif
 
 #pragma pack(push, 1)
@@ -83,8 +86,12 @@ struct Settings {
   Protocol protocol;
   Input input;
   uint32_t serialBase;
-  bool gyro;  // Touch only
+  bool gyro;          // Touch only
+  uint8_t steerStart;
+  bool gyroRotated;   // Touch only
 };
+
+constexpr Settings kDefaults = {false, Protocol::Obc, Input::Touch, 0, false, kSteerStartDefault, false};
 
 struct Entry {
   uint8_t source;      // Source
@@ -151,7 +158,7 @@ std::atomic<bool> s_mdnsUp{false};
 std::atomic<bool> s_mdnsBusy{false};
 
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-Settings s_settings = {false, Protocol::Obc, Input::Touch, 0, false};  // s_mux
+Settings s_settings = kDefaults;                                 // s_mux
 uint32_t s_changeSeq = 0;                                        // s_mux
 uint32_t s_savedSeq = 0;                                         // s_mux
 // Every switch-off and input change, so the owner task sees one undone before its next pass.
@@ -238,8 +245,11 @@ bool load(Settings& out) {
   }
   NvsData d;
   const bool read = prefs.getBytesLength(kNvsKey) == sizeof(d) && prefs.getBytes(kNvsKey, &d, sizeof(d)) == sizeof(d);
+  const uint8_t steerStart = prefs.getUChar(kNvsSteerStartKey, kSteerStartDefault);
+  out.steerStart = validSteerStart(steerStart) ? steerStart : kSteerStartDefault;
 #if HW_ENABLE_DISPLAY
   out.gyro = prefs.getUChar(kNvsGyroKey, 0) == 1;
+  out.gyroRotated = prefs.getUChar(kNvsRotationKey, 0) == 1;
 #endif
   prefs.end();
   if (!read || d.version != kNvsVersion ||
@@ -269,8 +279,10 @@ bool save(const Settings& s) {
     return false;
   }
   bool ok = prefs.putBytes(kNvsKey, &d, sizeof(d)) == sizeof(d);
+  ok = prefs.putUChar(kNvsSteerStartKey, s.steerStart) == 1 && ok;
 #if HW_ENABLE_DISPLAY
   ok = prefs.putUChar(kNvsGyroKey, s.gyro ? 1 : 0) == 1 && ok;
+  ok = prefs.putUChar(kNvsRotationKey, s.gyroRotated ? 1 : 0) == 1 && ok;
 #endif
   prefs.end();
   return ok;
@@ -656,6 +668,7 @@ void taskMain(void*) {
   portEXIT_CRITICAL(&s_mux);
   uint32_t lastLoopMs = millis();
   uint32_t lastStackCheckMs = lastLoopMs - kStackCheckMs;
+  uint8_t steerStart = 0;  // as set in the mapping; 0: not yet
 #if HW_ENABLE_DISPLAY
   bool gyroOn = false;
 #endif
@@ -669,8 +682,10 @@ void taskMain(void*) {
     const Input wantedInput = fixedInput(s_settings.input);
     const uint32_t wantedOffSeq = s_offSeq;
     const uint32_t wantedInputSeq = s_inputSeq;
+    const uint8_t wantedSteerStart = s_settings.steerStart;
 #if HW_ENABLE_DISPLAY
     const bool gyroSwitch = s_settings.gyro;
+    const bool gyroRotated = s_settings.gyroRotated;
 #endif
     portEXIT_CRITICAL(&s_mux);
 
@@ -680,7 +695,19 @@ void taskMain(void*) {
       input = wantedInput;
       releaseAll();
     }
+    // A new steer start releases a held steer once; the next angle steers with it.
+    if (wantedSteerStart != steerStart) {
+      steerStart = wantedSteerStart;
+      if (s_karooSteer.setThresholds(steerStart, steerStart - kSteerReleaseGap)) {
+        s_switch->steer(hrc::SteerDir::None);
+      }
 #if HW_ENABLE_DISPLAY
+      homewind_steer_set_thresholds(steerStart, steerStart - kSteerReleaseGap);
+#endif
+    }
+#if HW_ENABLE_DISPLAY
+    // Before the switch-on below, so the IMU task shows it from the start.
+    homewind_steer_set_rotation(gyroRotated);
     // The IMU task reads the bar angle only while gyro steering is on; going off releases.
     const bool gyro = enabled && input == Input::Touch && gyroSwitch;
     if (gyro != gyroOn) {
@@ -780,10 +807,11 @@ bool begin() {
   if (s_started.load(std::memory_order_acquire)) {
     return true;
   }
-  Settings cfg = {false, Protocol::Obc, Input::Touch, 0, false};
+  Settings cfg = kDefaults;
   bool unsaved = false;
   if (!load(cfg)) {
-    cfg = {false, Protocol::Obc, Input::Touch, newSerialBase(), false};
+    cfg = kDefaults;
+    cfg.serialBase = newSerialBase();
     unsaved = !save(cfg);
     if (unsaved) {
       HW_ERROR_PRINTLN("[RideControl] Failed to save to NVS");
@@ -902,6 +930,20 @@ bool setGyro(bool on) {
 #endif
 }
 
+bool setGyroRotation(bool rotated180) {
+#if HW_ENABLE_DISPLAY
+  return change([rotated180](Settings& s) { s.gyroRotated = rotated180; }, false);
+#else
+  (void)rotated180;
+  return false;
+#endif
+}
+
+bool setSteerStart(uint8_t deci) {
+  if (!validSteerStart(deci)) return false;
+  return change([deci](Settings& s) { s.steerStart = deci; }, false);
+}
+
 bool setProtocol(Protocol protocol) {
   return change([protocol](Settings& s) { s.protocol = protocol; }, true,
                 [protocol] { return !s_restartWanted && s_status.protocol == protocol; });
@@ -1005,6 +1047,8 @@ void status(Status& out) {
   out = s_status;
   out.enabled = s_settings.enabled;
   out.gyro = s_settings.gyro;
+  out.gyroRotated = s_settings.gyroRotated;
+  out.steerStart = s_settings.steerStart;
   out.saveFailed = s_saveFailed;
   out.restartPending = s_restartWanted;
   portEXIT_CRITICAL(&s_mux);

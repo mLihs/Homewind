@@ -134,10 +134,24 @@
           <button type="button" data-rc-input="karoo" aria-pressed="false">Karoo Companion</button>
         </div>
       </div>
+      <div class="hr-range rc-value" id="rc-deadzone" role="button" tabindex="0" hidden>
+        <div class="hr-range-label">Dead zone (steering starts at)</div>
+        <div class="hr-range-value-row">
+          <div class="hr-value-number" id="rc-deadzone-value">4.0°</div>
+          <div class="icon-edit"></div>
+        </div>
+      </div>
       <div id="rc-gyro-field" hidden>
         <div class="fan-head">
           <div class="fan-name">Gyro steering</div>
           <label class="switch"><input type="checkbox" id="rc-gyro" aria-label="Gyro steering on"><span class="slider"></span></label>
+        </div>
+      </div>
+      <div id="rc-gyro-rot-field" hidden>
+        <div class="fanmode-cool-label" id="rc-gyro-rot-label">Display with gyro steering</div>
+        <div class="fanmode-cool-seg rc-seg" id="rc-gyro-rot-seg" role="group" aria-labelledby="rc-gyro-rot-label">
+          <button type="button" data-rc-gyro-rot="0" aria-pressed="false">Normal</button>
+          <button type="button" data-rc-gyro-rot="180" aria-pressed="false">180°</button>
         </div>
       </div>
       <div id="rc-status" class="system-subline" aria-live="polite"></div>

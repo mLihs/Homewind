@@ -371,12 +371,14 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   let rcSettle = null; // after an accepted request the controls wait for the next frame
   let rcErrorTimer = null;
 
-  // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app], Touch: [gyro]
+  // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app],
+  // then [gyro][dead_zone] (gyro: Basic always 0) and on the Touch [gyro_rotation]; older firmware ends earlier
   function parseRideControl(u8, off) {
     if (u8.length < off + 8) return null;
     const appLen = u8[off + 7];
     if (appLen > 32 || u8.length < off + 8 + appLen) return null;
     const gyroAt = off + 8 + appLen;
+    const touch = u8[off + 4] !== 0;
     return {
       enabled: u8[off] !== 0,
       state: u8[off + 1],
@@ -386,7 +388,9 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       companion: u8[off + 5] !== 0,
       restartPending: u8[off + 6] !== 0,
       app: td.decode(u8.subarray(off + 8, gyroAt)),
-      gyro: u8.length > gyroAt ? u8[gyroAt] !== 0 : null, // null: no gyro steering (Basic, older firmware)
+      gyro: touch && u8.length > gyroAt ? u8[gyroAt] !== 0 : null, // null: no gyro steering (Basic, older firmware)
+      deadZone: u8.length > gyroAt + 1 ? u8[gyroAt + 1] : null, // 0.1 degrees; null: older firmware
+      gyroRotated: touch && u8.length > gyroAt + 2 ? u8[gyroAt + 2] !== 0 : null,
     };
   }
 
@@ -420,6 +424,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     const gyro = $("rc-gyro");
     if (!rcBusy) gyro.checked = !!rc.gyro;
     gyro.disabled = locked;
+    $("rc-gyro-rot-field").hidden = rc.gyroRotated === null;
+    setSeg("rc-gyro-rot-seg", "rcGyroRot", rc.gyroRotated ? "180" : "0");
+    $("rc-deadzone").hidden = rc.deadZone === null;
+    $("rc-deadzone").setAttribute("aria-disabled", String(locked));
+    if (rc.deadZone !== null) $("rc-deadzone-value").textContent = (rc.deadZone / 10).toFixed(1) + "°";
 
     const lines = [];
     lines.push("Companion: " + (rc.companion ? "connected" : "not connected"));
@@ -499,6 +508,36 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       "Homewind restarts and Zwift sees it as a new device. Pair it again and restart Zwift.",
       "Zwift Reset", { zwift_reset: 1 }, onCancel);
   }
+  function openDeadZoneModal() {
+    const rc = state.rideControl;
+    if (!window.AppModal || !rc || rc.deadZone === null || rcBusy || rc.restartPending) return;
+    const container = document.createElement("div");
+    container.innerHTML = `<input type="number" class="fan-token-input fan-token-input-full" min="2" max="8" step="0.5" inputmode="decimal" /><div class="fan-modal-error" aria-live="polite"></div>`;
+    const input = container.querySelector("input");
+    const errorEl = container.querySelector(".fan-modal-error");
+    input.value = (rc.deadZone / 10).toFixed(1);
+
+    window.AppModal.open({
+      title: "Dead zone",
+      subline: "Steering starts at this bar angle (2.0–8.0°), for the Karoo and gyro steering",
+      content: container,
+      saveLabel: "Save",
+      cancelLabel: "Cancel",
+      onSave: () => {
+        const halves = Number(input.value) * 2;
+        if (!(Number.isInteger(halves) && halves >= 4 && halves <= 16)) {
+          errorEl.textContent = "Enter a value from 2.0 to 8.0° in steps of 0.5.";
+          errorEl.classList.add("is-visible");
+          return false;
+        }
+        window.AppModal.close();
+        if (halves * 5 !== state.rideControl.deadZone) setRideControl({ dead_zone: (halves / 2).toFixed(1) }, false);
+        return true;
+      },
+      onOpen: () => input.focus(),
+    });
+  }
+
   window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1 && !rcBusy && !state.rideControl.restartPending;
   window.confirmZwiftReset = confirmZwiftReset;
 
@@ -534,6 +573,15 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       const input = evt.target.closest("[data-rc-input]");
       if (input && rc) {
         if (input.dataset.rcInput !== (rc.input === 0 ? "touch" : "karoo")) setRideControl({ input: input.dataset.rcInput }, false);
+        return;
+      }
+      const rot = evt.target.closest("[data-rc-gyro-rot]");
+      if (rot && rc) {
+        if (rot.dataset.rcGyroRot !== (rc.gyroRotated ? "180" : "0")) setRideControl({ gyro_rotation: rot.dataset.rcGyroRot }, false);
+        return;
+      }
+      if (evt.target.closest("#rc-deadzone")) {
+        openDeadZoneModal();
         return;
       }
       if (evt.target.closest("#btn-rc-zwift-reset")) {
@@ -1032,7 +1080,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     trainerEnable: (on) => httpPost("/api/v1/action/trainer/enable", { on: on ? "true" : "false" }),
     trainerForget: () => httpPost("/api/v1/action/trainer/forget", {}),
 
-    // Virtual Ride Control: exactly one of enable, input, protocol, zwift_reset
+    // Virtual Ride Control: exactly one of enable, input, gyro, gyro_rotation, dead_zone, protocol, zwift_reset
     rideControlSettings: (params) => httpPost("/api/v1/action/ridecontrol/settings", params),
 
     // Fan controls

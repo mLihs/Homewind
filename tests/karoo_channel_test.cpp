@@ -221,6 +221,25 @@ static void testMapper() {
   CHECK(m.release());
   CHECK(!m.release());
   CHECK(!m.update(20, t, side, s) && side == Side::None);
+
+  // setThresholds(): releases a held steer, then the new start and release apply.
+  m.reset();
+  CHECK(m.update(50, t, side, s) && side == Side::Right);
+  CHECK(m.setThresholds(60, 50));
+  CHECK(!m.setThresholds(60, 50));
+  CHECK(!m.update(55, t, side, s) && side == Side::None);  // below the new start
+  m.reset();
+  CHECK(m.update(60, t, side, s) && side == Side::Right && s == 0.0f);
+  settle(m, 52, t, side, s);
+  CHECK(side == Side::Right);  // held down to the new release
+  settle(m, 49, t, side, s);
+  CHECK(side == Side::None);
+  m.reset();
+  CHECK(m.update(90, t, side, s) && s == 0.5f);  // strength over the new range (6 .. 12 degrees)
+  CHECK(m.setThresholds(20, 10));
+  CHECK(!m.update(15, t, side, s) && side == Side::None);
+  m.reset();
+  CHECK(m.update(-20, t, side, s) && side == Side::Left && s == 0.0f);
 }
 
 int main() {

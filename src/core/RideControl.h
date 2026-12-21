@@ -8,11 +8,14 @@
  * on, the input is the Karoo and Wi-Fi is up, and turns the bar angle into steer() calls.
  * Touch gyro steering (feature on, input Touch, gyro switch on): the owner task switches the
  * IMU's steering on and off and feeds its bar angle through the same mapping into steer().
- * Settings: NVS blob `ride_ctl` (namespace "homewind"), on the Touch the gyro switch in its own
- * key `ride_gyro` (uint8). Feature switch, input and gyro switch apply at runtime, the protocol
+ * Settings: NVS blob `ride_ctl` (namespace "homewind"), the steer start in its own key
+ * `ride_dz` (uint8, 0.1 degrees), on the Touch the gyro switch `ride_gyro` (uint8 0|1) and the
+ * display orientation while gyro steering runs `ride_rot` (uint8, 0 normal, 1 180 degrees).
+ * Feature switch, input, steer start, gyro switch and orientation apply at runtime, the protocol
  * and a Zwift reset after a save and a restart.
- * Missing or invalid blob -> off, OBC, input Touch (Basic: always the Karoo), new serial base.
- * Missing gyro key -> gyro steering off.
+ * Missing or invalid blob -> off, OBC, input Touch (Basic: always the Karoo), new serial base,
+ * and the defaults below. Missing or invalid key -> steer start 4.0 degrees, gyro steering off,
+ * orientation normal.
  */
 
 #ifndef HOMEWIND_RIDE_CONTROL_MODULE_H
@@ -39,6 +42,22 @@ constexpr size_t kAppNameMax = 32;
 constexpr int16_t kSteerFull = 1000;
 constexpr size_t kKarooDropReasons = 6;
 
+// Steer start ("dead zone"): the bar angle where steering starts, 0.1 degrees, for the Karoo and
+// the Touch gyro alike. An active steer ends 1 degree below it; full steer stays at
+// HW_RC_STEER_FULL_DECIDEG.
+constexpr uint8_t kSteerStartMin = 20;
+constexpr uint8_t kSteerStartMax = 80;
+constexpr uint8_t kSteerStartStep = 5;
+constexpr uint8_t kSteerStartDefault = HW_RC_STEER_START_DECIDEG;
+constexpr uint8_t kSteerReleaseGap = HW_RC_STEER_START_DECIDEG - HW_RC_STEER_RELEASE_DECIDEG;
+static_assert(kSteerStartMax < HW_RC_STEER_FULL_DECIDEG && kSteerStartMin > kSteerReleaseGap,
+              "steer start range");
+
+constexpr bool validSteerStart(int deci) {
+  return deci >= kSteerStartMin && deci <= kSteerStartMax && deci % kSteerStartStep == 0;
+}
+static_assert(validSteerStart(kSteerStartDefault), "default steer start");
+
 // Karoo companion channel (docs/RIDE_CONTROL_COMPANION.md).
 struct KarooCounters {
   uint32_t ok;                        // valid packets
@@ -55,6 +74,8 @@ struct Status {
   Protocol protocol;            // running protocol; a stored change applies after a reboot
   Input input;
   bool gyro;                    // stored gyro steering switch (Basic: always false)
+  bool gyroRotated;             // display at 180 degrees while gyro steering runs (Basic: always false)
+  uint8_t steerStart;           // stored steer start, 0.1 degrees (kSteerStartMin .. kSteerStartMax)
   bool companion;               // Karoo companion live: a valid packet within the last 3 s
   int16_t steer;                // last steer sent, -kSteerFull (full left) .. kSteerFull, 0 = straight
   KarooCounters karoo;
@@ -92,6 +113,15 @@ bool setInput(Input input);
  *  and saved by loop(); false in the cases of setEnabled(). Gyro steering going off for any
  *  reason: releaseAll() on the owner task's next pass. Basic: always false (no IMU). */
 bool setGyro(bool on);
+/** Any task: display orientation while gyro steering runs (false normal, true 180 degrees),
+ *  saved by loop(). The owner task hands it to the IMU task, which turns the display when gyro
+ *  steering goes on and at once while it runs; auto-rotation stays locked meanwhile. False in the
+ *  cases of setEnabled(). Basic: always false (no display). */
+bool setGyroRotation(bool rotated180);
+/** Any task: steer start (validSteerStart(), else false), release 1 degree below it, for both
+ *  inputs; saved by loop(). The owner task's next pass sets it in the mapping and the Touch gyro
+ *  logic and releases a held steer once. False in the cases of setEnabled(). */
+bool setSteerStart(uint8_t deci);
 /**
  * Any task: stores the protocol and restarts. loop() saves it and only then calls
  * MaintenanceMode::requestRestartIfIdle(); Status::restartPending is set from here on, also while

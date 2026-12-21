@@ -1926,6 +1926,15 @@ void ApiActions::handleState(AsyncWebServerRequest* request) {
 }
 
 #if HW_ENABLE_RIDE_CONTROL
+// Degrees "<d>", "<d>.0" or "<d>.5" to 0.1 degrees; -1 for anything else.
+static int parseHalfDegrees(const char* v) {
+  if (v[0] < '0' || v[0] > '9') return -1;
+  const int deci = (v[0] - '0') * 10;
+  if (v[1] == '\0') return deci;
+  if (v[1] != '.' || (v[2] != '0' && v[2] != '5') || v[3] != '\0') return -1;
+  return deci + (v[2] - '0');
+}
+
 // Applies one setting and answers: 200 OK; 400 ERR:bad_input (also an unknown name);
 // 409 ERR:input_fixed (Basic, input), ERR:maintenance_active or ERR:restart_pending;
 // 503 ERR:not_started. They work with the feature off; protocol and zwift_reset save and
@@ -1943,7 +1952,14 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
   } else if (strcmp(name, "gyro") == 0) {
     if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
     setterOk = RideControl::setGyro(value[0] == '1');
+  } else if (strcmp(name, "gyro_rotation") == 0) {
+    if (strcmp(value, "0") != 0 && strcmp(value, "180") != 0) { sendError(request, 400, "ERR:bad_input"); return; }
+    setterOk = RideControl::setGyroRotation(value[0] == '1');
 #endif
+  } else if (strcmp(name, "dead_zone") == 0) {
+    const int deci = parseHalfDegrees(value);
+    if (!RideControl::validSteerStart(deci)) { sendError(request, 400, "ERR:bad_input"); return; }
+    setterOk = RideControl::setSteerStart(static_cast<uint8_t>(deci));
   } else if (strcmp(name, "protocol") == 0) {
     RideControl::Protocol protocol;
     if (strcasecmp(value, "obc") == 0) protocol = RideControl::Protocol::Obc;
@@ -1974,8 +1990,8 @@ void ApiActions::answerRideControlSetting(AsyncWebServerRequest* request, const 
 }
 
 // Exactly one parameter in total: enable=0|1, input=touch|karoo, gyro=0|1 (Touch only),
-// protocol=obc|zwift or zwift_reset=1. A protocol equal to the running one answers OK without a
-// restart.
+// gyro_rotation=0|180 (Touch only), dead_zone=2.0..8.0 (degrees, step 0.5), protocol=obc|zwift or
+// zwift_reset=1. A protocol equal to the running one answers OK without a restart.
 void ApiActions::handleRideControlSettings(AsyncWebServerRequest* request) {
   if (!checkSystemReady()) {
     sendError(request, 503, "System not ready");

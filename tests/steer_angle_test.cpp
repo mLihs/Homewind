@@ -261,6 +261,27 @@ static void testSetStraight() {
   CHECK(std::abs(m.s.out_01deg + 50) <= 1);
 }
 
+static void testThresholds() {
+  Sim m;
+  CHECK(m.s.start_deg == STEER_START_DEG && m.s.release_deg == STEER_RELEASE_DEG);
+  steer_angle_set_thresholds(&m.s, 7.0f, 6.0f);
+  m.still(3.0f);
+  m.turn(6.5f, 0.5f);  // below the start
+  m.still(0.1f);
+  CHECK(m.s.dir == 0);
+  m.turn(1.0f, 0.2f);  // 7.5
+  m.still(0.1f);
+  CHECK(m.s.dir == 1);
+  m.turn(-1.2f, 0.2f);  // 6.3: held down to the release
+  m.still(0.1f);
+  CHECK(m.s.dir == 1);
+  m.turn(-0.6f, 0.2f);  // 5.7
+  m.still(0.02f);
+  CHECK(m.s.dir == 0);
+  steer_angle_reset(&m.s);
+  CHECK(m.s.start_deg == STEER_START_DEG && m.s.release_deg == STEER_RELEASE_DEG);
+}
+
 int main() {
   testProjection();
   testWarmup();
@@ -270,6 +291,7 @@ int main() {
   testSafetyRecentre();
   testFingerHold();
   testSetStraight();
+  testThresholds();
   if (g_failures) {
     std::printf("%d failure(s)\n", g_failures);
     return EXIT_FAILURE;

@@ -285,8 +285,8 @@ private:
 #endif
 
 #if HW_ENABLE_RIDE_CONTROL
-  // 8 fixed bytes + RideControl::kAppNameMax, on the Touch + gyro
-  static const size_t RC_PAYLOAD_MAX = 8 + 32 + (HW_ENABLE_DISPLAY ? 1 : 0);
+  // 8 fixed bytes + RideControl::kAppNameMax + gyro + dead zone, on the Touch + gyro rotation
+  static const size_t RC_PAYLOAD_MAX = 8 + 32 + 2 + (HW_ENABLE_DISPLAY ? 1 : 0);
   /**
    * Build RIDE_CONTROL frame (delta)
    */

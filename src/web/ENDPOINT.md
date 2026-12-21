@@ -70,7 +70,7 @@ Action POSTs (and `POST /api/v1/settings/set`) require header `X-Homewind: 1` or
 ### Ride Control Actions (`HW_ENABLE_RIDE_CONTROL`)
 | Method | Route | Description |
 |--------|-------|-------------|
-| POST | `/api/v1/action/ridecontrol/settings` | Exactly one of `enable=0\|1`, `input=touch\|karoo`, `gyro=0\|1` (Touch only), `protocol=obc\|zwift`, `zwift_reset=1`; `protocol` and `zwift_reset` restart the device (a protocol equal to the running one does not); not available during maintenance. Details: `docs/05_APIS.md` |
+| POST | `/api/v1/action/ridecontrol/settings` | Exactly one of `enable=0\|1`, `input=touch\|karoo`, `gyro=0\|1` (Touch only), `gyro_rotation=0\|180` (Touch only), `dead_zone=2.0..8.0` (degrees, step 0.5; out of range `400`), `protocol=obc\|zwift`, `zwift_reset=1`; `protocol` and `zwift_reset` restart the device (a protocol equal to the running one does not); not available during maintenance. Details: `docs/05_APIS.md` |
 | POST | `/api/v1/action/ridecontrol/session` | Karoo companion session, no parameters: `token=<8 hex>`, `port=47112` for the UDP channel, bound to the caller's IP; `409` `ERR:ridecontrol_off`, `ERR:input_touch`, `ERR:maintenance_active`, `ERR:restart_pending`, `ERR:ipv4_only`; `429` `ERR:wait` (`Retry-After`). Details: `docs/05_APIS.md`, `docs/RIDE_CONTROL_COMPANION.md` |
 
 ### Fan Actions
@@ -169,7 +169,7 @@ Settings API for persistent configuration.
 | 0x0E | `FAN_CONTROL` | Fan mode and acknowledged fan target (Delta; `HW_ENABLE_FAN_POWER_MODE`, on in release builds) |
 | 0x0F | `TRAINER_STATUS` | Trainer mirror state, flags, setup result, name (Delta; `HW_ENABLE_TRAINER_MIRROR` only) |
 | 0x10 | `APP_STATUS` | Number of apps (BLE centrals) connected to Homewind (Delta; `HW_ENABLE_BLE`) |
-| 0x11 | `RIDE_CONTROL` | Ride Control switch, state, protocol, input, companion, restart pending, app name (Delta; `HW_ENABLE_RIDE_CONTROL`) |
+| 0x11 | `RIDE_CONTROL` | Ride Control switch, state, protocol, input, companion, restart pending, app name, gyro switch, dead zone, Touch: gyro display orientation (Delta; `HW_ENABLE_RIDE_CONTROL`) |
 
 **Behavior**:
 - **Snapshot Frames**: Full state (on connect + periodically every 30s)

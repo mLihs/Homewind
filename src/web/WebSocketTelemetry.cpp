@@ -63,7 +63,8 @@
  *
  * RIDE_CONTROL (0x11) - Delta (and on connect), HW_ENABLE_RIDE_CONTROL only:
  *   [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app:bytes]
- *   and on the Touch [gyro] (gyro steering switch, 0|1)
+ *   [gyro] (gyro steering switch, 0|1; Basic: always 0) [dead_zone] (steer start, 0.1 degrees)
+ *   and on the Touch [gyro_rotation] (0 normal, 1 180 degrees)
  *   state: 0 off (also when the switch is off), 1 nowifi, 2 waiting, 3 app, 4 lost
  *   protocol: 0 obc, 1 zwift; input: 0 touch, 1 karoo; app: as the state key rc_app, max 32
  */
@@ -1388,7 +1389,7 @@ size_t WebSocketTelemetry::buildAppStatus(uint8_t* buffer, size_t bufferSize) {
 #if HW_ENABLE_RIDE_CONTROL
 size_t WebSocketTelemetry::buildRideControl(uint8_t* buffer, size_t bufferSize) {
   // Format: [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app:bytes]
-  // and on the Touch [gyro]
+  // [gyro][dead_zone] and on the Touch [gyro_rotation]
   if (bufferSize < RC_PAYLOAD_MAX) {
     return 0;
   }
@@ -1405,8 +1406,10 @@ size_t WebSocketTelemetry::buildRideControl(uint8_t* buffer, size_t bufferSize) 
   offset = writeUint8(buffer, offset, rc.companion ? 1 : 0);
   offset = writeUint8(buffer, offset, rc.restartPending ? 1 : 0);
   offset = writeString(buffer, offset, app, appLen);
+  offset = writeUint8(buffer, offset, rc.gyro ? 1 : 0);  // Basic: always 0
+  offset = writeUint8(buffer, offset, rc.steerStart);
 #if HW_ENABLE_DISPLAY
-  offset = writeUint8(buffer, offset, rc.gyro ? 1 : 0);
+  offset = writeUint8(buffer, offset, rc.gyroRotated ? 1 : 0);
 #endif
   return offset;
 }

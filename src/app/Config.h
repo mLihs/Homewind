@@ -172,13 +172,13 @@
 #define HW_RC_EVENT_DEDUPE_MS 2000      // an event id received again within this time is a copy
 #endif
 #ifndef HW_RC_STEER_START_DECIDEG
-#define HW_RC_STEER_START_DECIDEG 40    // steering starts at or above, strength 0
+#define HW_RC_STEER_START_DECIDEG 40    // steering starts at or above, strength 0 (default of dead_zone)
 #endif
 #ifndef HW_RC_STEER_FULL_DECIDEG
 #define HW_RC_STEER_FULL_DECIDEG 120    // strength 1 at or above
 #endif
 #ifndef HW_RC_STEER_RELEASE_DECIDEG
-#define HW_RC_STEER_RELEASE_DECIDEG 30  // an active steer ends below
+#define HW_RC_STEER_RELEASE_DECIDEG 30  // an active steer ends below (kept this far below dead_zone)
 #endif
 #ifndef HW_RC_STEER_SMOOTH_MS
 #define HW_RC_STEER_SMOOTH_MS 100       // time constant of the angle smoothing
