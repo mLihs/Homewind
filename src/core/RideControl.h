@@ -51,6 +51,7 @@ struct Status {
   Protocol protocol;            // running protocol; a stored change applies after a reboot
   Input input;
   bool companion;               // Karoo companion live: a valid packet within the last 3 s
+  int16_t steer;                // last steer sent, -kSteerFull (full left) .. kSteerFull, 0 = straight
   KarooCounters karoo;
   uint32_t dropInput;           // source is not the selected input
   uint32_t dropAge;             // Karoo command older than 1.5 s when taken

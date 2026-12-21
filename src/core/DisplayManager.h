@@ -2,8 +2,8 @@
  * @file DisplayManager.h
  * @brief Display integration - bridges Homewind data to HomeWindWSAmoled
  *
- * Integrates HR, power and cadence rows, status badges, fan control and the
- * web URL. Compile-time gated by HW_ENABLE_DISPLAY.
+ * Integrates HR, power and cadence rows, status badges, fan control, the
+ * Virtual Ride Control page and the web URL. Compile-time gated by HW_ENABLE_DISPLAY.
  * Uses static allocation (no heap). Data flows from existing callbacks.
  */
 
@@ -18,6 +18,9 @@
 #include <HomeWindWSAmoled.h>
 #include "BikeCard.h"
 #include "BikeMetrics.h"
+#if HW_ENABLE_RIDE_CONTROL
+#include "RideControl.h"
+#endif
 
 class DisplayManager {
 public:
@@ -67,6 +70,11 @@ private:
 
   static void staticHrShift(int8_t steps);
   static void staticFanMode();
+#if HW_ENABLE_RIDE_CONTROL
+  void pollRideControl();
+  static void staticVrcCommand(vrc_command_t command);
+  static void staticVrcPage(bool shown);
+#endif
 
   bool _initialized;
   uint16_t _lastHR;
@@ -132,6 +140,18 @@ private:
   lv_obj_t* _resetDim = nullptr;
   lv_obj_t* _resetFill = nullptr;
   uint8_t _resetPct = 0;
+
+#if HW_ENABLE_RIDE_CONTROL
+  /* Control page (from pollRideControl); _vrcPageShown is written by the LVGL task */
+  std::atomic<bool> _rideControlDirty{false};
+  std::atomic<bool> _vrcPageShown{false};
+  vrc_mode_t _vrcMode = VRC_MODE_HIDDEN;
+  vrc_state_t _vrcState = VRC_STATE_OFF;
+  char _vrcApp[RideControl::kAppNameMax + 1] = {};
+  int16_t _vrcSteer = 0;
+  bool _vrcHold = false;
+  uint32_t _lastRideControlPollMs = 0;
+#endif
 };
 
 extern DisplayManager* g_displayManager;

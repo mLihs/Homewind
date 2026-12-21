@@ -43,6 +43,10 @@ extern FanModeSettings* g_fanModeSettings;
 #include "MaintenanceLifecycle.h"
 #endif
 
+#if HW_ENABLE_RIDE_CONTROL
+#include "../web/RideControlView.h"
+#endif
+
 #include <HomeWindWSAmoled.h>
 
 static_assert(HOMEWIND_WS_AMOLED_VERSION_MAJOR > 1 ||
@@ -51,6 +55,7 @@ static_assert(HOMEWIND_WS_AMOLED_VERSION_MAJOR > 1 ||
 
 namespace {
 constexpr uint32_t kPollMs = 500;   // badges, trainer, fan control
+constexpr uint32_t kRideControlPollMs = 100;  // control page: badge, status, steer bar
 constexpr uint32_t kWakeMs = 1000;  // homewind_powersave_wake() at most this often
 constexpr uint32_t kAppLostMs = 5UL * 60UL * 1000UL;  // orange APP badge after a dropped link
 
@@ -124,6 +129,9 @@ bool DisplayManager::begin() {
 
   homewind_init();
   homewind_set_fan_control_callbacks(staticHrShift, staticFanMode);
+#if HW_ENABLE_RIDE_CONTROL
+  homewind_set_vrc_callbacks(staticVrcCommand, staticVrcPage);
+#endif
 
   _initialized = true;
   HW_DEBUG_PRINTF("[Display] Initialized (board %s, TE pulses %lu)\n",
@@ -174,6 +182,15 @@ void DisplayManager::loop() {
     _lastPollMs = now;
     pollStatus();
   }
+#if HW_ENABLE_RIDE_CONTROL
+  if (now - _lastRideControlPollMs >= kRideControlPollMs) {
+    _lastRideControlPollMs = now;
+    pollRideControl();
+  }
+  const bool rideControl = _rideControlDirty;
+#else
+  const bool rideControl = false;
+#endif
   bool wake = false;
   if (_activity && now - _lastWakeMs >= kWakeMs) {
     _activity = false;
@@ -182,7 +199,8 @@ void DisplayManager::loop() {
   }
 
   if (!wake && !_hrValueDirty && !_bikeValueDirty && !_hrStateDirty && !_bikeStateDirty &&
-      !_fansDirty && !_urlDirty && !_badgesDirty && !_fanControlDirty && !_hrShiftLimitsDirty) {
+      !_fansDirty && !_urlDirty && !_badgesDirty && !_fanControlDirty && !_hrShiftLimitsDirty &&
+      !rideControl) {
     return;
   }
 
@@ -228,6 +246,14 @@ void DisplayManager::loop() {
   if (_urlDirty.exchange(false)) {
     homewind_set_qr_code_url(_cachedUrl);
   }
+#if HW_ENABLE_RIDE_CONTROL
+  if (_rideControlDirty.exchange(false)) {
+    homewind_set_vrc_mode(_vrcMode);
+    homewind_set_vrc_status(_vrcState, _vrcApp);
+    homewind_set_vrc_steer(_vrcSteer);
+    powersave_hold(_vrcHold);
+  }
+#endif
 
   lcd_lvgl_unlock();
 }
@@ -506,6 +532,46 @@ void DisplayManager::staticFanMode() {
     g_displayManager->_modeRequest = true;
   }
 }
+
+#if HW_ENABLE_RIDE_CONTROL
+// Badge and page text as in the web UI. The screen stays at full brightness while the page is
+// shown and an app is connected.
+void DisplayManager::pollRideControl() {
+  RideControl::Status rc;
+  RideControl::status(rc);
+  const vrc_mode_t mode = !rc.enabled ? VRC_MODE_OFF
+                        : rc.input == RideControl::Input::Karoo ? VRC_MODE_KAROO : VRC_MODE_TOUCH;
+  const vrc_state_t state = static_cast<vrc_state_t>(hw::rideControlViewState(rc));
+  char app[RideControl::kAppNameMax + 1];
+  hw::rideControlViewApp(rc, app);
+  const int16_t steer = rc.enabled ? rc.steer : 0;
+  const bool hold = _vrcPageShown && state == VRC_STATE_APP;
+  if (mode != _vrcMode || state != _vrcState || strcmp(app, _vrcApp) != 0 || steer != _vrcSteer ||
+      hold != _vrcHold) {
+    _vrcMode = mode;
+    _vrcState = state;
+    strlcpy(_vrcApp, app, sizeof(_vrcApp));
+    _vrcSteer = steer;
+    _vrcHold = hold;
+    _rideControlDirty = true;
+  }
+}
+
+// LVGL task (lock held): post() never blocks.
+void DisplayManager::staticVrcCommand(vrc_command_t command) {
+  static const RideControl::Command kCommands[] = {RideControl::Command::ShiftUp, RideControl::Command::ShiftDown,
+                                                   RideControl::Command::TurnLeft, RideControl::Command::TurnRight};
+  if (command < sizeof(kCommands) / sizeof(kCommands[0])) {
+    RideControl::post(RideControl::Source::Touch, kCommands[command]);
+  }
+}
+
+void DisplayManager::staticVrcPage(bool shown) {
+  if (g_displayManager) {
+    g_displayManager->_vrcPageShown = shown;
+  }
+}
+#endif
 
 void DisplayManager::setUrl(const char* url) {
   if (!_initialized || !url) return;

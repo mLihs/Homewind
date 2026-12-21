@@ -696,11 +696,19 @@ void taskMain(void*) {
     s_stopped.store(!running);
     s_mdnsBusy.store(running && s_mdnsLive);
 
+    const hrc::SteerDir steerDir = s_switch->lastSteer();
+    int16_t steer = 0;
+    if (steerDir != hrc::SteerDir::None) {
+      steer = static_cast<int16_t>(lround(s_switch->lastStrength() * kSteerFull));
+      if (steerDir == hrc::SteerDir::Left) steer = -steer;
+    }
+
     portENTER_CRITICAL(&s_mux);
     s_status.state = static_cast<StateKind>(state.kind);
     memcpy(s_status.app, state.app, sizeof(s_status.app));
     s_status.input = input;
     s_status.companion = s_companion;
+    s_status.steer = steer;
     s_status.dropInput = c.dropInput;
     s_status.dropAge = c.dropAge;
     s_status.dropBurst = c.dropBurst;
