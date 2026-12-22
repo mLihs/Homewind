@@ -136,6 +136,9 @@ class SteerMapper {
     return release();
   }
 
+  /** @return true while a steer is held (as last sent) */
+  bool held() const { return side_ != Side::None; }
+
   /** @return true when side / strength are to be sent */
   bool update(int16_t angleDeci, uint32_t nowMs, Side& side, float& strength) {
     if (!haveAngle_) {

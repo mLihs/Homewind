@@ -1,7 +1,9 @@
-// Host test for HomeWindWSAmoled/src/steer_angle.c (gyro steering, ride-control package 6).
-// c++ -std=c++17 -Wall -Wextra -Werror -IHomeWindWSAmoled/src \
+// Host test for HomeWindWSAmoled/src/steer_angle.c (gyro steering, ride-control package 6),
+// with the angle-to-steer mapping of src/core/KarooChannel.h as the firmware couples them.
+// c++ -std=c++17 -Wall -Wextra -Werror -IHomeWindWSAmoled/src -IHomewind/src/core \
 //   Homewind/tests/steer_angle_test.cpp -x c++ HomeWindWSAmoled/src/steer_angle.c -o <out> && <out>
 
+#include "KarooChannel.h"
 #include "steer_angle.h"
 
 #include <cmath>
@@ -21,12 +23,26 @@ static constexpr float kPi = 3.14159265f;
 static constexpr float kDegToRad = kPi / 180.0f;
 
 // 50 Hz with jitter (18 / 22 / 20 ms): the integration must follow the sample times.
+// After each sample the output goes through the firmware's mapping (as RideControl's runGyro(),
+// here once per sample), and the next sample is told whether a steer is held.
 struct Sim {
   steer_angle_t s;
+  hw::karoo::SteerMapper mapper{hw::karoo::SteerParams{30, 110, 20, 100, 50}};
   int64_t us = 1000000;  // not 0: the first sample time is arbitrary
   int n = 0;
 
   Sim() { steer_angle_reset(&s); }
+
+  bool held() const { return mapper.held(); }
+  // The firmware's dead_zone setting (0.1 degrees): full 8 degrees above, release 1 below.
+  void setStart(int16_t deci) { mapper.setThresholds(deci, deci + 80, deci - 10); }
+  void step(float raw_dps, int64_t t, bool touch) {
+    steer_angle_step(&s, raw_dps, t, touch, mapper.held());
+    hw::karoo::Side side;
+    float strength;
+    if (s.out_state == STEER_STATE_WARMUP) mapper.release();
+    else mapper.update(s.out_01deg, static_cast<uint32_t>(t / 1000), side, strength);
+  }
 
   int64_t next() {
     static const int64_t kStep[3] = {18000, 22000, 20000};
@@ -39,7 +55,7 @@ struct Sim {
     const int64_t start = us;
     while (us - start < static_cast<int64_t>(seconds * 1e6f)) {
       const int64_t t = next();
-      steer_angle_step(&s, rate(static_cast<float>(t - start) * 1e-6f), t, touch);
+      step(rate(static_cast<float>(t - start) * 1e-6f), t, touch);
     }
   }
   void still(float seconds, float rate = 0.0f, bool touch = false) {
@@ -91,15 +107,15 @@ static void testProjection() {
   for (int i = 0; i < 150; i++) {  // 3 s still: warm-up and bias
     us += 20000;
     const float gz[3] = {0.0f, 0.0f, 0.0f};
-    steer_angle_update(&s, tilted, gz, us, false);
+    steer_angle_update(&s, tilted, gz, us, false, false);
   }
   for (int i = 1; i <= 50; i++) {  // 1 s at 10 deg/s
     us += 20000;
-    steer_angle_update(&s, tilted, g, us, false);
+    steer_angle_update(&s, tilted, g, us, false, false);
   }
   for (int i = 0; i < 5; i++) {
     us += 20000;
-    steer_angle_update(&s, tilted, zero, us, false);
+    steer_angle_update(&s, tilted, zero, us, false, false);
   }
   CHECK(s.out_state == STEER_STATE_OK);
   CHECK(std::abs(s.out_01deg - 100) <= 2);
@@ -121,11 +137,11 @@ static void testWarmup() {
   int64_t us = 0;
   for (int i = 0; i < 24; i++) {
     us += 100000;
-    steer_angle_step(&s, 0.0f, us, false);
+    steer_angle_step(&s, 0.0f, us, false, false);
   }
   CHECK(s.out_state == STEER_STATE_WARMUP);
   us += 100000;
-  steer_angle_step(&s, 0.0f, us, false);
+  steer_angle_step(&s, 0.0f, us, false, false);
   CHECK(s.out_state == STEER_STATE_OK);
 }
 
@@ -148,7 +164,7 @@ static void testIntegrator() {
   for (int i = 0; i < 50; i++) {
     const int64_t t = k.next();
     if (i % 7 == 3) continue;
-    steer_angle_step(&k.s, 6.0f, t, false);
+    steer_angle_step(&k.s, 6.0f, t, false, false);
   }
   // 6 deg/s from the first sample on (the trapezoid ramps in over its first step).
   const float expect = 6.0f * static_cast<float>(k.us - t0) * 1e-6f - 0.5f * 6.0f * 0.018f;
@@ -196,14 +212,15 @@ static void testRecentre() {
   m.turn(6.0f, 0.5f);  // steering active: no recentre
   m.still(1.0f);
   CHECK(std::abs(m.s.out_01deg - 60) <= 1);
-  m.turn(-4.0f, 0.4f);  // back to 2 degrees: inside the dead band, released
-  m.still(0.02f);
+  m.turn(-4.5f, 0.4f);  // back to 1.5 degrees: inside the dead band, below the release
+  m.still(0.3f);
+  CHECK(!m.held());
   const int16_t start = m.s.out_01deg;
-  CHECK(std::abs(start - 20) <= 1);
-  m.still(2.8f);
+  CHECK(std::abs(start - 15) <= 1);
+  m.still(2.5f);
   CHECK(m.s.out_01deg == start);  // settle time 3 s
-  m.still(0.2f + 5.0f);           // then follows with 5 s time constant
-  CHECK(m.s.out_01deg >= 6 && m.s.out_01deg <= 8);
+  m.still(0.5f + 5.0f);           // then follows with 5 s time constant
+  CHECK(m.s.out_01deg >= 4 && m.s.out_01deg <= 7);
   m.still(25.0f);
   CHECK(m.s.out_01deg == 0);
 
@@ -226,7 +243,7 @@ static void testSafetyRecentre() {
   CHECK(std::abs(m.s.out_01deg - 80) <= 1);
   m.still(0.6f, 0.0f);
   CHECK(m.s.out_01deg == 0);
-  CHECK(m.s.dir == 0);
+  CHECK(!m.held());
   m.turn(5.0f, 0.4f);
   m.still(0.1f);
   CHECK(std::abs(m.s.out_01deg - 50) <= 1);
@@ -276,41 +293,42 @@ static void testFingerHold() {
   // the output never saw the dip and still holds, so steering stays active and the safety
   // recentre runs.
   Sim h;
-  steer_angle_set_thresholds(&h.s, 6.0f, 5.0f);
+  h.setStart(60);
   h.still(3.0f);
   h.turn(8.0f, 0.4f);
   h.still(0.1f);
   h.turn(-4.0f, 0.3f, true);
   h.turn(1.5f, 0.2f, true);
   h.still(1.0f, 0.0f, true);
-  CHECK(h.s.dir == 1);
+  CHECK(h.held());
   h.still(7.5f);
   CHECK(std::abs(h.s.out_01deg - 55) <= 1);
   h.still(0.6f);
   CHECK(h.s.out_01deg == 0);
 
-  // Short dips below the release, which a smoothing reader does not see, do not stop it either.
-  Sim d;
-  steer_angle_set_thresholds(&d.s, 12.0f, 11.0f);
-  d.still(3.0f);
-  d.turn(12.2f, 0.5f);
-  d.turn(-1.0f, 0.2f);  // 11.2
-  for (int i = 0; i < 7; i++) {
-    d.still(0.9f);
-    d.turn(-0.4f, 0.04f);  // 10.8
-    d.turn(0.4f, 0.04f);
-  }
-  CHECK(d.s.dir == 1);
-  d.still(3.0f);
-  CHECK(d.s.out_01deg == 0 && d.s.dir == 0);
+  // "Set straight" while steering, then quickly into the band between release and start: the
+  // mapping still holds the steer (it smooths), and the safety recentre ends it.
+  Sim r;
+  r.setStart(60);
+  r.still(3.0f);
+  r.turn(10.0f, 0.4f);
+  r.still(0.5f);
+  CHECK(r.held());
+  steer_angle_set_straight(&r.s);
+  r.turn(5.5f, 0.12f);
+  r.still(1.0f);
+  CHECK(r.held());
+  r.still(8.5f);
+  CHECK(!r.held());
+  CHECK(r.s.out_01deg == 0);
 
   // Off straight below the start for a long time is not steering: straight stays.
   Sim n;
-  steer_angle_set_thresholds(&n.s, 12.0f, 11.0f);
+  n.setStart(120);
   n.still(3.0f);
   n.turn(11.5f, 0.5f);
   n.still(9.0f);
-  CHECK(std::abs(n.s.out_01deg - 115) <= 1 && n.s.dir == 0);
+  CHECK(std::abs(n.s.out_01deg - 115) <= 1 && !n.held());
 
   // A finger on the screen during the warm-up: straight is taken after it lifts.
   Sim w;
@@ -333,7 +351,6 @@ static void testSetStraight() {
   m.still(0.1f);
   steer_angle_set_straight(&m.s);
   CHECK(m.s.out_01deg == 0);
-  CHECK(m.s.dir == 0);
   m.still(0.1f);
   CHECK(m.s.out_01deg == 0);
   m.turn(-5.0f, 0.4f);
@@ -343,36 +360,31 @@ static void testSetStraight() {
 
 static void testThresholds() {
   Sim m;
-  CHECK(m.s.start_deg == STEER_START_DEG && m.s.release_deg == STEER_RELEASE_DEG);
-  steer_angle_set_thresholds(&m.s, 6.0f, 5.0f);  // dead_zone 6
+  m.setStart(60);
   m.still(3.0f);
   m.turn(5.5f, 0.5f);  // below the start
   m.still(0.1f);
-  CHECK(m.s.dir == 0);
+  CHECK(!m.held());
   m.turn(1.0f, 0.2f);  // 6.5
   m.still(0.1f);
-  CHECK(m.s.dir == 1);
+  CHECK(m.held());
   m.turn(-1.2f, 0.2f);  // 5.3: held down to the release
   m.still(0.1f);
-  CHECK(m.s.dir == 1);
-  m.turn(-0.6f, 0.2f);  // 4.7: below the release, ended after STEER_RELEASE_MS
-  m.still(0.3f);
-  CHECK(m.s.dir == 1);
-  m.still(0.3f);
-  CHECK(m.s.dir == 0);
-  steer_angle_reset(&m.s);
-  CHECK(m.s.start_deg == STEER_START_DEG && m.s.release_deg == STEER_RELEASE_DEG);
+  CHECK(m.held());
+  m.turn(-0.6f, 0.2f);  // 4.7: below the release
+  m.still(0.6f);
+  CHECK(!m.held());
 
   // An angle that rounds to the start (5.96 -> 6.0 in the output) is steering here too, so the
   // safety recentre runs for what the firmware holds.
   Sim k;
-  steer_angle_set_thresholds(&k.s, 6.0f, 5.0f);
+  k.setStart(60);
   k.still(3.0f);
   k.turn(5.96f, 0.5f);
-  k.still(0.1f);
-  CHECK(k.s.out_01deg == 60 && k.s.dir == 1);
-  k.still(8.1f);
-  CHECK(k.s.out_01deg == 0 && k.s.dir == 0);
+  k.still(1.0f);
+  CHECK(k.s.out_01deg == 60 && k.held());
+  k.still(8.5f);
+  CHECK(k.s.out_01deg == 0 && !k.held());
 }
 
 int main() {

@@ -644,15 +644,18 @@ void runKaroo(bool active, uint32_t maxDelayMs) {
 // Once per pass, before the queue, while active (a target runs, gyro steering is on): the angle the
 // IMU task published (a spinlock read, no I2C). Held by a finger on the screen, the held angle
 // steers on. No angle (not yet on, warm-up, no IMU samples): a held steer released once.
+// Every pass the IMU task is told whether a steer is held from its angle (its safety recentre).
 void runGyro(bool active) {
-  if (!active) return;
-  int16_t angle = 0;
-  uint8_t state = STEER_STATE_WARMUP;
-  if (!homewind_steer_read(&angle, &state) || state == STEER_STATE_WARMUP) {
-    steerAngle(false, 0, 0);
-  } else {
-    steerAngle(true, angle, millis());
+  if (active) {
+    int16_t angle = 0;
+    uint8_t state = STEER_STATE_WARMUP;
+    if (!homewind_steer_read(&angle, &state) || state == STEER_STATE_WARMUP) {
+      steerAngle(false, 0, 0);
+    } else {
+      steerAngle(true, angle, millis());
+    }
   }
+  homewind_steer_set_steering(active && s_karooSteer.held());
 }
 #endif
 
@@ -701,9 +704,6 @@ void taskMain(void*) {
       if (s_karooSteer.setThresholds(steerStart, steerFullDeci(steerStart), steerStart - kSteerReleaseGap)) {
         s_switch->steer(hrc::SteerDir::None);
       }
-#if HW_ENABLE_DISPLAY
-      homewind_steer_set_thresholds(steerStart, steerStart - kSteerReleaseGap);
-#endif
     }
 #if HW_ENABLE_DISPLAY
     // Before the switch-on below, so the IMU task shows it from the start.
