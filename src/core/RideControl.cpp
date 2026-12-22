@@ -642,15 +642,15 @@ void runKaroo(bool active, uint32_t maxDelayMs) {
 
 #if HW_ENABLE_DISPLAY
 // Once per pass, before the queue, while active (a target runs, gyro steering is on): the angle the
-// IMU task published (a spinlock read, no I2C). Nothing during the warm-up; held by a finger on the
-// screen, the held angle steers on. Not running (not yet on, no IMU): a held steer released once.
+// IMU task published (a spinlock read, no I2C). Held by a finger on the screen, the held angle
+// steers on. No angle (not yet on, warm-up, no IMU samples): a held steer released once.
 void runGyro(bool active) {
   if (!active) return;
   int16_t angle = 0;
   uint8_t state = STEER_STATE_WARMUP;
-  if (!homewind_steer_read(&angle, &state)) {
+  if (!homewind_steer_read(&angle, &state) || state == STEER_STATE_WARMUP) {
     steerAngle(false, 0, 0);
-  } else if (state != STEER_STATE_WARMUP) {
+  } else {
     steerAngle(true, angle, millis());
   }
 }

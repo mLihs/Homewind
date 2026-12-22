@@ -153,6 +153,15 @@ static void testIntegrator() {
   // 6 deg/s from the first sample on (the trapezoid ramps in over its first step).
   const float expect = 6.0f * static_cast<float>(k.us - t0) * 1e-6f - 0.5f * 6.0f * 0.018f;
   CHECK(std::fabs((k.s.heading - before) - expect) < 0.01f);
+
+  // A gap over 500 ms (sensor or bus stalled) is not integrated: no turn from the last rate.
+  Sim g;
+  g.still(3.0f);
+  g.still(0.2f, 30.0f);
+  const float held = g.s.heading;
+  g.us += 1000000;
+  g.still(0.1f);
+  CHECK(std::fabs(g.s.heading - held) < 0.4f);  // only the one step back to rate 0
 }
 
 static void testBias() {
@@ -244,6 +253,77 @@ static void testFingerHold() {
   CHECK(std::abs(m.s.out_01deg - 50) <= 1);
   m.still(0.02f);
   CHECK(std::abs(m.s.out_01deg - 80) <= 1);
+
+  // A finger holding the bar off straight for longer than the safety recentre: straight stays
+  // where it was, and the safety recentre counts from the release.
+  Sim k;
+  k.still(3.0f);
+  k.turn(5.0f, 0.4f, true);
+  k.still(9.0f, 0.0f, true);
+  CHECK(k.s.out_01deg == 0);
+  k.still(0.02f);
+  CHECK(std::abs(k.s.out_01deg - 50) <= 1);
+  k.turn(-5.0f, 0.4f);
+  k.still(0.1f);
+  CHECK(std::abs(k.s.out_01deg) <= 1);
+  k.turn(5.0f, 0.4f);
+  k.still(7.5f);
+  CHECK(std::abs(k.s.out_01deg - 50) <= 1);
+  k.still(0.6f);
+  CHECK(k.s.out_01deg == 0);
+
+  // Steering, then under the finger below the release and back above it: whoever steers from
+  // the output never saw the dip and still holds, so steering stays active and the safety
+  // recentre runs.
+  Sim h;
+  steer_angle_set_thresholds(&h.s, 6.0f, 5.0f);
+  h.still(3.0f);
+  h.turn(8.0f, 0.4f);
+  h.still(0.1f);
+  h.turn(-4.0f, 0.3f, true);
+  h.turn(1.5f, 0.2f, true);
+  h.still(1.0f, 0.0f, true);
+  CHECK(h.s.dir == 1);
+  h.still(7.5f);
+  CHECK(std::abs(h.s.out_01deg - 55) <= 1);
+  h.still(0.6f);
+  CHECK(h.s.out_01deg == 0);
+
+  // Short dips below the release, which a smoothing reader does not see, do not stop it either.
+  Sim d;
+  steer_angle_set_thresholds(&d.s, 12.0f, 11.0f);
+  d.still(3.0f);
+  d.turn(12.2f, 0.5f);
+  d.turn(-1.0f, 0.2f);  // 11.2
+  for (int i = 0; i < 7; i++) {
+    d.still(0.9f);
+    d.turn(-0.4f, 0.04f);  // 10.8
+    d.turn(0.4f, 0.04f);
+  }
+  CHECK(d.s.dir == 1);
+  d.still(3.0f);
+  CHECK(d.s.out_01deg == 0 && d.s.dir == 0);
+
+  // Off straight below the start for a long time is not steering: straight stays.
+  Sim n;
+  steer_angle_set_thresholds(&n.s, 12.0f, 11.0f);
+  n.still(3.0f);
+  n.turn(11.5f, 0.5f);
+  n.still(9.0f);
+  CHECK(std::abs(n.s.out_01deg - 115) <= 1 && n.s.dir == 0);
+
+  // A finger on the screen during the warm-up: straight is taken after it lifts.
+  Sim w;
+  w.turn(8.0f, 0.4f, true);
+  w.still(3.0f, 0.0f, true);
+  CHECK(w.s.out_state == STEER_STATE_WARMUP);
+  w.turn(-8.0f, 0.4f, true);
+  w.still(0.1f, 0.0f, true);
+  w.still(1.0f);
+  CHECK(w.s.out_state == STEER_STATE_WARMUP);
+  w.still(0.7f);
+  CHECK(w.s.out_state == STEER_STATE_OK);
+  CHECK(std::abs(w.s.out_01deg) <= 1);
 }
 
 static void testSetStraight() {
@@ -275,11 +355,24 @@ static void testThresholds() {
   m.turn(-1.2f, 0.2f);  // 5.3: held down to the release
   m.still(0.1f);
   CHECK(m.s.dir == 1);
-  m.turn(-0.6f, 0.2f);  // 4.7
-  m.still(0.02f);
+  m.turn(-0.6f, 0.2f);  // 4.7: below the release, ended after STEER_RELEASE_MS
+  m.still(0.3f);
+  CHECK(m.s.dir == 1);
+  m.still(0.3f);
   CHECK(m.s.dir == 0);
   steer_angle_reset(&m.s);
   CHECK(m.s.start_deg == STEER_START_DEG && m.s.release_deg == STEER_RELEASE_DEG);
+
+  // An angle that rounds to the start (5.96 -> 6.0 in the output) is steering here too, so the
+  // safety recentre runs for what the firmware holds.
+  Sim k;
+  steer_angle_set_thresholds(&k.s, 6.0f, 5.0f);
+  k.still(3.0f);
+  k.turn(5.96f, 0.5f);
+  k.still(0.1f);
+  CHECK(k.s.out_01deg == 60 && k.s.dir == 1);
+  k.still(8.1f);
+  CHECK(k.s.out_01deg == 0 && k.s.dir == 0);
 }
 
 int main() {

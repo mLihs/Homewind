@@ -68,14 +68,17 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   // CSRF: custom header; same-origin WebUI only. External tools must send X-Homewind: 1
   window.HW_POST_HEADERS = { "X-Homewind": "1" };
 
-  async function httpPost(path, params = {}) {
+  // timeoutMs: give up (network error) when the answer does not arrive in time
+  async function httpPost(path, params = {}, timeoutMs = 0) {
     const url = new URL(path, location.origin);
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     });
 
+    const abort = timeoutMs ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null;
     try {
-      const resp = await fetch(url.toString(), { method: "POST", headers: window.HW_POST_HEADERS });
+      const resp = await fetch(url.toString(), { method: "POST", headers: window.HW_POST_HEADERS, signal: abort ? abort.signal : undefined });
       const text = (await resp.text()).trim();
 
       // Normalize Homewind responses
@@ -86,6 +89,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       return { ok: true, message: text };
     } catch (e) {
       return { ok: false, error: (e && e.message) ? e.message : "Network error", network: true };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -367,7 +372,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   };
   let rcBusy = false;
   let rcRequest = false; // an HTTP request is in flight; a reconnect must not release the lock
-  let rcSettle = null; // after an accepted request the controls wait for the next frame
+  let rcSettle = null; // after an accepted request the controls wait for the frame that shows it
+  let rcPending = null; // fields of the setting on its way, shown over the last frame
+  let rcFocus = null; // control that had the focus when the lock began
+  let rcGen = 0; // counts the WebSocket connections; an answer from an earlier one is not shown
   let rcErrorTimer = null;
 
   // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app],
@@ -410,9 +418,9 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   }
 
   function renderRideControl() {
-    const rc = state.rideControl;
     const section = $("rc-section");
-    if (!section || !rc) return;
+    if (!section || !state.rideControl) return;
+    const rc = rcPending ? Object.assign({}, state.rideControl, rcPending) : state.rideControl;
     section.hidden = false;
     const locked = rcBusy || rc.restartPending;
     // Dimmed only for a restart; the short wait for the next frame must not make the card flicker
@@ -420,8 +428,13 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
     const setSwitch = (id, on) => {
       const input = $(id);
-      if (!rcBusy) input.checked = on;   // while a request runs the switch keeps the tap
+      input.checked = on;
       input.disabled = locked;
+    };
+    // Live regions: written only on a change
+    const setText = (id, text) => {
+      const el = $(id);
+      if (el.textContent !== text) el.textContent = text;
     };
     const setSeg = (id, attr, value) => {
       const seg = $(id);
@@ -447,7 +460,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     const waiting = !rc.restartPending && rc.state === 2;
     $("rc-status").hidden = !status;
     $("rc-status").dataset.look = status ? status[0] : "";
-    $("rc-status-text").textContent = status ? status[1] : "";
+    setText("rc-status-text", status ? status[1] : "");
     $("rc-help-zwift").hidden = !(waiting && zwift);
     $("rc-help-obc").hidden = !(waiting && !zwift);
 
@@ -457,7 +470,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     setSwitch("rc-gyro", !!rc.gyro);
     $("rc-companion").hidden = !karoo;
     $("rc-companion").dataset.look = rc.companion ? "active" : "neutral";
-    $("rc-companion-text").textContent = "Companion: " + (rc.companion ? "connected" : "not connected");
+    setText("rc-companion-text", "Companion: " + (rc.companion ? "connected" : "not connected"));
     $("rc-companion-help").hidden = rc.companion;
     // The dead zone also applies to steering from the Karoo; the orientation only to gyro steering
     $("rc-deadzone-field").hidden = rc.deadZone === null || (!karoo && !rc.gyro);
@@ -468,7 +481,19 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     $("rc-controller").hidden = !karoo && rc.gyro === null;
 
     $("rc-reset-field").hidden = !rc.enabled || !zwift;
-    $("btn-rc-zwift-reset").disabled = locked;
+    // Not disabled during the short lock (it would dim); the click is ignored then
+    $("btn-rc-zwift-reset").disabled = rc.restartPending;
+  }
+
+  // End of the lock: back to what the device reported, and the focus back to where it was
+  function unlockRideControl() {
+    clearTimeout(rcSettle); rcSettle = null;
+    rcBusy = false;
+    rcPending = null;
+    renderRideControl();
+    const el = rcFocus;
+    rcFocus = null;
+    if (el && document.activeElement === document.body && el.isConnected && !el.disabled && el.offsetParent) el.focus();
   }
 
   function showRideControlError(res) {
@@ -487,24 +512,26 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     rcErrorTimer = setTimeout(() => { hint.hidden = true; }, 5000);
   }
 
-  // The UI follows the next RIDE_CONTROL frame; a restart (protocol, Zwift reset) is done by the firmware.
-  // shown: fields of state.rideControl to show at once (a selector has no tap of its own to keep)
+  // The UI follows the RIDE_CONTROL frames; a restart (protocol, Zwift reset) is done by the firmware.
+  // shown: the fields of state.rideControl the setting changes, shown at once over the last frame
   async function setRideControl(params, restarts, shown) {
     if (rcBusy) return;
     rcBusy = true;
     rcRequest = true;
+    rcPending = shown || null;
+    const section = $("rc-section");
+    rcFocus = section && section.contains(document.activeElement) ? document.activeElement : null;
     $("rc-error").hidden = true;
-    const before = {};
-    if (shown && state.rideControl) {
-      Object.keys(shown).forEach((key) => { before[key] = state.rideControl[key]; });
-      Object.assign(state.rideControl, shown);
-    }
     renderRideControl();
+    const gen = rcGen;
     const res = await window.ApiV1.rideControlSettings(params);
     rcRequest = false;
-    if (!res.ok) {
-      rcBusy = false;
-      if (state.rideControl) Object.assign(state.rideControl, before);
+    if (gen !== rcGen) {
+      // Reconnected meanwhile, maybe to other firmware: only show what the device reports now
+      unlockRideControl();
+      window.requestTelemetryRefresh(true);
+    } else if (!res.ok) {
+      unlockRideControl();
       showRideControlError(res);
     } else if (restarts) {
       window.AppModal.open({
@@ -514,16 +541,25 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         buttons: [],
         actions: false,
       });
-      window.startRebootMonitoring();
+      // No restart seen: the card must not stay locked behind the dialog
+      window.startRebootMonitoring({ onTimeout: () => { unlockRideControl(); window.showRebootTakingLonger(); } });
+    } else if (rideControlConfirmed()) {
+      unlockRideControl();
     } else {
+      // No frame with the new value yet: ask for one, then show what the device reports
       clearTimeout(rcSettle);
-      rcSettle = setTimeout(() => { rcSettle = null; rcBusy = false; renderRideControl(); }, 2000);
+      rcSettle = setTimeout(() => { unlockRideControl(); window.requestTelemetryRefresh(true); }, 2000);
     }
-    renderRideControl();
+  }
+
+  // The last frame shows the setting on its way
+  function rideControlConfirmed() {
+    const rc = state.rideControl;
+    return !rcPending || (!!rc && Object.keys(rcPending).every((key) => rc[key] === rcPending[key]));
   }
 
   // The dialog closes on confirm so the inline error stays visible; setRideControl ignores a second request
-  function confirmRideControl(title, text, label, params, onCancel) {
+  function confirmRideControl(title, text, label, params, onCancel, shown) {
     window.AppModal.open({
       title,
       icon: "--icon-error-svg-data",
@@ -532,7 +568,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         onCancel
           ? { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => onCancel() }
           : { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { setRideControl(params, true); return true; } },
+        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { setRideControl(params, true, shown); return true; } },
       ],
       actions: false,
     });
@@ -553,21 +589,28 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     state.rideControl = null;
     clearTimeout(rcSettle); rcSettle = null;
     rcBusy = rcRequest;
+    rcGen++;
+    rcPending = null;
+    rcFocus = null;
+    clearTimeout(rcErrorTimer);
     const section = $("rc-section");
-    if (section) section.hidden = true;
+    if (section) {
+      section.hidden = true;
+      $("rc-error").hidden = true;
+    }
   }
 
   function initRideControl() {
     const section = $("rc-section");
     if (!section) return;
     $("rc-enable").addEventListener("change", (evt) => {
-      setRideControl({ enable: evt.target.checked ? 1 : 0 }, false);
+      setRideControl({ enable: evt.target.checked ? 1 : 0 }, false, { enabled: evt.target.checked });
     });
     $("rc-gyro").addEventListener("change", (evt) => {
-      setRideControl({ gyro: evt.target.checked ? 1 : 0 }, false);
+      setRideControl({ gyro: evt.target.checked ? 1 : 0 }, false, { gyro: evt.target.checked });
     });
     $("rc-gyro-rot").addEventListener("change", (evt) => {
-      setRideControl({ gyro_rotation: evt.target.checked ? 180 : 0 }, false);
+      setRideControl({ gyro_rotation: evt.target.checked ? 180 : 0 }, false, { gyroRotated: evt.target.checked });
     });
     section.addEventListener("click", (evt) => {
       const rc = state.rideControl;
@@ -576,7 +619,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         const value = protocol.dataset.rcProtocol;
         if (value !== (rc.protocol === 1 ? "zwift" : "obc")) {
           confirmRideControl(value === "zwift" ? "Switch to Zwift?" : "Switch to OBC?",
-            "Homewind restarts to apply this.", "Restart", { protocol: value });
+            "Homewind restarts to apply this.", "Restart", { protocol: value }, undefined, { protocol: value === "zwift" ? 1 : 0 });
         }
         return;
       }
@@ -591,7 +634,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         if (deci !== rc.deadZone) setRideControl({ dead_zone: deci / 10 }, false, { deadZone: deci });
         return;
       }
-      if (evt.target.closest("#btn-rc-zwift-reset")) {
+      if (evt.target.closest("#btn-rc-zwift-reset") && !rcBusy) {
         confirmZwiftReset();
       }
     });
@@ -750,8 +793,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         const rc = parseRideControl(u8, off);
         if (!rc) return;
         state.rideControl = rc;
-        if (rcSettle) { clearTimeout(rcSettle); rcSettle = null; rcBusy = false; }
-        renderRideControl();
+        if (rcSettle && rideControlConfirmed()) unlockRideControl();
+        else renderRideControl();
         return;
       }
 
@@ -1088,7 +1131,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     trainerForget: () => httpPost("/api/v1/action/trainer/forget", {}),
 
     // Virtual Ride Control: exactly one of enable, input, gyro, gyro_rotation, dead_zone, protocol, zwift_reset
-    rideControlSettings: (params) => httpPost("/api/v1/action/ridecontrol/settings", params),
+    rideControlSettings: (params) => httpPost("/api/v1/action/ridecontrol/settings", params, 8000),
 
     // Fan controls
     setFanControlState: (slot, controlState) =>
@@ -1100,7 +1143,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     firmwareAbort: () => httpPost("/api/v1/action/firmware/abort", {}),
     refreshTelemetry: () => httpPost("/api/v1/action/telemetry/refresh", {
       client_id: (wsClientId && wsClientId > 0) ? wsClientId : undefined,
-    }),
+    }, 8000),
 
     // State access (read-only, in-memory)
     getState: () => ({
@@ -1122,8 +1165,12 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   
   let telemetryRefreshRequested = false;
   let telemetryRefreshInFlight = false;
+  let telemetryRefreshAgain = false; // a forced refresh was asked for while one was in flight
   window.requestTelemetryRefresh = function(force = false) {
-    if (telemetryRefreshInFlight) return;
+    if (telemetryRefreshInFlight) {
+      if (force) telemetryRefreshAgain = true;
+      return;
+    }
     if (telemetryRefreshRequested && !force) return;
     if (!window.ApiV1 || typeof window.ApiV1.refreshTelemetry !== "function") return;
     telemetryRefreshInFlight = true;
@@ -1140,6 +1187,10 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       })
       .finally(() => {
         telemetryRefreshInFlight = false;
+        if (telemetryRefreshAgain) {
+          telemetryRefreshAgain = false;
+          window.requestTelemetryRefresh(true);
+        }
       });
   };
 
