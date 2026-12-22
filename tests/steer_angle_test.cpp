@@ -190,10 +190,10 @@ static void testBias() {
   CHECK(std::fabs(m.s.heading - heading) < 0.01f);
   CHECK(m.s.out_01deg == 0);
 
-  // With noise (within 1 deg/s of the bias) the mean is the bias.
+  // With noise (a band of 0.4 deg/s) the mean is the bias.
   Sim n;
   int i = 0;
-  n.run(2.1f, [&i](float) { return 0.6f + ((i++ % 2) ? 0.3f : -0.3f); });
+  n.run(2.1f, [&i](float) { return 0.6f + ((i++ % 2) ? 0.2f : -0.2f); });
   CHECK(std::fabs(n.s.bias - 0.6f) < 0.01f);
 
   // Moving samples do not count; the window starts again.
@@ -204,6 +204,52 @@ static void testBias() {
   CHECK(k.s.bias == 0.0f);
   k.still(0.6f, 0.5f);
   CHECK(std::fabs(k.s.bias - 0.5f) < 0.01f);
+
+  // A sensor with a larger offset (1.5 deg/s) is learned as well; more than 2 deg/s is a
+  // turn, also as the first thing after switching on.
+  Sim big;
+  big.still(2.1f, 1.5f);
+  CHECK(std::fabs(big.s.bias - 1.5f) < 1e-4f);
+  Sim turn;
+  turn.still(4.2f, 3.0f);
+  CHECK(turn.s.bias == 0.0f);
+
+  // Vibration wider than the band (+-0.5 deg/s) is not stillness.
+  Sim vib;
+  int v = 0;
+  vib.run(10.0f, [&v](float) { return (v++ % 2) ? 0.5f : -0.5f; });
+  CHECK(vib.s.bias == 0.0f);
+
+  // Samples on both sides of a gap are not one window.
+  Sim gap;
+  gap.step(1.5f, gap.next(), false);
+  gap.us += 2100000;
+  gap.step(1.5f, gap.next(), false);
+  CHECK(gap.s.bias == 0.0f);
+
+  // A wrong bias does not lock out: a turn learned as the bias (1.5 deg/s in the first
+  // window) is unlearned while still, although 0 is far from that bias.
+  Sim lock;
+  lock.still(2.1f, 1.5f);
+  CHECK(std::fabs(lock.s.bias - 1.5f) < 1e-4f);
+  lock.still(20.0f, 0.0f);
+  CHECK(std::fabs(lock.s.bias) < 1e-4f);
+
+  // Once known, the bias follows slowly: a slow steady turn (0.75 deg/s for 4 s) moves it by
+  // 0.2 deg/s per window at most, and standing still brings it back. It never locks out.
+  Sim slow;
+  slow.still(2.1f, 0.0f);
+  slow.still(4.1f, 0.75f);
+  CHECK(slow.s.bias > 0.0f && slow.s.bias <= 0.4f + 1e-4f);
+  slow.still(6.2f, 0.0f);
+  CHECK(std::fabs(slow.s.bias) < 1e-4f);
+
+  // The offset drifting with temperature (0.1 deg/s per minute) is followed.
+  Sim warm;
+  warm.still(2.1f, 0.4f);
+  warm.run(120.0f, [](float t) { return 0.4f - 0.1f * t / 60.0f; });
+  CHECK(std::fabs(warm.s.bias - 0.2f) < 0.02f);
+  CHECK(std::abs(warm.s.out_01deg) <= 1);
 }
 
 static void testRecentre() {
