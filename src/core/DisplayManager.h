@@ -158,6 +158,7 @@ private:
   char _vrcApp[RideControl::kAppNameMax + 1] = {};
   int16_t _vrcSteer = 0;
   bool _vrcHold = false;
+  bool _vrcGyro = false;  /* gyro steering switch: the dot on the steer bar is green or grey */
   uint32_t _lastRideControlPollMs = 0;
 #endif
 #if HW_DEBUG_RIDE_CONTROL_CMD

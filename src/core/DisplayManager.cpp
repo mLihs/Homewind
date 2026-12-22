@@ -271,6 +271,7 @@ void DisplayManager::loop() {
     homewind_set_vrc_mode(_vrcMode);
     homewind_set_vrc_status(_vrcState, _vrcApp);
     homewind_set_vrc_steer(_vrcSteer);
+    homewind_set_vrc_gyro(_vrcGyro);
     powersave_hold(_vrcHold);
   }
 #endif
@@ -582,12 +583,13 @@ void DisplayManager::pollRideControl() {
   }
   const bool hold = _vrcPageShown && state == VRC_STATE_APP;
   if (mode != _vrcMode || state != _vrcState || strcmp(app, _vrcApp) != 0 || steer != _vrcSteer ||
-      hold != _vrcHold) {
+      hold != _vrcHold || rc.gyro != _vrcGyro) {
     _vrcMode = mode;
     _vrcState = state;
     strlcpy(_vrcApp, app, sizeof(_vrcApp));
     _vrcSteer = steer;
     _vrcHold = hold;
+    _vrcGyro = rc.gyro;
     _rideControlDirty = true;
   }
 }
