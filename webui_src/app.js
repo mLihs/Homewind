@@ -493,7 +493,16 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     renderRideControl();
     const el = rcFocus;
     rcFocus = null;
-    if (el && document.activeElement === document.body && el.isConnected && !el.disabled && el.offsetParent) el.focus();
+    focusRideControl(el);
+  }
+
+  // Focus back to a control of the card, unless the focus is on something visible elsewhere
+  function focusRideControl(el) {
+    const at = document.activeElement;
+    // A dialog that has closed still shows its button while it fades out
+    const modal = at && at.closest("#app-modal-backdrop");
+    const lost = !at || at === document.body || !at.offsetParent || (modal && !modal.classList.contains("is-open"));
+    if (el && lost && el.isConnected && !el.disabled && el.offsetParent) el.focus();
   }
 
   function showRideControlError(res) {
@@ -514,13 +523,14 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
   // The UI follows the RIDE_CONTROL frames; a restart (protocol, Zwift reset) is done by the firmware.
   // shown: the fields of state.rideControl the setting changes, shown at once over the last frame
-  async function setRideControl(params, restarts, shown) {
+  // origin: the card's control a confirmation dialog was opened from (it gets the focus back)
+  async function setRideControl(params, restarts, shown, origin) {
     if (rcBusy) return;
     rcBusy = true;
     rcRequest = true;
     rcPending = shown || null;
     const section = $("rc-section");
-    rcFocus = section && section.contains(document.activeElement) ? document.activeElement : null;
+    rcFocus = origin || (section && section.contains(document.activeElement) ? document.activeElement : null);
     $("rc-error").hidden = true;
     renderRideControl();
     const gen = rcGen;
@@ -559,7 +569,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   }
 
   // The dialog closes on confirm so the inline error stays visible; setRideControl ignores a second request
+  // A reconnect while it is open may have reached other firmware: confirming then sends nothing.
   function confirmRideControl(title, text, label, params, onCancel, shown) {
+    const gen = rcGen;
+    const section = $("rc-section");
+    const origin = section && section.contains(document.activeElement) ? document.activeElement : null;
     window.AppModal.open({
       title,
       icon: "--icon-error-svg-data",
@@ -567,8 +581,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       buttons: [
         onCancel
           ? { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: false, onClick: () => onCancel() }
-          : { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true },
-        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { setRideControl(params, true, shown); return true; } },
+          : { type: "cancel", label: "Cancel", className: "btn btn-regular btn-tertiary", closeOnClick: true, onClick: () => { setTimeout(() => focusRideControl(origin), 0); return true; } },
+        { type: "save", label, className: "btn btn-regular btn-danger", closeOnClick: true, onClick: () => { if (gen === rcGen) setRideControl(params, true, shown, origin); return true; } },
       ],
       actions: false,
     });
