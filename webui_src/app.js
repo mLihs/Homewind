@@ -378,6 +378,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   let rcGen = 0; // counts the WebSocket connections; an answer from an earlier one is not shown
   let rcErrorTimer = null;
   let rcRestartDialog = false; // the "Restarting" dialog of a protocol change or Zwift reset is open
+  let rcRebootWatch = 0; // counts those waits; a closed wait must not reload the page
+  let rcAwaitRestart = false; // a restart waited for its save; the page reloads once that save succeeds
 
   // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app],
   // then [gyro][dead_zone] (gyro: Basic always 0), on the Touch [gyro_rotation], then [save_failed];
@@ -407,12 +409,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   // Status area of the card: [look (data-look in app.css), text]; null: nothing to report
   function rideControlStatus(rc) {
     const zwift = rc.protocol === 1;
-    if (rc.saveFailed) {
-      return ["lost", rc.restartPending
-        ? "Could not save the setting. Homewind tries again and restarts once it is saved."
-        : "Could not save the setting. Homewind tries again."];
-    }
-    if (rc.restartPending) return ["neutral", "Homewind is restarting…"];
+    // A restart whose save failed is not under way; the save note says why
+    if (rc.restartPending && !rc.saveFailed) return ["neutral", "Homewind is restarting…"];
     switch (rc.state) {
       case 1: return ["lost", "No Wi-Fi"];
       case 2: return ["waiting", zwift ? "Waiting for Zwift" : "Waiting for app"];
@@ -462,6 +460,12 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
     setSwitch("rc-enable", rc.enabled);
     $("rc-off").hidden = rc.enabled;
+    // Outside the blocks that hide with the feature, so a failed save shows with the feature off too
+    const save = $("rc-save");
+    save.hidden = !rc.saveFailed;
+    setText("rc-save", !rc.saveFailed ? "" : rc.restartPending
+      ? "Could not save the setting. Homewind tries again and restarts once it is saved."
+      : "Could not save the setting. Homewind tries again.");
     $("rc-protocol-block").hidden = !rc.enabled;
     $("rc-controller-block").hidden = !rc.enabled;
 
@@ -554,16 +558,15 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       unlockRideControl();
       showRideControlError(res);
     } else if (restarts) {
-      rcRestartDialog = true;
-      window.AppModal.open({
-        title: "Restarting Homewind…",
-        icon: "--icon-spinner-svg-data",
-        content: `<p class="modal-text">Homewind is restarting. This page reloads automatically.</p>`,
-        buttons: [],
-        actions: false,
-      });
-      // No restart seen: the card must not stay locked behind the dialog
-      window.startRebootMonitoring({ onTimeout: () => { rcRestartDialog = false; unlockRideControl(); window.showRebootTakingLonger(); } });
+      // The save already failed (reported before this answer, or from an earlier try): no restart to wait for yet
+      const rc = state.rideControl;
+      if (rc && rc.restartPending && rc.saveFailed) {
+        rcAwaitRestart = true;
+        unlockRideControl();
+        window.requestTelemetryRefresh(true);
+      } else {
+        waitForRideControlRestart();
+      }
     } else if (rideControlConfirmed()) {
       unlockRideControl();
     } else {
@@ -571,6 +574,37 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       clearTimeout(rcSettle);
       rcSettle = setTimeout(() => { unlockRideControl(); window.requestTelemetryRefresh(true); }, 2000);
     }
+  }
+
+  // Dialog and reload for a protocol change or Zwift reset. A WebSocket reconnect does not end the wait.
+  function waitForRideControlRestart() {
+    if (rcRestartDialog) return;
+    rcAwaitRestart = false;
+    rcRestartDialog = true;
+    const watch = ++rcRebootWatch;
+    window.AppModal.open({
+      title: "Restarting Homewind…",
+      icon: "--icon-spinner-svg-data",
+      content: `<p class="modal-text">Homewind is restarting. This page reloads automatically.</p>`,
+      buttons: [],
+      actions: false,
+    });
+    const waiting = () => rcRestartDialog && watch === rcRebootWatch;
+    window.startRebootMonitoring({
+      isActive: waiting,
+      onSuccess: () => {
+        if (!waiting()) return;
+        rcRestartDialog = false;
+        if (window.AppModal && typeof window.AppModal.close === "function") window.AppModal.close();
+        window.location.reload();
+      },
+      onTimeout: () => {
+        if (!waiting()) return;
+        rcRestartDialog = false;
+        unlockRideControl();
+        window.showRebootTakingLonger();
+      },
+    });
   }
 
   // The last frame shows the setting on its way
@@ -616,7 +650,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     clearTimeout(rcSettle); rcSettle = null;
     rcBusy = rcRequest;
     rcGen++;
-    rcRestartDialog = false;
+    // The restart dialog and its wait stay: the socket reconnects while Homewind restarts
     rcPending = null;
     rcFocus = null;
     clearTimeout(rcErrorTimer);
@@ -823,9 +857,15 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         // The restart did not start: its save failed, and the card says so
         if (rc.restartPending && rc.saveFailed && rcRestartDialog) {
           rcRestartDialog = false;
+          rcRebootWatch++; // a poll already in flight must not reload
+          rcAwaitRestart = true;
           window.AppModal.close();
           unlockRideControl();
+        } else if (rcAwaitRestart && rc.restartPending && !rc.saveFailed) {
+          // The retry saved: the restart is under way
+          waitForRideControlRestart();
         }
+        if (!rc.restartPending) rcAwaitRestart = false;
         if (rcSettle && rideControlConfirmed()) unlockRideControl();
         else renderRideControl();
         return;

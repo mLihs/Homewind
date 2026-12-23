@@ -515,7 +515,7 @@
     color: var(--text-secondary);
   }
 
-  #rc-off, #rc-error {
+  #rc-off, #rc-save, #rc-error {
     padding: 0 var(--space-3);
   }
 

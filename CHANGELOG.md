@@ -16,7 +16,7 @@ Virtual Ride Control: Homewind offers itself to Zwift or an OBC app (MyWhoosh) a
 - Touch: badge "VRC Off", "VRC Touch" or "VRC Karoo". A left swipe opens the control page while an app is connected: shift, turn, and the steer bar. With input Touch the tiles send; with Karoo Companion they are grey.
 - Touch gyro steering, with the Touch on the handlebar: the bar angle steers. A tap on the steer bar, or a short press of the BOOT key while the control page is shown and the settings overlay is closed, sets straight. A 700 ms press on the bar switches gyro steering. The display can be turned by 180 degrees while gyro steering runs (`gyro_rotation`). A finger on the screen holds the last angle.
 - Karoo Companion channel: the Karoo opens a session and sends the bar angle and the buttons over UDP. Documented in `docs/RIDE_CONTROL_COMPANION.md`. The Karoo app itself is not part of this release.
-- The card shows when a settings write failed. A restart whose write failed no longer leaves the card locked.
+- The card shows when a settings write failed, also while the feature is off. A restart whose write failed closes the "Restarting" dialog and leaves the card usable. The page reloads once that save succeeds and Homewind restarts.
 
 ### Changed
 - README: Dyson tested with the PH01 as well (Homewind Dyson Check, 6/6 steps); humidifying can stay on.
