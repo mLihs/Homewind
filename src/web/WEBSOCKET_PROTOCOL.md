@@ -216,8 +216,8 @@ Only with `HW_ENABLE_RIDE_CONTROL=1` (on in release builds).
 ```
 [enabled:uint8][state:uint8][protocol:uint8][input:uint8][input_selectable:uint8][companion:uint8][restart_pending:uint8][app_len:uint8][app:bytes]
 ```
-then `[gyro:uint8][dead_zone:uint8]`, and on the Touch `[gyro_rotation:uint8]`.
-Total: 10 + app_len bytes (app_len ≤ 32, so at most 42), on the Touch one more (at most 43)
+then `[gyro:uint8][dead_zone:uint8]`, on the Touch `[gyro_rotation:uint8]`, then `[save_failed:uint8]`.
+Total: 11 + app_len bytes (app_len ≤ 32, so at most 43), on the Touch one more (at most 44)
 
 - `enabled`: feature switch, 0 off, 1 on
 - `state`: 0 off (also whenever the switch is off), 1 nowifi, 2 waiting, 3 app, 4 lost (the `rc` state key)
@@ -230,6 +230,7 @@ Total: 10 + app_len bytes (app_len ≤ 32, so at most 42), on the Touch one more
 - `gyro` (optional for decoders): gyro steering switch, 0 off, 1 on (setting `gyro` of `ridecontrol/settings`). The Basic sends it as 0 (it has no gyro steering); absent in older firmware (Basic: before the `dead_zone` byte, Touch: before gyro steering). The WebUI shows the "Gyro steering" switch only when it is present and `input_selectable` is 1 (with input Touch selected); "Steering starts at" (the dead zone) needs the `dead_zone` byte.
 - `dead_zone` (optional for decoders): bar angle where steering starts, 0.1 degrees, 30, 60, 90 or 120 (setting `dead_zone`, default 30); an active steer ends 1 degree below it. Both boards; absent in older firmware.
 - `gyro_rotation` (Touch only, optional for decoders): display orientation while gyro steering runs, 0 normal, 1 180 degrees (setting `gyro_rotation`). Absent on the Basic and in older firmware.
+- `save_failed` (optional for decoders): 1 while the last write of the settings to NVS failed; Homewind retries every 5 s. With `restart_pending` the restart waits for that write. Absent in older firmware.
 
 Compatibility: only trailing bytes were added; the fixed part and `app` are unchanged, so earlier decoders still parse the frame. A web UI from before the `dead_zone` byte reads the Basic's placeholder `gyro` byte as present and offers a "Gyro steering" switch there (its setting answers `400` on the Basic).
 

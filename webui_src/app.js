@@ -377,9 +377,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
   let rcFocus = null; // control that had the focus when the lock began
   let rcGen = 0; // counts the WebSocket connections; an answer from an earlier one is not shown
   let rcErrorTimer = null;
+  let rcRestartDialog = false; // the "Restarting" dialog of a protocol change or Zwift reset is open
 
   // [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app],
-  // then [gyro][dead_zone] (gyro: Basic always 0) and on the Touch [gyro_rotation]; older firmware ends earlier
+  // then [gyro][dead_zone] (gyro: Basic always 0), on the Touch [gyro_rotation], then [save_failed];
+  // older firmware ends earlier
   function parseRideControl(u8, off) {
     if (u8.length < off + 8) return null;
     const appLen = u8[off + 7];
@@ -398,12 +400,18 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       gyro: touch && u8.length > gyroAt ? u8[gyroAt] !== 0 : null, // null: no gyro steering (Basic, older firmware)
       deadZone: u8.length > gyroAt + 1 ? u8[gyroAt + 1] : null, // 0.1 degrees; null: older firmware
       gyroRotated: touch && u8.length > gyroAt + 2 ? u8[gyroAt + 2] !== 0 : null,
+      saveFailed: u8.length > gyroAt + (touch ? 3 : 2) ? u8[gyroAt + (touch ? 3 : 2)] !== 0 : false,
     };
   }
 
   // Status area of the card: [look (data-look in app.css), text]; null: nothing to report
   function rideControlStatus(rc) {
     const zwift = rc.protocol === 1;
+    if (rc.saveFailed) {
+      return ["lost", rc.restartPending
+        ? "Could not save the setting. Homewind tries again and restarts once it is saved."
+        : "Could not save the setting. Homewind tries again."];
+    }
     if (rc.restartPending) return ["neutral", "Homewind is restarting…"];
     switch (rc.state) {
       case 1: return ["lost", "No Wi-Fi"];
@@ -422,9 +430,11 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     if (!section || !state.rideControl) return;
     const rc = rcPending ? Object.assign({}, state.rideControl, rcPending) : state.rideControl;
     section.hidden = false;
-    const locked = rcBusy || rc.restartPending;
+    // A restart whose save failed is not under way: the card stays usable and shows why
+    const restarting = rc.restartPending && !rc.saveFailed;
+    const locked = rcBusy || restarting;
     // Dimmed only for a restart; the short wait for the next frame must not make the card flicker
-    section.querySelector(".rc-card").classList.toggle("is-locked", rc.restartPending);
+    section.querySelector(".rc-card").classList.toggle("is-locked", restarting);
 
     const setSwitch = (id, on) => {
       const input = $(id);
@@ -457,7 +467,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
     setSeg("rc-protocol-seg", "rcProtocol", zwift ? "zwift" : "obc");
     const status = rideControlStatus(rc);
-    const waiting = !rc.restartPending && rc.state === 2;
+    const waiting = !restarting && rc.state === 2;
     $("rc-status").hidden = !status;
     $("rc-status").dataset.look = status ? status[0] : "";
     setText("rc-status-text", status ? status[1] : "");
@@ -482,7 +492,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
 
     $("rc-reset-field").hidden = !rc.enabled || !zwift;
     // Not disabled during the short lock (it would dim); the click is ignored then
-    $("btn-rc-zwift-reset").disabled = rc.restartPending;
+    $("btn-rc-zwift-reset").disabled = restarting;
   }
 
   // End of the lock: back to what the device reported, and the focus back to where it was
@@ -544,6 +554,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       unlockRideControl();
       showRideControlError(res);
     } else if (restarts) {
+      rcRestartDialog = true;
       window.AppModal.open({
         title: "Restarting Homewind…",
         icon: "--icon-spinner-svg-data",
@@ -552,7 +563,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         actions: false,
       });
       // No restart seen: the card must not stay locked behind the dialog
-      window.startRebootMonitoring({ onTimeout: () => { unlockRideControl(); window.showRebootTakingLonger(); } });
+      window.startRebootMonitoring({ onTimeout: () => { rcRestartDialog = false; unlockRideControl(); window.showRebootTakingLonger(); } });
     } else if (rideControlConfirmed()) {
       unlockRideControl();
     } else {
@@ -595,7 +606,8 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
       "Zwift Reset", { zwift_reset: 1 }, onCancel);
   }
 
-  window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1 && !rcBusy && !state.rideControl.restartPending;
+  window.zwiftResetAvailable = () => !!state.rideControl && state.rideControl.protocol === 1 && !rcBusy &&
+    !(state.rideControl.restartPending && !state.rideControl.saveFailed);
   window.confirmZwiftReset = confirmZwiftReset;
 
   // A reconnect may reach other firmware (OTA): wait for the first valid RIDE_CONTROL frame
@@ -604,6 +616,7 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
     clearTimeout(rcSettle); rcSettle = null;
     rcBusy = rcRequest;
     rcGen++;
+    rcRestartDialog = false;
     rcPending = null;
     rcFocus = null;
     clearTimeout(rcErrorTimer);
@@ -807,6 +820,12 @@ const MSG_BUSY = "Homewind is busy. Try again in a moment.";
         const rc = parseRideControl(u8, off);
         if (!rc) return;
         state.rideControl = rc;
+        // The restart did not start: its save failed, and the card says so
+        if (rc.restartPending && rc.saveFailed && rcRestartDialog) {
+          rcRestartDialog = false;
+          window.AppModal.close();
+          unlockRideControl();
+        }
         if (rcSettle && rideControlConfirmed()) unlockRideControl();
         else renderRideControl();
         return;

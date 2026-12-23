@@ -625,7 +625,8 @@ void DisplayManager::staticVrcSteer(bool longPress) {
 }
 
 void DisplayManager::bootKeyTap() {
-  if (_initialized && _vrcPageShown) homewind_steer_set_straight();
+  // Only while the control page itself is on screen: the settings overlay covers it.
+  if (_initialized && _vrcPageShown && !homewind_settings_visible()) homewind_steer_set_straight();
 }
 #endif
 

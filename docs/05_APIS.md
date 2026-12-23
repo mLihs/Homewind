@@ -803,7 +803,7 @@ Clear WiFi credentials (NVS) and reboot. Other settings (sensors, fans, etc.) ar
 
 **Note**: Device restarts shortly after. On boot, WiFi setup portal (AP) is shown until new credentials are configured.
 
-**BOOT key:** holding GPIO0 for 10 s while Homewind runs queues the same reset (`App.cpp`, `pollWifiResetButton()`). A press counts only after the key was released once since boot; while maintenance is active or a restart is requested it is ignored. Feedback: Touch dims the UI by 80 % after 1 s and grows a pink area from the bottom, 10 % per second (`DisplayManager::setResetProgress()`, LVGL top layer), kept full until the restart; Basic blinks the XIAO user LED (GPIO21) faster and faster, 400 ms down to 40 ms, and keeps it lit at 10 s. Touch with Virtual Ride Control: a press released within 1 s while the control page is shown sets the gyro steering straight (`DisplayManager::bootKeyTap()`); on any other screen it does nothing. Holding 10 s does the reset on every screen.
+**BOOT key:** holding GPIO0 for 10 s while Homewind runs queues the same reset (`App.cpp`, `pollWifiResetButton()`). A press counts only after the key was released once since boot; while maintenance is active or a restart is requested it is ignored. Feedback: Touch dims the UI by 80 % after 1 s and grows a pink area from the bottom, 10 % per second (`DisplayManager::setResetProgress()`, LVGL top layer), kept full until the restart; Basic blinks the XIAO user LED (GPIO21) faster and faster, 400 ms down to 40 ms, and keeps it lit at 10 s. Touch with Virtual Ride Control: a press released within 1 s while the control page is shown, and the settings overlay is closed, sets the gyro steering straight (`DisplayManager::bootKeyTap()`); on any other screen, and while the settings overlay covers the page, it does nothing. Holding 10 s does the reset on every screen.
 
 ---
 
@@ -963,7 +963,7 @@ Sent only when state changes (marked dirty).
 | `FAN_CONTROL` | `0x0E` | Fan mode and target (`HW_ENABLE_FAN_POWER_MODE`, on in release builds) | `[mode][effective][reason][target_on][target_pct][dominant][power_state][ftp_w:uint16][cooldown:int8]` |
 | `TRAINER_STATUS` | `0x0F` | Trainer mirror status (trainer firmware only) | `[state:uint8][flags:uint8][setup:uint8][name_len:uint8][name:bytes]` |
 | `APP_STATUS` | `0x10` | Apps (BLE centrals) connected to Homewind, relay or mirror (BLE firmware) | `[apps:uint8]` |
-| `RIDE_CONTROL` | `0x11` | Virtual Ride Control status | `[enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len:uint8][app:bytes][gyro][dead_zone]`, Touch: `[gyro_rotation]` |
+| `RIDE_CONTROL` | `0x11` | Virtual Ride Control status | `[enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len:uint8][app:bytes][gyro][dead_zone]`, Touch: `[gyro_rotation]`, then `[save_failed]` |
 
 ---
 
@@ -1178,7 +1178,7 @@ The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and labe
 
 **Status**: Only with `HW_ENABLE_RIDE_CONTROL=1`. Built from `RideControl::status()`, polled every 250 ms.
 
-**Payload** (10 + app_len bytes, app_len ≤ 32; Touch: one more byte):
+**Payload** (11 + app_len bytes, app_len ≤ 32; Touch: one more byte):
 ```
 [enabled:uint8]           // feature switch 0|1
 [state:uint8]             // 0 off (also when the switch is off), 1 nowifi, 2 waiting, 3 app, 4 lost
@@ -1191,8 +1191,9 @@ The Xiaomi token is not sent (before: `[token:32]` in place of slot, IP and labe
 [gyro:uint8]              // gyro steering switch 0|1; Basic: always 0 (no gyro steering)
 [dead_zone:uint8]         // steer start in 0.1 degrees: 30, 60, 90 or 120 (setting dead_zone)
 [gyro_rotation:uint8]     // Touch only: display while gyro steering runs, 0 normal, 1 180 degrees
+[save_failed:uint8]       // last settings write failed, 0|1; Homewind retries every 5 s
 ```
-Older firmware ends earlier: after `app` (both boards, before gyro steering) or, on the Touch, after `gyro` (before `dead_zone`). Only trailing bytes were added, so a decoder that reads the fixed part and `app` still works. A decoder must take `gyro` as present only with `input_selectable` = 1 (Touch): older web UIs shown against this firmware on a Basic would offer a "Gyro steering" switch (its setting answers `400`).
+Older firmware ends earlier: after `app` (both boards, before gyro steering), on the Touch after `gyro` (before `dead_zone`), or, on both boards, before `save_failed`. The web UI shows a failed save on the card; while a restart waits for that save it closes the "Restarting" dialog and leaves the card usable. Only trailing bytes were added, so a decoder that reads the fixed part and `app` still works. A decoder must take `gyro` as present only with `input_selectable` = 1 (Touch): older web UIs shown against this firmware on a Basic would offer a "Gyro steering" switch (its setting answers `400`).
 
 **Sent**: On change, to all clients. On client connect it is broadcast to all clients, like `APP_STATUS`. `telemetry/refresh` without `client_id` also broadcasts it; `telemetry/refresh?client_id=` sends it to that client, and the next poll broadcasts the current state to all clients. A broadcast that reached no client is retried by the next poll. Details: `src/web/WEBSOCKET_PROTOCOL.md`.
 

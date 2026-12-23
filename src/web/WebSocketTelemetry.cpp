@@ -1389,7 +1389,7 @@ size_t WebSocketTelemetry::buildAppStatus(uint8_t* buffer, size_t bufferSize) {
 #if HW_ENABLE_RIDE_CONTROL
 size_t WebSocketTelemetry::buildRideControl(uint8_t* buffer, size_t bufferSize) {
   // Format: [enabled][state][protocol][input][input_selectable][companion][restart_pending][app_len][app:bytes]
-  // [gyro][dead_zone] and on the Touch [gyro_rotation]
+  // [gyro][dead_zone] and on the Touch [gyro_rotation], then [save_failed]
   if (bufferSize < RC_PAYLOAD_MAX) {
     return 0;
   }
@@ -1411,6 +1411,7 @@ size_t WebSocketTelemetry::buildRideControl(uint8_t* buffer, size_t bufferSize) 
 #if HW_ENABLE_DISPLAY
   offset = writeUint8(buffer, offset, rc.gyroRotated ? 1 : 0);
 #endif
+  offset = writeUint8(buffer, offset, rc.saveFailed ? 1 : 0);
   return offset;
 }
 #endif

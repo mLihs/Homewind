@@ -59,8 +59,8 @@ public:
   void setResetProgress(uint8_t pct);
 
 #if HW_ENABLE_RIDE_CONTROL
-  /** BOOT key released within 1 s (loop task): on the control page the bar position becomes
-   *  straight (gyro steering); elsewhere nothing. */
+  /** BOOT key released within 1 s (loop task): on the control page, with the settings overlay
+   *  closed, the bar position becomes straight (gyro steering); elsewhere nothing. */
   void bootKeyTap();
 #endif
 
