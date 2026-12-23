@@ -6,3 +6,7 @@ build/.cache/
 **/__pycache__/
 *.pyc
 logs/
+.DS_Store
+build/.DS_Store
+build/.DS_Store
+.DS_Store
