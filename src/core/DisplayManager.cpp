@@ -174,9 +174,14 @@ void DisplayManager::loop() {
     if (homewind_steer_read(&angle, &state)) {
       name = state == STEER_STATE_OK ? "ok" : (state == STEER_STATE_HELD ? "held" : "warmup");
     }
-    // uptime ms, angle 0.1 deg (right +), state, yaw rate before bias 0.1 deg/s
-    Serial.printf("[Steer] %lu %d %s %d\n", static_cast<unsigned long>(now), angle, name,
-                  homewind_steer_raw_rate());
+    int16_t gyro[3];
+    int16_t grav[3];
+    homewind_steer_raw(gyro, grav);
+    // uptime ms, angle 0.1 deg (right +), state, yaw rate before bias 0.1 deg/s, then in the
+    // sensor's axes: gyro x y z 0.1 deg/s, low-passed accelerometer x y z 0.001 g
+    Serial.printf("[Steer] %lu %d %s %d %d %d %d %d %d %d\n", static_cast<unsigned long>(now), angle,
+                  name, homewind_steer_raw_rate(), gyro[0], gyro[1], gyro[2], grav[0], grav[1],
+                  grav[2]);
   }
 #endif
 #if HW_DEBUG_DEMO_UI

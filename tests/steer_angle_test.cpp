@@ -258,7 +258,7 @@ static void testRecentre() {
   m.turn(6.0f, 0.5f);  // steering active: no recentre
   m.still(1.0f);
   CHECK(std::abs(m.s.out_01deg - 60) <= 1);
-  m.turn(-4.5f, 0.4f);  // back to 1.5 degrees: inside the dead band, below the release
+  m.turn(-4.5f, 0.4f);  // back to 1.5 degrees: below the release
   m.still(0.3f);
   CHECK(!m.held());
   const int16_t start = m.s.out_01deg;
@@ -270,7 +270,80 @@ static void testRecentre() {
   m.still(25.0f);
   CHECK(m.s.out_01deg == 0);
 
-  // Outside the dead band nothing moves while the bar moves now and then.
+  // With a start angle of 6 degrees an offset of 4.5 degrees holds no steer and goes away too
+  // (it stayed, and steered for good with 3 degrees, when only 3 degrees recentred).
+  Sim w;
+  w.setStart(60);
+  w.still(3.0f);
+  w.turn(4.5f, 0.4f);
+  w.still(2.5f);
+  CHECK(!w.held());
+  CHECK(std::abs(w.s.out_01deg - 45) <= 1);  // still for 3 s first
+  w.still(30.0f);
+  CHECK(w.s.out_01deg == 0);
+
+  // The wobble of pedalling (+-1 degree at 1.5 Hz) is not a moving bar: the offset goes away
+  // under it, with a start angle of 6 and of 3 degrees.
+  for (int c = 0; c < 2; c++) {
+    Sim p;
+    p.setStart(c ? 30 : 60);
+    p.still(5.0f);
+    p.turn(c ? 1.5f : 4.5f, 0.4f);
+    p.run(40.0f, [](float t) { return 2.0f * kPi * 1.5f * std::cos(2.0f * kPi * 1.5f * t); });
+    CHECK(!p.held());
+    p.still(0.5f);
+    CHECK(std::abs(p.s.out_01deg) <= 5);
+  }
+
+  // "Set straight" starts the stillness again from where the bar is then.
+  Sim q;
+  q.still(5.0f);
+  q.turn(0.9f, 0.3f);
+  steer_angle_set_straight(&q.s);
+  q.still(2.5f);
+  q.turn(-1.8f, 0.3f);
+  q.still(2.5f);
+  CHECK(std::abs(q.s.out_01deg + 18) <= 1);
+
+  // A bar that moves is left alone, however long no steer was held: a turn to just above the
+  // start engages, a slow turn reaches it, and steering right ten times leaves straight.
+  static const int16_t kStarts[3] = {30, 60, 120};
+  for (int16_t start : kStarts) {
+    Sim e;
+    e.setStart(start);
+    e.still(10.0f);
+    e.turn(start / 10.0f + 0.2f, 0.5f);
+    e.still(0.5f);
+    CHECK(e.held());
+
+    Sim v;
+    v.setStart(start);
+    v.still(10.0f);
+    // about 2 deg/s (not steady enough to be taken for the bias) to 1 degree above the start
+    int u = 0;
+    v.run((start / 10.0f + 1.0f) / 2.0f, [&u](float) { return (u++ % 2) ? 2.5f : 1.5f; });
+    CHECK(v.held());
+    CHECK(std::abs(v.s.out_01deg - (start + 10)) <= 3);
+
+    Sim t;
+    t.setStart(start);
+    t.still(10.0f);
+    int engaged = 0;
+    for (int j = 0; j < 10; j++) {
+      t.turn(15.0f, 0.5f);
+      t.still(0.3f);
+      if (t.held()) engaged++;
+      t.turn(-15.0f, 0.5f);
+      t.still(4.0f);  // the recentre runs when the next turn starts
+    }
+    CHECK(engaged == 10);
+    CHECK(std::abs(t.s.out_01deg) <= 3);
+    t.turn(start / 10.0f + 0.5f, 0.5f);
+    t.still(0.5f);
+    CHECK(t.held());
+  }
+
+  // While a steer is held nothing moves while the bar moves now and then.
   Sim k;
   k.still(3.0f);
   k.turn(8.0f, 0.5f);
@@ -368,13 +441,16 @@ static void testFingerHold() {
   CHECK(!r.held());
   CHECK(r.s.out_01deg == 0);
 
-  // Off straight below the start for a long time is not steering: straight stays.
+  // Off straight below the start for a long time is not steering: no safety recentre, the
+  // angle goes to straight slowly (5 s time constant, once the bar was still for 3 s).
   Sim n;
   n.setStart(120);
-  n.still(3.0f);
+  n.still(10.0f);
   n.turn(11.5f, 0.5f);
-  n.still(9.0f);
+  n.still(2.0f);
   CHECK(std::abs(n.s.out_01deg - 115) <= 1 && !n.held());
+  n.still(7.0f);
+  CHECK(n.s.out_01deg >= 25 && n.s.out_01deg <= 45 && !n.held());
 
   // A finger on the screen during the warm-up: straight is taken after it lifts.
   Sim w;
