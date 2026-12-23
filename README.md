@@ -27,6 +27,7 @@ That is the whole install. Setup continues on your phone in the browser; later u
 <!-- ![Homewind demo](docs/media/homewind-demo.gif) -->
 
 - **Fan modes Pure, Smart and Hybrid.** Pure follows your pulse as before. Smart shapes the speed (quick rise, slow cool-down). Hybrid takes the higher of Smart and a power curve from your FTP. Choose the mode in the web UI; default is Pure.
+- **Virtual Ride Control.** Homewind can be the controller for shifting and steering in Zwift or an OBC app such as MyWhoosh. Off until you switch it on in the web UI. On the Touch, turn the handlebar to steer, or use the Karoo as companion.
 - **Bluetooth sensor hub for Apple TV.** Pair heart rate, power, speed and cadence sensors once with Homewind. Zwift or Rouvy then see a single Bluetooth device.
 - **No extra app (since 3.0).** Fans are set up on Homewind itself: Xiaomi with a QR code, Dyson with your account login. The Homewind Token Extractor is no longer needed.
 - **No soldering, no programming.** Flash in the browser as above, set it up on your phone, update over the air.
@@ -156,7 +157,7 @@ Homewind libraries (by the author):
 | [GitFirmwareUpdate](https://github.com/mLihs/GitFirmwareUpdate) | 1.0.5 | OTA firmware updates |
 | [wifiMangerLite](https://github.com/mLihs/wifiMangerLite) | 3.3.0 (required: ≥ 3.3.0) | Wi-Fi setup via captive portal, NVS storage |
 | [NVSUtilityLibrary](https://github.com/mLihs/NVSUtilityLibrary) | 1.0.1 | NVS settings storage (JSON) |
-| [HomeWindWSAmoled](https://github.com/mLihs/HomeWindWSAmoled) | 1.13.1 | AMOLED display UI with LVGL (Touch only) |
+| [HomeWindWSAmoled](https://github.com/mLihs/HomeWindWSAmoled) | 1.14.0 | AMOLED display UI with LVGL (Touch only) |
 | DebugLog | 1.1.0 | Logging |
 
 Third-party libraries (Library Manager):

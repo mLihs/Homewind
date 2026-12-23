@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-23
+Virtual Ride Control: Homewind offers itself to Zwift or an OBC app (MyWhoosh) as the controller for shifting and steering. Off by default. Touch needs HomeWindWSAmoled 1.14.0. Needs homewind-ride-controler-lib 0.3.0 at commit 76c941a.
+
+### Added
+- **Virtual Ride Control**, section in the web UI: feature switch, protocol Zwift or OBC (a change restarts Homewind), and on the Touch the input Touch or Karoo Companion. Status of the app. Zwift Reset makes Zwift see a new device. Settings: `POST /api/v1/action/ridecontrol/settings`. State: the `rc*` keys of `GET /api/v1/state` and the `RIDE_CONTROL` WebSocket frame.
+- Steering starts at 3, 6, 9 or 12 degrees (`dead_zone`, default 3). An active steer ends 1 degree below that; full steer is 8 degrees above it. One setting for the Karoo and the Touch gyro.
+- Touch: badge "VRC Off", "VRC Touch" or "VRC Karoo". A left swipe opens the control page while an app is connected: shift, turn, and the steer bar. With input Touch the tiles send; with Karoo Companion they are grey.
+- Touch gyro steering, with the Touch on the handlebar: the bar angle steers. A tap on the steer bar, or a short press of the BOOT key while the control page is shown and the settings overlay is closed, sets straight. A 700 ms press on the bar switches gyro steering. The display can be turned by 180 degrees while gyro steering runs (`gyro_rotation`). A finger on the screen holds the last angle.
+- Karoo Companion channel: the Karoo opens a session and sends the bar angle and the buttons over UDP. Documented in `docs/RIDE_CONTROL_COMPANION.md`. The Karoo app itself is not part of this release.
+- The card shows when a settings write failed. A restart whose write failed no longer leaves the card locked.
+
 ### Changed
 - README: Dyson tested with the PH01 as well (Homewind Dyson Check, 6/6 steps); humidifying can stay on.
+- Holding BOOT for 10 s still resets the Wi-Fi, on every screen.
 
 ## [3.0.10] - 2026-12-11
 A phone on the setup network no longer keeps Homewind there after a router outage; Fan Setup also marks the Dyson DP01 as not supported. No API or setting changes; needs wifiMangerLite 3.3.0.
